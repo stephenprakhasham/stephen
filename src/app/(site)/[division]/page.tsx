@@ -29,7 +29,7 @@ export function generateStaticParams() {
   return [{ division: "mobiles" }, { division: "jewellery" }, { division: "digital" }];
 }
 
-const SITE_URL = "https://yaga-group-website.vercel.app";
+const SITE_URL = "https://yagagroup.vercel.app";
 
 type Props = {
   params: Promise<{ division: string }>;

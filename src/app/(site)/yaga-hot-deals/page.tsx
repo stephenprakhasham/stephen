@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import HotDealsFrame from "@/components/HotDealsFrame";
 
 export const metadata: Metadata = {
   title: "YAGA'S MART | Special Offers",
@@ -14,48 +15,25 @@ export const metadata: Metadata = {
     title: "YAGA'S MART | Special Offers",
     description: "Big excitement. Brilliant prices. Explore our hand-picked collection of must-have gadgets.",
     type: "website",
-    url: "https://yaga-group-website.vercel.app/yaga-hot-deals",
+    url: "https://yagagroup.vercel.app/yaga-hot-deals",
     siteName: "YAGA GROUP",
   },
   alternates: {
-    canonical: "https://yaga-group-website.vercel.app/yaga-hot-deals",
+    canonical: "https://yagagroup.vercel.app/yaga-hot-deals",
   },
 };
 
-export default function YagaHotDealsPage({
-  searchParams,
-}: {
-  searchParams: Promise<{ category?: string }>;
-}) {
-  return <YagaHotDealsClient searchParams={searchParams} />;
-}
-
-async function YagaHotDealsClient({
+export default async function YagaHotDealsPage({
   searchParams,
 }: {
   searchParams: Promise<{ category?: string }>;
 }) {
   const params = await searchParams;
   const category = params.category;
-  const v = "20261126o";
+  const v = "20261202j";
   const src = category
-    ? `/yaga-hot-deals.html?v=${v}&category=${encodeURIComponent(category)}`
-    : `/yaga-hot-deals.html?v=${v}`;
+    ? `/yaga-hot-deals-v2.html?v=${v}&category=${encodeURIComponent(category)}`
+    : `/yaga-hot-deals-v2.html?v=${v}`;
 
-  return (
-    <iframe
-      src={src}
-      title="YAGA'S MART — Special Offers"
-      style={{
-        position: "fixed",
-        inset: 0,
-        width: "100%",
-        height: "100%",
-        border: "none",
-        display: "block",
-        zIndex: 9999,
-        background: "#07080d",
-      }}
-    />
-  );
+  return <HotDealsFrame src={src} />;
 }

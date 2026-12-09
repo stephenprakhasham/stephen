@@ -1,5 +1,5 @@
 export const WHATSAPP_NUMBER = "919787608569";
-export const SITE_URL = "https://yaga-group-website.vercel.app";
+export const SITE_URL = "https://yagagroup.vercel.app";
 export const IMAGE_FOLDER = "assets/yaga-hot-deals/";
 export const HOT_DEALS_DEADLINE = "2026-12-31T23:59:59";
 

@@ -18,7 +18,7 @@ export async function generateStaticParams() {
   return all;
 }
 
-const SITE_URL = "https://yaga-group-website.vercel.app";
+const SITE_URL = "https://yagagroup.vercel.app";
 
 type Props = {
   params: Promise<{ division: string; slug: string }>;

@@ -1,6 +1,6 @@
 import { MetadataRoute } from "next";
 
-const SITE_URL = "https://yaga-group-website.vercel.app";
+const SITE_URL = "https://yagagroup.vercel.app";
 
 export default function robots(): MetadataRoute.Robots {
   return {

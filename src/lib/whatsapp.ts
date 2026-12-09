@@ -1,4 +1,4 @@
-export const SITE_URL = "https://yaga-group-website.vercel.app";
+export const SITE_URL = "https://yagagroup.vercel.app";
 
 export const GENERAL_GREETING = "Hi YAGA'S MART, I want to know about your mega offers.";
 
