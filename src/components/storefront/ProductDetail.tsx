@@ -1,9 +1,10 @@
 "use client";
 
-import { useState, useRef, useCallback } from "react";
+import { useState, useRef, useCallback, useEffect } from "react";
 import Link from "next/link";
 import { useCart } from "@/components/cart/CartContext";
 import { View360 } from "@/components/storefront/View360";
+import { trackMetaEvent } from "@/lib/meta-pixel";
 import type { PublicProductDetail } from "@/lib/catalogue";
 
 interface ProductVideo {
@@ -50,18 +51,40 @@ export function ProductDetail({
 
   const featuredVideo = videos.find((v) => v.is_feature) ?? videos[0];
 
+  useEffect(() => {
+    const price = Number(product.retail_price ?? 0) || 0;
+    trackMetaEvent("ViewContent", {
+      content_ids: [product.id],
+      content_type: "product",
+      content_name: product.name,
+      contents: [{ id: product.id, quantity: 1, item_price: price }],
+      value: price,
+      currency: "INR",
+    });
+  }, [product.id, product.name, product.retail_price]);
+
   function addToCart() {
+    const price = Number(product.retail_price ?? 0) || 0;
     add(
       {
         productId: product.id,
         name: product.name,
         slug: product.slug,
         division,
-        price: product.retail_price ?? 0,
+        price,
         image: mainSrc ?? undefined,
       },
       qty
     );
+    trackMetaEvent("AddToCart", {
+      content_ids: [product.id],
+      content_type: "product",
+      content_name: product.name,
+      contents: [{ id: product.id, quantity: qty, item_price: price }],
+      num_items: qty,
+      value: price * qty,
+      currency: "INR",
+    });
     setAdded(true);
     setTimeout(() => setAdded(false), 2000);
   }

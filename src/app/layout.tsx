@@ -107,7 +107,7 @@ export default function RootLayout({
         <script
           dangerouslySetInnerHTML={{
             __html:
-              "!function(f,b,e,v,n,t,s){if(f.fbq)return;n=f.fbq=function(){n.callMethod?n.callMethod.apply(n,arguments):n.queue.push(arguments)};if(!f._fbq)f._fbq=n;n.push=n;n.loaded=!0;n.version='2.0';n.queue=[];t=b.createElement(e);t.async=!0;t.src=v;s=b.getElementsByTagName(e)[0];s.parentNode.insertBefore(t,s)}(window,document,'script','https://connect.facebook.net/en_US/fbevents.js');fbq('init','1155985870461154');fbq('track','PageView');",
+              "!function(f,b,e,v,n,t,s){if(f.fbq)return;n=f.fbq=function(){n.callMethod?n.callMethod.apply(n,arguments):n.queue.push(arguments)};if(!f._fbq)f._fbq=n;n.push=n;n.loaded=!0;n.version='2.0';n.queue=[];t=b.createElement(e);t.async=!0;t.src=v;s=b.getElementsByTagName(e)[0];s.parentNode.insertBefore(t,s)}(window,document,'script','https://connect.facebook.net/en_US/fbevents.js');fbq('init','1155985870461154');var _eid=(typeof crypto!=='undefined'&&crypto.randomUUID)?crypto.randomUUID():('pv_'+Date.now()+'_'+Math.random().toString(36).slice(2,8));fbq('track','PageView',{},{eventID:_eid});try{var _ck=function(k){var m=document.cookie.match(new RegExp('(?:^|;\\\\s*)'+k+'=([^;]*)'));return m?decodeURIComponent(m[1]):undefined};fetch('/api/meta/capi',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({eventName:'PageView',eventId:_eid,eventSourceUrl:location.href,fbp:_ck('_fbp'),fbc:_ck('_fbc')}),keepalive:true}).catch(function(){})}catch(_){}",
           }}
         />
         <noscript>

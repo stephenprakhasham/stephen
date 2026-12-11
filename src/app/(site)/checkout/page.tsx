@@ -1,8 +1,9 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { useCart } from "@/components/cart/CartContext";
+import { trackMetaEvent } from "@/lib/meta-pixel";
 
 const DIVISIONS = ["mobiles", "jewellery", "digital"] as const;
 
@@ -12,6 +13,20 @@ export default function CheckoutPage() {
   const [placing, setPlacing] = useState(false);
   const [error, setError] = useState("");
   const [orderNumber, setOrderNumber] = useState<string | null>(null);
+  const trackedCheckout = useRef(false);
+
+  useEffect(() => {
+    if (!ready || trackedCheckout.current || items.length === 0) return;
+    trackedCheckout.current = true;
+    trackMetaEvent("InitiateCheckout", {
+      content_ids: items.map((i) => i.productId),
+      content_type: "product",
+      contents: items.map((i) => ({ id: i.productId, quantity: i.quantity, item_price: i.price })),
+      num_items: items.reduce((n, i) => n + i.quantity, 0),
+      value: subtotal,
+      currency: "INR",
+    });
+  }, [ready, items, subtotal]);
 
   const [form, setForm] = useState({
     name: "",
@@ -46,7 +61,21 @@ export default function CheckoutPage() {
       setError(body.error || "Failed to place order.");
       return;
     }
-    setOrderNumber(String(body.order_number));
+    const placedOrderNo = String(body.order_number);
+    trackMetaEvent(
+      "Purchase",
+      {
+        content_ids: items.map((i) => i.productId),
+        content_type: "product",
+        contents: items.map((i) => ({ id: i.productId, quantity: i.quantity, item_price: i.price })),
+        num_items: items.reduce((n, i) => n + i.quantity, 0),
+        value: subtotal,
+        currency: "INR",
+        order_id: placedOrderNo,
+      },
+      { phone: form.phone, email: form.email || undefined }
+    );
+    setOrderNumber(placedOrderNo);
     clear();
   }
 

@@ -1075,7 +1075,14 @@ body:has(#admin:not(.hidden)) .site-nav,body:has(#admin:not(.hidden)) .language-
 <script>
 !function(f,b,e,v,n,t,s){if(f.fbq)return;n=f.fbq=function(){n.callMethod?n.callMethod.apply(n,arguments):n.queue.push(arguments)};if(!f._fbq)f._fbq=n;n.push=n;n.loaded=!0;n.version='2.0';n.queue=[];t=b.createElement(e);t.async=!0;t.src=v;s=b.getElementsByTagName(e)[0];s.parentNode.insertBefore(t,s)}(window, document,'script','https://connect.facebook.net/en_US/fbevents.js');
 fbq('init', '1155985870461154');
-fbq('track', 'PageView');
+if (window.self === window.top) {
+  var _pvId = (typeof crypto !== 'undefined' && crypto.randomUUID) ? crypto.randomUUID() : ('pv_' + Date.now());
+  fbq('track', 'PageView', {}, { eventID: _pvId });
+  try {
+    var _ck = function(k){ var m = document.cookie.match(new RegExp('(?:^|;\\s*)' + k + '=([^;]*)')); return m ? decodeURIComponent(m[1]) : undefined; };
+    fetch('/api/meta/capi', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ eventName: 'PageView', eventId: _pvId, eventSourceUrl: location.href, fbp: _ck('_fbp'), fbc: _ck('_fbc') }), keepalive: true }).catch(function(){});
+  } catch (_) {}
+}
 </script>
 <noscript><img height="1" width="1" style="display:none" src="https://www.facebook.com/tr?id=1155985870461154&ev=PageView&noscript=1"/></noscript>
 <!-- End Meta Pixel Code -->
@@ -1329,29 +1336,7 @@ fbq('track', 'PageView');
           <div id="b2bFields" class="full" style="display:none;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px">
             <label>Pack size<input id="packSize" maxlength="40" placeholder="Pack of 10"></label>
             <label>MOQ (min order qty)<input id="moq" type="number" min="1" step="1" placeholder="10"></label>
-</div>
-
-<div id="leadModal" class="modal" role="dialog" aria-modal="true" aria-label="Get exclusive offers" style="display:none;">
-  <div class="lead-card">
-    <div style="text-align:center;margin-bottom:10px"><img src="Festive%20YAGA%20Christmas%20Offer%20Sticker.png" alt="YAGA Christmas Offer" style="max-width:100%;height:auto;border-radius:14px;display:inline-block"></div>
-    <p class="lead-sub">Join our list for the best deals, new arrivals &amp; updates.</p>
-    <div id="leadPhoneStep">
-      <input id="leadName" placeholder="Full Name *">
-      <input id="leadMobile" placeholder="Mobile Number *" inputmode="tel">
-      <input id="leadAddress" placeholder="Address *">
-      <input id="leadShop" placeholder="Shop / Business Name *" style="display:none">
-      <input id="leadDistrict" placeholder="District *" style="display:none">
-      <button type="button" id="leadSendOtp" class="lead-btn">Send OTP</button>
-    </div>
-    <div id="leadDevOtp" class="lead-dev"></div>
-    <div id="leadOtpStep" style="display:none">
-      <input id="leadCode" placeholder="Enter OTP" inputmode="numeric" maxlength="6">
-      <button type="button" id="leadVerify" class="lead-btn">Verify &amp; Continue</button>
-    </div>
-    <p id="leadError" class="lead-err"></p>
-  </div>
-</div>
-
+          </div>
         </div>
         <div class="admin-buttons"><button id="save" type="submit" class="admin-action">Save &amp; Publish</button><span id="status" role="status"></span></div>
       </form>
@@ -1583,9 +1568,29 @@ h1,h2,h3{letter-spacing:-.02em}
 .ws-otp-error{color:#c62828;font-size:12.5px;margin-top:8px}
 .ws-otp-card .ws-skip{background:none;color:#8a7f86;font-weight:700;font-size:12.5px;padding:6px;margin-top:6px}
 </style>
-</div><style>
-#leadModal{background:#0d1221!important;backdrop-filter:blur(10px);z-index:99999!important}
-.lead-card{width:min(440px,100%);background:#fff;border-radius:20px;padding:30px 24px;position:relative;box-shadow:0 24px 60px rgba(0,0,0,.4);max-height:90vh;overflow:auto}
+<div id="leadModal" class="modal" role="dialog" aria-modal="true" aria-label="Get exclusive offers" style="display:none;">
+  <div class="lead-card">
+    <div style="text-align:center;margin-bottom:10px"><img src="Festive%20YAGA%20Christmas%20Offer%20Sticker.png" alt="YAGA Christmas Offer" style="max-width:100%;height:auto;border-radius:14px;display:inline-block"></div>
+    <p class="lead-sub">Join our list for the best deals, new arrivals &amp; updates.</p>
+    <div id="leadPhoneStep">
+      <input id="leadName" placeholder="Full Name *">
+      <input id="leadMobile" placeholder="Mobile Number *" inputmode="tel">
+      <input id="leadAddress" placeholder="Address *">
+      <input id="leadShop" placeholder="Shop / Business Name *" style="display:none">
+      <input id="leadDistrict" placeholder="District *" style="display:none">
+      <button type="button" id="leadSendOtp" class="lead-btn">Send OTP</button>
+    </div>
+    <div id="leadDevOtp" class="lead-dev"></div>
+    <div id="leadOtpStep" style="display:none">
+      <input id="leadCode" placeholder="Enter OTP" inputmode="numeric" maxlength="6">
+      <button type="button" id="leadVerify" class="lead-btn">Verify &amp; Continue</button>
+    </div>
+    <p id="leadError" class="lead-err"></p>
+  </div>
+</div>
+<style>
+#leadModal{background:#0d1221!important;backdrop-filter:blur(10px);z-index:99999!important;place-items:center;align-items:center;justify-content:center}
+.lead-card{width:min(440px,100%);margin:auto;background:#fff;border-radius:20px;padding:30px 24px;position:relative;box-shadow:0 24px 60px rgba(0,0,0,.4);max-height:90vh;overflow:auto}
 .lead-close{position:absolute;right:12px;top:12px;border:0;background:#f0ebe5;color:#20202a;border-radius:50%;width:34px;height:34px;font-size:20px;cursor:pointer}
 .lead-hook{font-size:22px;font-weight:900;color:#1a1a2e;line-height:1.2;background:linear-gradient(90deg,#e6b37a,#ff5b2b,#e6b37a);background-size:300% 100%;-webkit-background-clip:text;background-clip:text;color:transparent;animation:gradShift 6s linear infinite}
 .lead-sub{color:#716e68;font-size:13.5px;line-height:1.6;margin:8px 0 16px}
@@ -1709,7 +1714,7 @@ async function translateProduct(p){
   const modal=$("leadModal"); if(!modal)return;
   const isWholesale = SHOP==="wholesale/";
   const close=()=>{modal.classList.remove("open");modal.style.display="none";document.body.style.overflow=""};
-  if(localStorage.getItem("ym_lead_done")!=="1" && isWholesale){openContactModal();modal.classList.add("open");modal.style.display="grid";document.body.style.overflow="hidden";}
+  if(localStorage.getItem("ym_lead_done")!=="1" && isWholesale){modal.classList.add("open");modal.style.display="grid";document.body.style.overflow="hidden";}
   if(isWholesale){$("leadShop").style.display="block";$("leadDistrict").style.display="block";}
   const err=$("leadError");
   $("leadSendOtp").onclick=()=>{
@@ -1736,14 +1741,15 @@ async function translateProduct(p){
     const rec={leadId:crypto.randomUUID(),page:isWholesale?"wholesale":"hot-deals",name:$("leadName").value.trim(),mobile:$("leadMobile").value.trim(),address:$("leadAddress").value.trim(),shopName:isWholesale?$("leadShop").value.trim():"",district:isWholesale?$("leadDistrict").value.trim():"",division:isWholesale?"wholesale":"retail",source:src,attribution:utm,consent:true,status:"new",assignedTo,escalateTo,createdAt:Date.now()};
     try{
       await set(ref(db,"leads/"+rec.leadId),rec);
-      localStorage.removeItem("ym_lead_otp");
-      localStorage.setItem("ym_lead_done","1");
-      close();
-      $("leadName").value="";$("leadMobile").value="";$("leadAddress").value="";$("leadShop").value="";$("leadDistrict").value="";$("leadCode").value="";
-      $("leadPhoneStep").style.display="block";$("leadOtpStep").style.display="none";$("leadDevOtp").textContent="";
-      if(typeof toast==="function")toast("✅ Thank you! Our team will contact you shortly.");
-      else alert("✅ Thank you! Our team will contact you shortly.");
-    }catch(e){err.textContent="Submission failed: "+(e.code||e.message)}
+    }catch(e){console.warn("Lead save failed:",e.code||e.message)}
+    fbqTrack("Lead",{content_name:isWholesale?"Wholesale Dealer Verification":"Hot Deals Lead",value:0,currency:"INR"},{phone:rec.mobile});
+    localStorage.removeItem("ym_lead_otp");
+    localStorage.setItem("ym_lead_done","1");
+    close();
+    $("leadName").value="";$("leadMobile").value="";$("leadAddress").value="";$("leadShop").value="";$("leadDistrict").value="";$("leadCode").value="";
+    $("leadPhoneStep").style.display="block";$("leadOtpStep").style.display="none";$("leadDevOtp").textContent="";
+    if(typeof toast==="function")toast("✅ Thank you! Our team will contact you shortly.");
+    else alert("✅ Thank you! Our team will contact you shortly.");
   };
 })();
 
@@ -1808,17 +1814,37 @@ function trackEvent(event,data){
     set(dr(db,"marketing/events/"+crypto.randomUUID()),rec).catch(e=>console.warn("[trackEvent] write failed:",e.code||e.message));
   }catch(e){}
 }
-function fbqTrack(ev,data){try{if(typeof fbq==="function")fbq("track",ev,data||{})}catch(e){}trackEvent(ev,data)}
-function openPoster(id){const p=items[id];if(!p)return;fbqTrack("ViewContent",{content_ids:[id],content_type:"product",content_name:trName(p),content_category:p.category||"",value:Number(p.price)||0,currency:"INR"});const img=document.querySelector(`img[data-image-id="${CSS.escape(id)}"]`);if(img?.src){$("modalImage").src=img.src;$("modalImage").alt=trName(p);$("modalCaption").textContent=`${trName(p)} · ${money(p.price)}`;$("posterModal").classList.add("open");$("posterModal").style.display="grid"}else if(p.hasImage){get(dr(db,`images/${id}/${p.imageVersion||"1"}`)).then(s=>{if(s.exists()&&s.val().dataUrl){$("modalImage").src=s.val().dataUrl;$("modalImage").alt=trName(p);$("modalCaption").textContent=`${trName(p)} · ${money(p.price)}`;$("posterModal").classList.add("open");$("posterModal").style.display="grid"}else{fetch("https://yaga-hot-deals-default-rtdb.asia-southeast1.firebasedatabase.app/"+SHOP+"images/"+id+"/"+(p.imageVersion||"1")+".json").then(r=>r.json()).then(rec=>{if(rec&&rec.dataUrl){$("modalImage").src=rec.dataUrl;$("modalImage").alt=trName(p);$("modalCaption").textContent=trName(p)+" · "+money(p.price);$("posterModal").classList.add("open");$("posterModal").style.display="grid"}})}}).catch(()=>fetch("https://yaga-hot-deals-default-rtdb.asia-southeast1.firebasedatabase.app/"+SHOP+"images/"+id+"/"+(p.imageVersion||"1")+".json").then(r=>r.json()).then(rec=>{if(rec&&rec.dataUrl){$("modalImage").src=rec.dataUrl;$("modalImage").alt=trName(p);$("modalCaption").textContent=trName(p)+" · "+money(p.price);$("posterModal").classList.add("open");$("posterModal").style.display="grid"}}))}}
+const META_CONTENT_ID_MAP={
+  "cbbd2b57-a087-405a-9144-4c5f15c95189":"hc0g3pkx17",
+  "dc4ee8b2-f0da-42c5-a359-a295e8c00be3":"hc0g3pkx17",
+  "d883bd87-60d0-4840-82f4-c0b578366b56":"l4q72cnbah",
+  "a2a41d6c-1081-484e-bfca-bc6dc79e18e6":"mmfessqxi6",
+  "fa3d9071-92dc-418e-98b6-96647a89e3f3":"mmfessqxi6",
+  "c2fcd358-c9d7-4698-8794-2c3959d50194":"igou5p99z2",
+  "792fc68d-a9f6-4191-96a8-15e29da11ede":"fw8mdxvitk",
+  "03aeccbf-cad3-4b5f-a529-1543ab892468":"fw8mdxvitk"
+};
+function metaContentId(pOrId){const id=typeof pOrId==="string"?pOrId:(pOrId&&pOrId.id)||"";const custom=typeof pOrId==="object"&&pOrId&&pOrId.metaId?String(pOrId.metaId).trim():"";return custom||META_CONTENT_ID_MAP[id]||id}
+function getCookieVal(name){try{const m=document.cookie.match(new RegExp("(?:^|;\\s*)"+name.replace(/[.*+?^${}()|[\\]\\\\]/g,"\\\\$&")+"=([^;]*)"));return m?decodeURIComponent(m[1]):undefined}catch(e){return undefined}}
+function fbqTrack(ev,data,userData){
+  const eid=(typeof crypto!=="undefined"&&crypto.randomUUID)?crypto.randomUUID():("ev_"+Date.now()+"_"+Math.random().toString(36).slice(2,8));
+  const payload=data||{};
+  try{if(typeof fbq==="function")fbq("track",ev,payload,{eventID:eid})}catch(e){}
+  try{
+    fetch("/api/meta/capi",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({eventName:ev,eventId:eid,value:payload.value,currency:payload.currency||"INR",contentIds:payload.content_ids,contentType:payload.content_type,contents:payload.contents,numItems:payload.num_items,orderId:payload.order_id,eventSourceUrl:location.href,fbp:getCookieVal("_fbp"),fbc:getCookieVal("_fbc"),phone:userData&&userData.phone,email:userData&&userData.email}),keepalive:true}).catch(()=>{});
+  }catch(e){}
+  trackEvent(ev,payload);
+}
+function openPoster(id){const p=items[id];if(!p)return;const cid=metaContentId(p),price=Number(p.price)||0;fbqTrack("ViewContent",{content_ids:[cid],content_type:"product",content_name:trName(p),content_category:p.category||"",contents:[{id:cid,quantity:1,item_price:price}],value:price,currency:"INR"});const img=document.querySelector(`img[data-image-id="${CSS.escape(id)}"]`);if(img?.src){$("modalImage").src=img.src;$("modalImage").alt=trName(p);$("modalCaption").textContent=`${trName(p)} · ${money(p.price)}`;$("posterModal").classList.add("open");$("posterModal").style.display="grid"}else if(p.hasImage){get(dr(db,`images/${id}/${p.imageVersion||"1"}`)).then(s=>{if(s.exists()&&s.val().dataUrl){$("modalImage").src=s.val().dataUrl;$("modalImage").alt=trName(p);$("modalCaption").textContent=`${trName(p)} · ${money(p.price)}`;$("posterModal").classList.add("open");$("posterModal").style.display="grid"}else{fetch("https://yaga-hot-deals-default-rtdb.asia-southeast1.firebasedatabase.app/"+SHOP+"images/"+id+"/"+(p.imageVersion||"1")+".json").then(r=>r.json()).then(rec=>{if(rec&&rec.dataUrl){$("modalImage").src=rec.dataUrl;$("modalImage").alt=trName(p);$("modalCaption").textContent=trName(p)+" · "+money(p.price);$("posterModal").classList.add("open");$("posterModal").style.display="grid"}})}}).catch(()=>fetch("https://yaga-hot-deals-default-rtdb.asia-southeast1.firebasedatabase.app/"+SHOP+"images/"+id+"/"+(p.imageVersion||"1")+".json").then(r=>r.json()).then(rec=>{if(rec&&rec.dataUrl){$("modalImage").src=rec.dataUrl;$("modalImage").alt=trName(p);$("modalCaption").textContent=trName(p)+" · "+money(p.price);$("posterModal").classList.add("open");$("posterModal").style.display="grid"}}))}}
 $("productGrid").addEventListener("click",e=>{const add=e.target.closest("[data-add]");if(add){addToCart(add.dataset.add);return}const preview=e.target.closest("[data-preview]");if(preview)openPoster(preview.dataset.preview)});
 $("search").addEventListener("input",render);$("sort").addEventListener("change",e=>{sortMode=e.target.value;render()});
 
-function addToCart(id){const p=items[id];if(!p||p.status!=="active")return;const line=cart[id]||{id,qty:0};line.qty=Math.min(99,(Number(line.qty)||0)+1);line.name=trName(p);line.price=Number(p.price)||0;line.category=p.category;cart[id]=line;persistCart();fbqTrack("AddToCart",{content_ids:[id],content_type:"product",content_name:trName(p),value:Number(p.price)||0,currency:"INR"});const b=document.querySelector(`[data-add="${CSS.escape(id)}"]`);if(b){const old=b.textContent;b.textContent="✓ "+tr("added");setTimeout(()=>{if(b.isConnected)b.textContent="🛒 "+tr("add")},1100)}}
+function addToCart(id){const p=items[id];if(!p||p.status!=="active")return;const line=cart[id]||{id,qty:0};line.qty=Math.min(99,(Number(line.qty)||0)+1);line.name=trName(p);line.price=Number(p.price)||0;line.category=p.category;cart[id]=line;persistCart();const cid=metaContentId(p),price=Number(p.price)||0;fbqTrack("AddToCart",{content_ids:[cid],content_type:"product",content_name:trName(p),contents:[{id:cid,quantity:1,item_price:price}],num_items:1,value:price,currency:"INR"});const b=document.querySelector(`[data-add="${CSS.escape(id)}"]`);if(b){const old=b.textContent;b.textContent="✓ "+tr("added");setTimeout(()=>{if(b.isConnected)b.textContent="🛒 "+tr("add")},1100)}}
 function cartRows(){return Object.values(cart).filter(x=>x&&x.qty>0).map(line=>{const p=items[line.id];if(p&&p.status==="active")return {...line,name:p.name,price:Number(p.price)||0,category:p.category};return line})}
 function renderCartBadge(){const count=cartRows().reduce((n,x)=>n+Number(x.qty||0),0);$("cartCount").textContent=count}
 function renderCart(){const rows=cartRows();$("cartItems").innerHTML=rows.map(x=>{const p=items[x.id];const thumb=p?.hasImage?`<img class="cart-thumb" alt="" data-cart-image="${esc(x.id)}" src="">`:`<div class="cart-thumb"></div>`;return `<div class="cart-line">${thumb}<div><h3>${esc(x.name)}</h3><small>${money(x.price)} each</small><div class="qty-controls"><button type="button" data-qty="-1" data-id="${esc(x.id)}" aria-label="Decrease quantity">−</button><b>${Number(x.qty)}</b><button type="button" data-qty="1" data-id="${esc(x.id)}" aria-label="Increase quantity">+</button></div></div><strong>${money(Number(x.price)*Number(x.qty))}</strong></div>`}).join("");$("cartEmpty").style.display=rows.length?"none":"block";const total=rows.reduce((n,x)=>n+Number(x.price)*Number(x.qty),0);$("cartSubtotal").textContent=money(total);const cf=$("checkoutForm");if(cf)cf.style.display=rows.length?"block":"none";$("cartItems").querySelectorAll("[data-cart-image]").forEach(img=>{const p=items[img.dataset.cartImage];if(!p?.hasImage)return;const key=p.id+":"+(p.imageVersion||"1");if(imageCache.has(key)){img.src=imageCache.get(key);return}get(dr(db,`images/${p.id}/${p.imageVersion||"1"}`)).then(s=>{if(s.exists()&&s.val().dataUrl){imageCache.set(key,s.val().dataUrl);img.src=s.val().dataUrl}else{fetchRESTImage(p.id,p.imageVersion||"1",img,key)}}).catch(()=>fetchRESTImage(p.id,p.imageVersion||"1",img,key))});}
 $("cartItems").addEventListener("click",e=>{const q=e.target.closest("[data-qty]"),r=e.target.closest("[data-remove]");if(q){const id=q.dataset.id;cart[id].qty=Math.max(0,Math.min(99,Number(cart[id].qty)+Number(q.dataset.qty)));if(!cart[id].qty)delete cart[id];persistCart()}if(r){delete cart[r.dataset.remove];persistCart()}});
-function showCart(){renderCart();$("cartOverlay").classList.remove("hidden");$("cartOverlay").setAttribute("aria-hidden","false");document.body.style.overflow="hidden"}
+function showCart(){renderCart();const rows=cartRows();if(rows.length){const total=rows.reduce((n,x)=>n+Number(x.price)*Number(x.qty),0);const cids=rows.map(x=>metaContentId(items[x.id]||x));const contents=rows.map(x=>({id:metaContentId(items[x.id]||x),quantity:Number(x.qty)||1,item_price:Number(x.price)||0}));const numItems=rows.reduce((n,x)=>n+Number(x.qty||1),0);fbqTrack("InitiateCheckout",{content_ids:cids,content_type:"product",contents,num_items:numItems,value:total,currency:"INR"});}$("cartOverlay").classList.remove("hidden");$("cartOverlay").setAttribute("aria-hidden","false");document.body.style.overflow="hidden"}
 function hideCart(){$("cartOverlay").classList.add("hidden");$("cartOverlay").setAttribute("aria-hidden","true");document.body.style.overflow=""}
 $("openCart").onclick=showCart;$("closeCart").onclick=hideCart;$("cartOverlay").addEventListener("click",e=>{if(e.target===$("cartOverlay"))hideCart()});$("clearCart").onclick=()=>{cart={};persistCart()};
 $("checkoutForm").onsubmit=async e=>{
@@ -1827,7 +1853,10 @@ $("checkoutForm").onsubmit=async e=>{
   const name=$("custName").value.trim(),phone=$("custPhone").value.trim(),address=$("custAddress").value.trim();
   if(!name||!phone||!address)return;
   const total=rows.reduce((n,x)=>n+x.price*x.qty,0);
-  fbqTrack("InitiateCheckout",{value:total,currency:"INR"});
+  const cids=rows.map(x=>metaContentId(items[x.id]||x));
+  const contents=rows.map(x=>({id:metaContentId(items[x.id]||x),quantity:Number(x.qty)||1,item_price:Number(x.price)||0}));
+  const numItems=rows.reduce((n,x)=>n+Number(x.qty||1),0);
+  fbqTrack("InitiateCheckout",{content_ids:cids,content_type:"product",contents,num_items:numItems,value:total,currency:"INR"},{phone});
   const orderId=crypto.randomUUID();
   const order={id:orderId,customerName:name,customerPhone:phone,customerAddress:address,items:rows.map(x=>({productId:x.id,name:x.name,price:x.price,qty:x.qty})),total,status:"new",createdAt:Date.now(),updatedAt:Date.now()};
   try{
@@ -1837,7 +1866,8 @@ $("checkoutForm").onsubmit=async e=>{
   const lines=rows.map(x=>`• ${x.name} × ${x.qty} — ${money(x.price*x.qty)}`).join("\n");
   const message=`Hi YAGA'S MART, I want to order.\n\n${lines}\n\nTotal: ${money(total)}\n\nCustomer: ${name}\nPhone: ${phone}\nAddress: ${address}\n\nOrder ID: ${orderId}\nWebsite: ${location.href}`;
   window.open(`https://wa.me/${WHATSAPP_NUMBER}?text=${encodeURIComponent(message)}`,"_blank","noopener");
-  fbqTrack("Lead",{content_ids:rows.map(x=>x.id),content_type:"product",value:total,currency:"INR"});
+  fbqTrack("Purchase",{content_ids:cids,content_type:"product",contents,num_items:numItems,value:total,currency:"INR",order_id:orderId},{phone});
+  fbqTrack("Lead",{content_ids:cids,content_type:"product",contents,num_items:numItems,value:total,currency:"INR"},{phone});
   const f=$("checkoutForm");if(f)f.classList.add("hidden");
   $("custName").value="";$("custPhone").value="";$("custAddress").value="";
   cart={};persistCart();renderCart();
