@@ -258,7 +258,7 @@ export async function POST(req: Request) {
     ]);
     return NextResponse.json(
       { ...result, history, pendingIg },
-      { status: result.ok ? 200 : 500 }
+      { status: result.ok ? 200 : 400 }
     );
   }
 
@@ -274,7 +274,7 @@ export async function POST(req: Request) {
     ]);
     return NextResponse.json(
       { ...result, history, pendingIg },
-      { status: result.ok ? 200 : 500 }
+      { status: result.ok ? 200 : 400 }
     );
   }
 

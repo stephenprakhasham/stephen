@@ -30,7 +30,7 @@ export default async function YagaHotDealsPage({
 }) {
   const params = await searchParams;
   const category = params.category;
-  const v = "20261215l";
+  const v = "20261215m";
   const src = category
     ? `/yaga-hot-deals-v2.html?v=${v}&category=${encodeURIComponent(category)}`
     : `/yaga-hot-deals-v2.html?v=${v}`;
