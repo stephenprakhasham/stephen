@@ -20,6 +20,12 @@ export function writeWavHeader(pcmBytes, sampleRate = 48000, channels = 2) {
   return hdr;
 }
 
+export function getSkillBpm(skillId = "neon_hyper_cut", style = "tamil_kuthu") {
+  if (skillId === "luxury_velvet" || skillId === "wholesale_catalogue") return 114;
+  if (skillId === "mega_flash_urgency" || skillId === "neon_hyper_cut") return 128;
+  return style === "pop_groove" ? 114 : style === "flash_sfx" ? 128 : 132;
+}
+
 export function buildCutSfxWavBuffer({
   durationSec = 31.5,
   cutTimesSec = [],
@@ -29,6 +35,8 @@ export function buildCutSfxWavBuffer({
   const total = Math.floor(sampleRate * durationSec);
   const pcm = Buffer.alloc(total * 4);
   const isLuxury = skillId === "luxury_velvet" || skillId === "wholesale_catalogue";
+  const isTech = skillId === "tech_macro_grid" || skillId === "neon_hyper_cut";
+  const actMarks = [0.08, 0.95, 8.5, 13.5, 18.5, 24.0];
 
   let seed = 7331;
   let lp = 0;
@@ -48,47 +56,71 @@ export function buildCutSfxWavBuffer({
     let left = 0;
     let right = 0;
 
-    // Logo intro shimmer chime at 0.35s & reveal drop at 2.1s
-    if (t >= 0.3 && t < 1.8) {
-      const dt = t - 0.3;
+    // Instant viral hook shimmer chime + sub drop at 0.08s
+    if (t >= 0.05 && t < 1.15) {
+      const dt = t - 0.05;
       const bell =
-        0.16 *
-        Math.exp(-dt * 2.5) *
+        0.18 *
+        Math.exp(-dt * 3.1) *
         (Math.sin(2 * Math.PI * 1046.5 * dt) +
-          0.5 * Math.sin(2 * Math.PI * 1567.98 * dt));
+          0.55 * Math.sin(2 * Math.PI * 1567.98 * dt));
       left += bell;
-      right += bell * 0.85;
+      right += bell * 0.88;
+    }
+
+    // Major section swell chimes (Bento / Diag Split / 3D Coverflow / Finale)
+    for (let m = 0; m < actMarks.length; m++) {
+      const dm = t - actMarks[m];
+      if (dm >= -0.22 && dm < 0.02) {
+        const p = (dm + 0.22) / 0.24;
+        lp = lp + (0.05 + 0.42 * p) * (n - lp);
+        const swell = 0.26 * Math.pow(p, 1.7) * lp;
+        left += swell * 0.92;
+        right += swell * 1.08;
+      }
+      if (dm >= 0 && dm < 0.45) {
+        const freq = isLuxury ? 1567.98 : 880;
+        const sparkle =
+          0.16 * Math.exp(-dm * 5.2) * Math.sin(2 * Math.PI * freq * dm);
+        left += sparkle;
+        right += sparkle * 0.9;
+      }
     }
 
     for (let idx = 0; idx < cutTimesSec.length; idx++) {
       const ct = cutTimesSec[idx];
       const dt = t - ct;
-      if (dt >= -0.28 && dt < 0.02) {
-        // Air whoosh riser before cut
-        const p = (dt + 0.28) / 0.3;
-        lp = lp + (0.04 + 0.38 * p) * (n - lp);
-        const w = 0.32 * Math.pow(p, 1.8) * lp;
-        const pan = idx % 2 === 0 ? 0.85 : 1.15;
+      if (dt >= -0.24 && dt < 0.015) {
+        // Air whoosh riser before beat cut
+        const p = (dt + 0.24) / 0.255;
+        lp = lp + (0.04 + 0.4 * p) * (n - lp);
+        const w = 0.34 * Math.pow(p, 1.8) * lp;
+        const pan = idx % 2 === 0 ? 0.82 : 1.18;
         left += w * pan;
         right += w * (2 - pan);
       }
-      if (dt >= 0 && dt < 0.42) {
+      if (dt >= 0 && dt < 0.4) {
         if (isLuxury) {
-          // Warm crystal sparkle + subtle sub bloom
+          // Warm crystal sparkle + silky sub bloom
           const chime =
-            0.18 *
-            Math.exp(-dt * 4.5) *
-            Math.sin(2 * Math.PI * (idx % 2 === 0 ? 1318.5 : 1760) * dt);
-          const sub = 0.22 * Math.exp(-dt * 8) * Math.sin(2 * Math.PI * 52 * dt);
+            0.2 *
+            Math.exp(-dt * 4.4) *
+            (Math.sin(2 * Math.PI * (idx % 2 === 0 ? 1318.5 : 1760) * dt) +
+              0.45 * Math.sin(2 * Math.PI * 1975.53 * dt));
+          const sub = 0.24 * Math.exp(-dt * 8.2) * Math.sin(2 * Math.PI * 48 * dt);
           left += chime + sub;
-          right += chime * 0.9 + sub;
+          right += chime * 0.88 + sub;
         } else {
-          // Punchy sub-bass impact + crisp high snap
-          const boomF = 42 + 105 * Math.exp(-dt * 26);
+          // Punchy sub-bass drop + mechanical camera shutter double-click
+          const boomF = 40 + 112 * Math.exp(-dt * 26);
           const boom = 0.46 * Math.exp(-dt * 9.5) * Math.sin(2 * Math.PI * boomF * dt);
-          const snap = 0.16 * Math.exp(-dt * 48) * hp;
-          left += boom + snap;
-          right += boom - snap * 0.6;
+          const snap = 0.17 * Math.exp(-dt * 52) * hp;
+          const shutter2 =
+            isTech && dt >= 0.045 && dt < 0.09
+              ? 0.22 * Math.exp(-(dt - 0.045) * 65) * hp
+              : 0;
+          left += boom + snap + shutter2;
+          right += boom - snap * 0.6 + shutter2 * 0.8;
         }
       }
     }

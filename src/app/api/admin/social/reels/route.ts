@@ -1,10 +1,10 @@
 import { NextResponse } from "next/server";
 import { AuthError } from "@/lib/admin-auth";
 import {
-  encodeMonoPcmWavDataUri,
+  buildNativeTamilReelScript,
   generatePromoVoiceScript,
-  synthesizeGeminiVoicePcm,
-  type GeminiVoiceName,
+  synthesizeReelVoiceoverAudio,
+  type ReelVoiceName,
 } from "@/lib/audio-mixer";
 import {
   getCloudinaryConfig,
@@ -116,7 +116,7 @@ export async function POST(req: Request) {
       | "dispatch_worker";
     settings?: Partial<ReelsSettings>;
     prepared?: PreparedReel;
-    voiceName?: GeminiVoiceName;
+    voiceName?: ReelVoiceName;
     dryRun?: boolean;
     renderVideo?: boolean;
     audioSource?: string;
@@ -189,33 +189,44 @@ export async function POST(req: Request) {
       listReelCandidates(),
       listReelHistory(),
     ]);
-    const voiceName: GeminiVoiceName =
+    const voiceName: ReelVoiceName =
       body.voiceName === "Puck" ||
       body.voiceName === "Aoede" ||
       body.voiceName === "Fenrir" ||
-      body.voiceName === "Kore"
+      body.voiceName === "Kore" ||
+      body.voiceName === "tamil_female" ||
+      body.voiceName === "tamil_male"
         ? body.voiceName
         : settings.voiceName || "Kore";
     const next = pickNextReelCandidate(candidates, settings.sourceMode, history);
+    const heroSummary = next
+      ? {
+          title: next.title,
+          category: next.category,
+          price: next.price,
+          mrp: next.mrp,
+          shop: next.shop,
+        }
+      : {
+          title: "YAGA Mega Flash Offer",
+          category: "Hot Deals",
+          shop: "hot_deals" as const,
+        };
     const script = next
-      ? await generatePromoVoiceScript(
-          {
-            title: next.title,
-            category: next.category,
-            price: next.price,
-            mrp: next.mrp,
-            shop: next.shop,
-          },
-          [],
-          false
-        )
+      ? await generatePromoVoiceScript(heroSummary, [], false)
       : "Vanakkam Sendurai! YAGA'S MART-il inraiya Mega Flash Offer! Cash on Delivery vasadhiyudan udanadiyaga WhatsApp number 97876 08569-il order pannunga!";
-    const pcm = await synthesizeGeminiVoicePcm(script, voiceName, false);
-    if (!pcm) {
+    const tamilScript = buildNativeTamilReelScript(heroSummary, []);
+    const voiceRes = await synthesizeReelVoiceoverAudio({
+      script,
+      tamilScript,
+      voiceName,
+      dryRun: false,
+    });
+    if (!voiceRes) {
       return NextResponse.json(
         {
           ok: false,
-          error: "Gemini AI voice synthesis failed. Verify GEMINI_API_KEY and retry.",
+          error: "AI voice synthesis failed on all providers. Please retry.",
           script,
           voiceName,
         },
@@ -225,8 +236,9 @@ export async function POST(req: Request) {
     return NextResponse.json({
       ok: true,
       voiceName,
-      script,
-      audioDataUri: encodeMonoPcmWavDataUri(pcm, 24000),
+      voiceEngineUsed: voiceRes.engine,
+      script: voiceRes.spokenScript,
+      audioDataUri: voiceRes.dataUri,
     });
   }
 
