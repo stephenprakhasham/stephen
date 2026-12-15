@@ -60,6 +60,9 @@ async function loadProjectModules() {
   const files = [
     "mobiles.ts",
     "data.ts",
+    "rtdb.ts",
+    "voice-provider.ts",
+    "voice-sales.ts",
     "whatsapp-store.ts",
     "whatsapp-cloud.ts",
     "whatsapp-knowledge.ts",
@@ -75,11 +78,11 @@ async function loadProjectModules() {
     const src = await fs.readFile(path.join(srcLib, file), "utf8");
     const rewritten = src
       .replace(
-        /from\s+"@\/lib\/(whatsapp-[a-z]+|data|mobiles|audio-mixer|cloudinary|meta-social|video-skills|social-reels)"/g,
+        /from\s+"@\/lib\/(whatsapp-[a-z]+|data|mobiles|rtdb|voice-[a-z]+|audio-mixer|cloudinary|meta-social|video-skills|social-reels)"/g,
         'from "./$1.ts"'
       )
       .replace(
-        /from\s+'@\/lib\/(whatsapp-[a-z]+|data|mobiles|audio-mixer|cloudinary|meta-social|video-skills|social-reels)'/g,
+        /from\s+'@\/lib\/(whatsapp-[a-z]+|data|mobiles|rtdb|voice-[a-z]+|audio-mixer|cloudinary|meta-social|video-skills|social-reels)'/g,
         "from './$1.ts'"
       );
     await fs.writeFile(path.join(modDir, file), rewritten, "utf8");
