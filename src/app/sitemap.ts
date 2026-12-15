@@ -11,6 +11,8 @@ export default function sitemap(): MetadataRoute.Sitemap {
     "/cart",
     "/checkout",
     "/contact",
+    "/privacy",
+    "/data-deletion",
   ];
 
   return routes.map((route) => ({

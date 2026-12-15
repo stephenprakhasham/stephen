@@ -1,0 +1,428 @@
+/**
+ * Provider-neutral AI Voice interface and ₹0 MockVoiceProvider (Stage A).
+ *
+ * Paid providers (Sarvam, Vapi, Retell) are gated so real PSTN calls can never
+ * fire unless both `VOICE_CALLS_ENABLED === "true"` and server credentials exist.
+ */
+
+export type VoiceProviderId = "mock" | "sarvam" | "vapi" | "retell";
+
+export type VoiceCallScenario =
+  | "confirmed"
+  | "busy"
+  | "no_answer"
+  | "declined"
+  | "human_handoff"
+  | "unclear";
+
+export type VoiceTurnSpeaker = "agent" | "customer" | "system";
+
+export interface VoiceTranscriptEntry {
+  speaker: VoiceTurnSpeaker;
+  text: string;
+  occurredAt: number;
+}
+
+export interface VoiceCallRequest {
+  callId: string;
+  orderId: string;
+  orderReference: string;
+  customerName: string;
+  customerPhone: string;
+  phoneMasked: string;
+  customerAddress?: string;
+  productSummary: string;
+  approvedOrderTotal: number;
+  currency: "INR";
+  scenario?: VoiceCallScenario;
+}
+
+export interface VoiceCallResult {
+  provider: VoiceProviderId;
+  providerCallId: string;
+  status: "queued" | "initiated" | "completed" | "failed";
+  simulatedOutcome?: VoiceCallScenario;
+  durationSeconds?: number;
+  summary?: string;
+  customerIntent?: string;
+  humanHandoffRequired?: boolean;
+  transcript?: VoiceTranscriptEntry[];
+  error?: string;
+}
+
+export interface VoiceProvider {
+  readonly id: VoiceProviderId;
+  createOutboundCall(request: VoiceCallRequest): Promise<VoiceCallResult>;
+}
+
+export interface TamilReplyClassification {
+  outcome: VoiceCallScenario | "clarify" | "question";
+  confidence: number;
+  intent: string;
+  replyTamil: string;
+  isFinal: boolean;
+  humanHandoffRequired: boolean;
+}
+
+export interface TamilReplyOrderContext {
+  customerName?: string;
+  productSummary?: string;
+  approvedOrderTotal?: number;
+  customerAddress?: string;
+}
+
+export function formatApprovedInr(amount: number): string {
+  const safe = Number.isFinite(amount) ? Math.max(0, Math.round(amount)) : 0;
+  return `₹${safe.toLocaleString("en-IN")}`;
+}
+
+export function buildTamilGreetingPrompt(input: {
+  customerName: string;
+  productSummary: string;
+  approvedOrderTotal: number;
+}): string {
+  const name = (input.customerName || "").trim() || "சார்";
+  const summary = (input.productSummary || "உங்கள் பொருட்கள்").trim();
+  const total = formatApprovedInr(input.approvedOrderTotal);
+  return (
+    `வணக்கம் ${name}! யாகா ஹாட் டீல்ஸ்ல இருந்து பேசுறோம். ` +
+    `உங்க ஆர்டர்: ${summary}, மொத்தம் ${total}. ` +
+    `இந்த ஆர்டரை Confirm பண்ணலாமா? ஆமாம் சொல்லுங்க, இல்லனா COD பத்தி கேளுங்க.`
+  );
+}
+
+/**
+ * Deterministic Tamil / Tanglish / English customer reply classifier used by
+ * Stage A ₹0 interactive mic & text simulator. Handles COD, delivery, price,
+ * and return questions cleanly before escalating ambiguous speech.
+ */
+export function classifyTamilCustomerReply(
+  rawText: string,
+  turnNumber = 1,
+  orderCtx?: TamilReplyOrderContext
+): TamilReplyClassification {
+  const text = String(rawText || "").trim();
+  const lower = text.toLowerCase();
+
+  const matches = (patterns: RegExp[]): boolean =>
+    patterns.some((rx) => rx.test(lower) || rx.test(text));
+
+  // Prioritize explicit human escalation and cancellation/decline before confirmation
+  // so phrases like "no confirm" or "talk to human first" never accidentally confirm.
+  if (
+    matches([
+      /\b(human|person|manager|agent|staff|owner|representative|support|customer care|talk to someone|callback)\b/,
+      /(மனிதர்|மனுஷங்க|மேனேஜர்|பேசணும்|யாராவது|நபர்|ஓனர்|கால் பேக்|கஸ்டமர் கேர்|ஸ்டாஃப்|ஆள் கிட்ட)/,
+    ])
+  ) {
+    return {
+      outcome: "human_handoff",
+      confidence: 0.94,
+      intent: "human_requested",
+      replyTamil:
+        "சரிங்க, உடனே எங்க சேல்ஸ் டீம்ல இருந்து உங்களுக்கு கால் பண்ணுவாங்க. நன்றி!",
+      isFinal: true,
+      humanHandoffRequired: true,
+    };
+  }
+
+  if (
+    matches([
+      /\b(cancel|no|not now|dont want|don't want|wrong|mistake|reject|decline|stop)\b/,
+      /(வேண்டாம்|வேணாம்|கேன்சல்|இல்லை|தவறு|ஆர்டர் பண்ணல|ரத்து|தேவையில்லை)/,
+    ])
+  ) {
+    return {
+      outcome: "declined",
+      confidence: 0.91,
+      intent: "customer_declined",
+      replyTamil:
+        "புரிஞ்சுதுங்க. உடனே கேன்சல் பண்ணாம எங்க டீம் உங்களிடம் பேசி உறுதிப்படுத்துவாங்க. நன்றி!",
+      isFinal: true,
+      humanHandoffRequired: true,
+    };
+  }
+
+  if (
+    matches([
+      /\b(busy|later|driving|meeting|work|call later|after some time|evening|tomorrow|call me back)\b/,
+      /(பிஸி|அப்புறம்|அப்புறமா|வேலை|நேரம் இல்ல|பிறகு|மாலை|நாளை|வெளிய இருக்கேன்|வண்டில இருக்கேன்)/,
+    ])
+  ) {
+    return {
+      outcome: "busy",
+      confidence: 0.9,
+      intent: "customer_busy",
+      replyTamil:
+        "சரிங்க, பரவாயில்லை. கொஞ்ச நேரம் கழிச்சு மறுபடியும் கூப்பிடுறோம். நன்றி!",
+      isFinal: true,
+      humanHandoffRequired: false,
+    };
+  }
+
+  const orderTag = orderCtx?.productSummary
+    ? ` (${orderCtx.productSummary}, ${formatApprovedInr(orderCtx.approvedOrderTotal || 0)})`
+    : "";
+
+  // Common customer pre-confirmation questions (keep call open so they can confirm next)
+  if (
+    matches([
+      /\b(cod|cash on delivery|cash|pay on delivery|upi|gpay|phonepe|paytm|payment|pay)\b/,
+      /(கேஷ் ஆன் டெலிவரி|சிஓடி|சி\.?ஓ\.?டி|கையில் பணம்|டெலிவரிக்கு பணம்|பணம் கொடுக்க|ஜிபே|யுபிஐ|பேமெண்ட்|கொடுக்கலாமா)/,
+    ])
+  ) {
+    return {
+      outcome: "question",
+      confidence: 0.93,
+      intent: "faq_cod",
+      replyTamil: `ஆமாம்! கேஷ் ஆன் டெலிவரி மற்றும் ஜிபே வசதி இருக்குங்க. பொருள் கைக்கு வந்ததும் பணம் கொடுக்கலாம். உங்க ஆர்டர்${orderTag} கன்ஃபார்ம் பண்ணலாமா?`,
+      isFinal: false,
+      humanHandoffRequired: false,
+    };
+  }
+
+  if (
+    matches([
+      /\b(delivery|deliver|shipping|ship|when|how many days|courier|dispatch|free delivery|charges?|eppo|days)\b/,
+      /(டெலிவரி|எப்போ|எப்ப வரும்|எத்தனை நாள்|ஷிப்பிங்|சார்ஜ்|கொரியர்|ஃப்ரீ டெலிவரி)/,
+    ])
+  ) {
+    return {
+      outcome: "question",
+      confidence: 0.92,
+      intent: "faq_delivery",
+      replyTamil: `பொதுவா 2 முதல் 4 நாள்ல உங்க முகவரிக்கு டெலிவரி வந்துடும். ₹499 மேல ஃப்ரீ டெலிவரி இருக்கு. இந்த ஆர்டர்${orderTag} கன்ஃபார்ம் பண்ணலாமா?`,
+      isFinal: false,
+      humanHandoffRequired: false,
+    };
+  }
+
+  if (
+    matches([
+      /\b(price|amount|total|cost|rate|how much|what product|which product|item|details|address|pincode)\b/,
+      /(விலை|எவ்வளவு|மொத்தம்|என்ன பொருள்|ஆர்டர் விவரம்|முகவரி|பின்கோடு|பிரைஸ்|டோட்டல்)/,
+    ])
+  ) {
+    const addrNote = orderCtx?.customerAddress ? ` முகவரி: ${orderCtx.customerAddress}.` : "";
+    return {
+      outcome: "question",
+      confidence: 0.92,
+      intent: "faq_order_details",
+      replyTamil: `உங்க ஆர்டர்${orderTag}.${addrNote} இத கன்ஃபார்ம் பண்ணலாமா?`,
+      isFinal: false,
+      humanHandoffRequired: false,
+    };
+  }
+
+  if (
+    matches([
+      /\b(return|refund|exchange|replace|warranty|guarantee|quality|original)\b/,
+      /(ரிட்டர்ன்|மாற்றலாமா|வாரண்டி|கேரண்டி|தரம்|நல்லா இருக்குமா|ஒரிஜினல்)/,
+    ])
+  ) {
+    return {
+      outcome: "question",
+      confidence: 0.9,
+      intent: "faq_return_warranty",
+      replyTamil: `எல்லா பொருட்களும் 100% தரம் செக் பண்ணி அனுப்புறோங்க. 3 நாள் ரிட்டர்ன் வசதி இருக்கு. உங்க ஆர்டர்${orderTag} கன்ஃபார்ம் பண்ணலாமா?`,
+      isFinal: false,
+      humanHandoffRequired: false,
+    };
+  }
+
+  if (
+    matches([
+      /\b(yes|yeah|yup|confirm|confirmed|ok|okay|sure|proceed|send|deliver|correct)\b/,
+      /(ஆமாம்|ஆமா|சரி|ஓகே|கன்ஃபார்ம்|உறுதி|அனுப்புங்க|பண்ணுங்க|கொண்டு வாங்க|போடுங்க|பண்ணிருங்க)/,
+    ])
+  ) {
+    return {
+      outcome: "confirmed",
+      confidence: 0.95,
+      intent: "order_confirmed",
+      replyTamil:
+        "ரொம்ப நன்றிங்க! உங்க ஆர்டர் கன்ஃபார்ம் ஆயிடுச்சு. விவரம் வாட்ஸ்அப்ல அனுப்புறோம். நன்றி!",
+      isFinal: true,
+      humanHandoffRequired: false,
+    };
+  }
+
+  if (turnNumber <= 2 && text.length > 0) {
+    return {
+      outcome: "clarify",
+      confidence: 0.45,
+      intent: "needs_clarification",
+      replyTamil:
+        "சரியா கேக்கலங்க. ஆர்டர் கன்ஃபார்ம் பண்ண ஆமாம் சொல்லுங்க, இல்லனா COD பத்தி கேளுங்க.",
+      isFinal: false,
+      humanHandoffRequired: false,
+    };
+  }
+
+  return {
+    outcome: "unclear",
+    confidence: 0.35,
+    intent: "unclear_response",
+    replyTamil:
+      "மன்னிக்கவும், குரல் சரியா கேக்கல. எங்க சேல்ஸ் டீம் நேரடியா கால் பண்ணுவாங்க. நன்றி!",
+    isFinal: true,
+    humanHandoffRequired: true,
+  };
+}
+
+function buildScenarioTranscript(
+  request: VoiceCallRequest,
+  scenario: VoiceCallScenario,
+  nowMs: number
+): {
+  transcript: VoiceTranscriptEntry[];
+  durationSeconds: number;
+  summary: string;
+  customerIntent: string;
+  humanHandoffRequired: boolean;
+  status: VoiceCallResult["status"];
+} {
+  const opening = buildTamilGreetingPrompt({
+    customerName: request.customerName,
+    productSummary: request.productSummary,
+    approvedOrderTotal: request.approvedOrderTotal,
+  });
+
+  if (scenario === "no_answer") {
+    return {
+      status: "completed",
+      durationSeconds: 0,
+      summary: "Mock PSTN ring timed out — customer did not answer.",
+      customerIntent: "no_answer",
+      humanHandoffRequired: false,
+      transcript: [
+        {
+          speaker: "system",
+          text: `Outbound call to ${request.phoneMasked} rang without answer (simulated).`,
+          occurredAt: nowMs,
+        },
+      ],
+    };
+  }
+
+  const scenarioReplies: Record<Exclude<VoiceCallScenario, "no_answer">, {
+    customer: string;
+    agentEnd: string;
+    durationSeconds: number;
+    summary: string;
+    intent: string;
+    handoff: boolean;
+  }> = {
+    confirmed: {
+      customer: "ஆமாம், அதான் நான் ஆர்டர் பண்ணினேன். Confirm பண்ணுங்க.",
+      agentEnd:
+        "மிக்க நன்றி! உங்கள் ஆர்டர் உறுதி செய்யப்பட்டது. Confirmation விவரம் WhatsApp-ல் அனுப்பப்படுகிறது.",
+      durationSeconds: 38,
+      summary: `Customer confirmed ${request.productSummary} (${formatApprovedInr(
+        request.approvedOrderTotal
+      )}) in Tamil.`,
+      intent: "order_confirmed",
+      handoff: false,
+    },
+    busy: {
+      customer: "இப்போ கொஞ்சம் பிஸியா இருக்கேன், அப்புறம் கூப்பிடுங்க.",
+      agentEnd: "சரிங்க, 30 நிமிடம் கழித்து மீண்டும் அழைக்கிறோம். நன்றி!",
+      durationSeconds: 21,
+      summary: "Customer is currently busy; scheduled retry callback.",
+      intent: "customer_busy",
+      handoff: false,
+    },
+    declined: {
+      customer: "வேண்டாம், இந்த ஆர்டர் எனக்கு இப்போது தேவையில்லை.",
+      agentEnd:
+        "புரிந்துகொண்டேன். எங்கள் விற்பனை குழு உங்களிடம் பேசி உறுதிப்படுத்தும். நன்றி!",
+      durationSeconds: 27,
+      summary: "Customer declined during call; held safely for human review.",
+      intent: "customer_declined",
+      handoff: true,
+    },
+    human_handoff: {
+      customer: "Delivery time பத்தி பேசணும், Manager கிட்ட கொடுங்க.",
+      agentEnd:
+        "சரிங்க, உடனே எங்கள் Human Sales Representative உங்களை அழைப்பார். நன்றி!",
+      durationSeconds: 29,
+      summary: "Customer requested a human agent for delivery details.",
+      intent: "human_requested",
+      handoff: true,
+    },
+    unclear: {
+      customer: "ஹலோ... சத்தம் சரியா கேக்கல...",
+      agentEnd:
+        "மன்னிக்கவும், சிக்னல் சரியில்லை. எங்கள் குழு நேரடியாக உங்களைத் தொடர்பு கொள்வார்கள்.",
+      durationSeconds: 24,
+      summary: "Ambiguous/noisy Tamil response; escalated for human review.",
+      intent: "unclear_response",
+      handoff: true,
+    },
+  };
+
+  const detail = scenarioReplies[scenario];
+  return {
+    status: "completed",
+    durationSeconds: detail.durationSeconds,
+    summary: detail.summary,
+    customerIntent: detail.intent,
+    humanHandoffRequired: detail.handoff,
+    transcript: [
+      { speaker: "agent", text: opening, occurredAt: nowMs },
+      { speaker: "customer", text: detail.customer, occurredAt: nowMs + 8000 },
+      { speaker: "agent", text: detail.agentEnd, occurredAt: nowMs + 14000 },
+    ],
+  };
+}
+
+/**
+ * Free ₹0 MockVoiceProvider — produces full Tamil transcripts and outcomes
+ * without hitting any paid voice AI or Indian telephony carrier.
+ */
+export class MockVoiceProvider implements VoiceProvider {
+  readonly id: VoiceProviderId = "mock";
+
+  async createOutboundCall(request: VoiceCallRequest): Promise<VoiceCallResult> {
+    const scenario: VoiceCallScenario = request.scenario || "confirmed";
+    const nowMs = Date.now();
+    const sim = buildScenarioTranscript(request, scenario, nowMs);
+    return {
+      provider: "mock",
+      providerCallId: `mock_call_${request.callId}`,
+      status: sim.status,
+      simulatedOutcome: scenario,
+      durationSeconds: sim.durationSeconds,
+      summary: sim.summary,
+      customerIntent: sim.customerIntent,
+      humanHandoffRequired: sim.humanHandoffRequired,
+      transcript: sim.transcript,
+    };
+  }
+}
+
+class GuardedPaidProvider implements VoiceProvider {
+  readonly id: Exclude<VoiceProviderId, "mock">;
+
+  constructor(id: Exclude<VoiceProviderId, "mock">) {
+    this.id = id;
+  }
+
+  async createOutboundCall(): Promise<VoiceCallResult> {
+    const enabled = process.env.VOICE_CALLS_ENABLED === "true";
+    const reason = enabled
+      ? `Provider "${this.id}" adapter is reserved for Stage B pilot onboarding after KYC & SIP testing.`
+      : `Real outbound calls are locked off (VOICE_CALLS_ENABLED != "true"). Use MockVoiceProvider in Stage A.`;
+    return {
+      provider: this.id,
+      providerCallId: `blocked_${this.id}_${Date.now()}`,
+      status: "failed",
+      error: reason,
+    };
+  }
+}
+
+export function getVoiceProvider(providerId: VoiceProviderId = "mock"): VoiceProvider {
+  if (providerId === "mock") return new MockVoiceProvider();
+  return new GuardedPaidProvider(providerId);
+}

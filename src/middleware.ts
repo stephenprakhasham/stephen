@@ -3,6 +3,19 @@ import { createServerClient, type CookieOptions } from "@supabase/ssr";
 
 const PUBLIC_ADMIN_PATHS = ["/admin/login"];
 
+/**
+ * These API routes enforce their own auth (Supabase session OR a verified
+ * Firebase ID token), so the middleware must NOT pre-empt them with a
+ * Supabase-only 401 — doing so broke every button in the hot-deals admin panel.
+ */
+const SELF_AUTH_API_PATHS = ["/api/admin/whatsapp", "/api/admin/social/reels"];
+
+function isSelfAuthApi(pathname: string): boolean {
+  return SELF_AUTH_API_PATHS.some(
+    (p) => pathname === p || pathname.startsWith(p + "/")
+  );
+}
+
 function isPublicAdminPath(pathname: string): boolean {
   return PUBLIC_ADMIN_PATHS.some(
     (p) => pathname === p || pathname.startsWith(p + "/")
@@ -16,6 +29,9 @@ export async function middleware(req: NextRequest) {
   const guardsAdmin =
     pathname.startsWith("/admin") || pathname.startsWith("/api/admin");
   if (!guardsAdmin) return NextResponse.next();
+
+  // WhatsApp admin API performs its own dual auth (Supabase or Firebase token).
+  if (isSelfAuthApi(pathname)) return NextResponse.next();
 
   if (isPublicAdminPath(pathname)) return NextResponse.next();
 

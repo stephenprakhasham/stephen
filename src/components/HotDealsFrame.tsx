@@ -26,6 +26,7 @@ export default function HotDealsFrame({ src }: { src: string }) {
     <iframe
       src={src}
       title="YAGA'S MART — Special Offers"
+      allow="microphone *; autoplay *; clipboard-write *"
       style={{
         position: "fixed",
         inset: 0,

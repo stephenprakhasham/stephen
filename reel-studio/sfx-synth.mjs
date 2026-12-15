@@ -1,0 +1,178 @@
+/**
+ * Synthesizes 48kHz stereo SFX hit track (risers, sub-bass booms, air whooshes,
+ * sparkle chimes) synced to cut timestamps, plus procedural fallback backing beat.
+ */
+
+export function writeWavHeader(pcmBytes, sampleRate = 48000, channels = 2) {
+  const hdr = Buffer.alloc(44);
+  hdr.write("RIFF", 0);
+  hdr.writeUInt32LE(36 + pcmBytes, 4);
+  hdr.write("WAVEfmt ", 8);
+  hdr.writeUInt32LE(16, 16);
+  hdr.writeUInt16LE(1, 20);
+  hdr.writeUInt16LE(channels, 22);
+  hdr.writeUInt32LE(sampleRate, 24);
+  hdr.writeUInt32LE(sampleRate * channels * 2, 28);
+  hdr.writeUInt16LE(channels * 2, 32);
+  hdr.writeUInt16LE(16, 34);
+  hdr.write("data", 36);
+  hdr.writeUInt32LE(pcmBytes, 40);
+  return hdr;
+}
+
+export function buildCutSfxWavBuffer({
+  durationSec = 31.5,
+  cutTimesSec = [],
+  skillId = "neon_hyper_cut",
+  sampleRate = 48000,
+}) {
+  const total = Math.floor(sampleRate * durationSec);
+  const pcm = Buffer.alloc(total * 4);
+  const isLuxury = skillId === "luxury_velvet" || skillId === "wholesale_catalogue";
+
+  let seed = 7331;
+  let lp = 0;
+  let hp = 0;
+  let lastN = 0;
+  const rnd = () => {
+    seed = (seed * 1664525 + 1013904223) >>> 0;
+    return (seed / 0xffffffff) * 2 - 1;
+  };
+
+  for (let i = 0; i < total; i++) {
+    const t = i / sampleRate;
+    const n = rnd();
+    hp = 0.89 * (hp + n - lastN);
+    lastN = n;
+
+    let left = 0;
+    let right = 0;
+
+    // Logo intro shimmer chime at 0.35s & reveal drop at 2.1s
+    if (t >= 0.3 && t < 1.8) {
+      const dt = t - 0.3;
+      const bell =
+        0.16 *
+        Math.exp(-dt * 2.5) *
+        (Math.sin(2 * Math.PI * 1046.5 * dt) +
+          0.5 * Math.sin(2 * Math.PI * 1567.98 * dt));
+      left += bell;
+      right += bell * 0.85;
+    }
+
+    for (let idx = 0; idx < cutTimesSec.length; idx++) {
+      const ct = cutTimesSec[idx];
+      const dt = t - ct;
+      if (dt >= -0.28 && dt < 0.02) {
+        // Air whoosh riser before cut
+        const p = (dt + 0.28) / 0.3;
+        lp = lp + (0.04 + 0.38 * p) * (n - lp);
+        const w = 0.32 * Math.pow(p, 1.8) * lp;
+        const pan = idx % 2 === 0 ? 0.85 : 1.15;
+        left += w * pan;
+        right += w * (2 - pan);
+      }
+      if (dt >= 0 && dt < 0.42) {
+        if (isLuxury) {
+          // Warm crystal sparkle + subtle sub bloom
+          const chime =
+            0.18 *
+            Math.exp(-dt * 4.5) *
+            Math.sin(2 * Math.PI * (idx % 2 === 0 ? 1318.5 : 1760) * dt);
+          const sub = 0.22 * Math.exp(-dt * 8) * Math.sin(2 * Math.PI * 52 * dt);
+          left += chime + sub;
+          right += chime * 0.9 + sub;
+        } else {
+          // Punchy sub-bass impact + crisp high snap
+          const boomF = 42 + 105 * Math.exp(-dt * 26);
+          const boom = 0.46 * Math.exp(-dt * 9.5) * Math.sin(2 * Math.PI * boomF * dt);
+          const snap = 0.16 * Math.exp(-dt * 48) * hp;
+          left += boom + snap;
+          right += boom - snap * 0.6;
+        }
+      }
+    }
+
+    const l = Math.max(-1, Math.min(1, Math.tanh(left)));
+    const r = Math.max(-1, Math.min(1, Math.tanh(right)));
+    pcm.writeInt16LE(Math.round(l * 32767), i * 4);
+    pcm.writeInt16LE(Math.round(r * 32767), i * 4 + 2);
+  }
+
+  return Buffer.concat([writeWavHeader(pcm.length, sampleRate, 2), pcm]);
+}
+
+export function buildProceduralBeatWavBuffer({
+  durationSec = 31.5,
+  style = "tamil_kuthu",
+  sampleRate = 48000,
+}) {
+  const total = Math.floor(sampleRate * durationSec);
+  const pcm = Buffer.alloc(total * 4);
+  const bpm = style === "pop_groove" ? 114 : style === "flash_sfx" ? 128 : 132;
+  const beatSec = 60 / bpm;
+  const stepSec = beatSec / 2;
+
+  const melody =
+    style === "tamil_kuthu"
+      ? [523.25, 587.33, 659.25, 783.99, 880.0, 783.99, 659.25, 587.33]
+      : style === "flash_sfx"
+      ? [261.63, 392.0, 311.13, 466.16, 392.0, 523.25, 349.23, 392.0]
+      : [261.63, 329.63, 392.0, 523.25, 440.0, 392.0, 329.63, 293.66];
+
+  let seed = 9091;
+  let hp = 0;
+  let lastN = 0;
+  const rnd = () => {
+    seed = (seed * 1664525 + 1013904223) >>> 0;
+    return (seed / 0xffffffff) * 2 - 1;
+  };
+
+  for (let i = 0; i < total; i++) {
+    const t = i / sampleRate;
+    const n = rnd();
+    hp = 0.9 * (hp + n - lastN);
+    lastN = n;
+
+    const sixteenth = t % (beatSec / 4);
+    const stepIdx = Math.floor(t / (beatSec / 4));
+    const beatPos = t % beatSec;
+
+    const kickF = 44 + 140 * Math.exp(-beatPos * 40);
+    const kick =
+      (style === "pop_groove" ? 0.28 : 0.38) *
+      Math.exp(-beatPos * 12) *
+      Math.sin(2 * Math.PI * kickF * beatPos);
+
+    const dappuHit = [0, 2, 3, 5, 6, 8, 10, 11, 13, 14].includes(stepIdx % 16);
+    const dappuFreq = (stepIdx % 4 === 0 ? 115 : 165) + 115 * Math.exp(-sixteenth * 45);
+    const perc = dappuHit
+      ? 0.25 * Math.exp(-sixteenth * 22) * Math.sin(2 * Math.PI * dappuFreq * sixteenth) +
+        0.1 * Math.exp(-sixteenth * 55) * hp
+      : 0;
+
+    const mIdx = Math.floor(t / stepSec) % melody.length;
+    const mTime = t % stepSec;
+    const vibrato = style === "tamil_kuthu" ? 1 + 0.008 * Math.sin(2 * Math.PI * 6.5 * t) : 1;
+    const f = melody[mIdx] * vibrato;
+    const leadEnv = Math.min(1, mTime / 0.018) * Math.exp(-mTime * 3.8);
+    const lead =
+      0.19 *
+      leadEnv *
+      Math.tanh(
+        1.5 * (0.65 * Math.sin(2 * Math.PI * f * t) + 0.35 * Math.sin(3 * Math.PI * f * t))
+      );
+    const bass =
+      0.15 * (Math.sin(2 * Math.PI * 65.41 * t) + 0.5 * Math.sin(2 * Math.PI * 98.0 * t));
+
+    const fade = Math.min(1, t / 0.15) * Math.min(1, (durationSec - t) / 0.8);
+    const mono = Math.tanh((kick + perc + lead + bass) * 0.72 * fade) * 0.88;
+    const widen = lead * 0.16;
+    const l = Math.round(Math.max(-1, Math.min(1, mono + widen)) * 32767);
+    const r = Math.round(Math.max(-1, Math.min(1, mono - widen)) * 32767);
+    pcm.writeInt16LE(l, i * 4);
+    pcm.writeInt16LE(r, i * 4 + 2);
+  }
+
+  return Buffer.concat([writeWavHeader(pcm.length, sampleRate, 2), pcm]);
+}

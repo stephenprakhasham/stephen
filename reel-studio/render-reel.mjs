@@ -1,0 +1,517 @@
+import { spawn } from "node:child_process";
+import fs from "node:fs/promises";
+import { existsSync } from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import { fileURLToPath, pathToFileURL } from "node:url";
+import ffmpegStatic from "ffmpeg-static";
+import puppeteer from "puppeteer-core";
+import {
+  buildCutSfxWavBuffer,
+  buildProceduralBeatWavBuffer,
+  writeWavHeader,
+} from "./sfx-synth.mjs";
+
+const __dirname = path.dirname(fileURLToPath(import.meta.url));
+const PROJECT_ROOT = path.resolve(__dirname, "..");
+
+function parseArgs(argv) {
+  const out = {
+    dryRun: false,
+    publish: false,
+    musicOnly: false,
+    saveFrames: false,
+    skill: "",
+    outPath: "",
+  };
+  for (const arg of argv.slice(2)) {
+    if (arg === "--dry-run") out.dryRun = true;
+    else if (arg === "--publish") out.publish = true;
+    else if (arg === "--music-only") out.musicOnly = true;
+    else if (arg === "--save-frames") out.saveFrames = true;
+    else if (arg.startsWith("--skill=")) out.skill = arg.slice(8).trim();
+    else if (arg.startsWith("--out=")) out.outPath = arg.slice(6).trim();
+  }
+  return out;
+}
+
+async function loadEnvLocal() {
+  const envFile = path.join(PROJECT_ROOT, ".env.local");
+  if (!existsSync(envFile)) return;
+  const raw = await fs.readFile(envFile, "utf8");
+  for (const line of raw.split(/\r?\n/)) {
+    const m = line.match(/^([A-Za-z_][A-Za-z0-9_]*)=(.*)$/);
+    if (!m) continue;
+    let val = m[2].trim();
+    if (
+      (val.startsWith('"') && val.endsWith('"')) ||
+      (val.startsWith("'") && val.endsWith("'"))
+    ) {
+      val = val.slice(1, -1);
+    }
+    if (!process.env[m[1]]) process.env[m[1]] = val;
+  }
+}
+
+async function loadProjectModules() {
+  const srcLib = path.join(PROJECT_ROOT, "src", "lib");
+  const modDir = path.join(os.tmpdir(), "yaga-studio-modules");
+  await fs.mkdir(modDir, { recursive: true });
+  const files = [
+    "mobiles.ts",
+    "data.ts",
+    "whatsapp-store.ts",
+    "whatsapp-cloud.ts",
+    "whatsapp-knowledge.ts",
+    "whatsapp-followup.ts",
+    "whatsapp-bot.ts",
+    "audio-mixer.ts",
+    "cloudinary.ts",
+    "meta-social.ts",
+    "video-skills.ts",
+    "social-reels.ts",
+  ];
+  for (const file of files) {
+    const src = await fs.readFile(path.join(srcLib, file), "utf8");
+    const rewritten = src
+      .replace(
+        /from\s+"@\/lib\/(whatsapp-[a-z]+|data|mobiles|audio-mixer|cloudinary|meta-social|video-skills|social-reels)"/g,
+        'from "./$1.ts"'
+      )
+      .replace(
+        /from\s+'@\/lib\/(whatsapp-[a-z]+|data|mobiles|audio-mixer|cloudinary|meta-social|video-skills|social-reels)'/g,
+        "from './$1.ts'"
+      );
+    await fs.writeFile(path.join(modDir, file), rewritten, "utf8");
+  }
+  const load = (name) => import(pathToFileURL(path.join(modDir, name)).href);
+  return {
+    cloudinary: await load("cloudinary.ts"),
+    reels: await load("social-reels.ts"),
+    skills: await load("video-skills.ts"),
+  };
+}
+
+function findChromeExecutable() {
+  const envBin = process.env.CHROME_PATH || process.env.PUPPETEER_EXECUTABLE_PATH;
+  if (envBin && existsSync(envBin)) return envBin;
+  const candidates = [
+    "C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe",
+    "C:\\Program Files (x86)\\Google\\Chrome\\Application\\chrome.exe",
+    "C:\\Program Files (x86)\\Microsoft\\Edge\\Application\\msedge.exe",
+    "/usr/bin/google-chrome",
+    "/usr/bin/chromium-browser",
+    "/usr/bin/chromium",
+  ];
+  for (const p of candidates) {
+    if (existsSync(p)) return p;
+  }
+  throw new Error(
+    "Chrome/Chromium executable not found. Set CHROME_PATH environment variable."
+  );
+}
+
+async function fetchImageAsDataUri(url) {
+  try {
+    const res = await fetch(url);
+    if (!res.ok) return url;
+    const ct = res.headers.get("content-type") || "image/jpeg";
+    const buf = Buffer.from(await res.arrayBuffer());
+    return `data:${ct};base64,${buf.toString("base64")}`;
+  } catch {
+    return url;
+  }
+}
+
+function runFfmpeg(ffmpegBin, args, onChild) {
+  return new Promise((resolve, reject) => {
+    const child = spawn(ffmpegBin, args, { stdio: ["pipe", "pipe", "pipe"] });
+    if (onChild) onChild(child);
+    let stderr = "";
+    child.stderr.on("data", (d) => {
+      stderr += d.toString();
+    });
+    child.on("error", reject);
+    child.on("close", (code) => {
+      if (code === 0) resolve(stderr);
+      else reject(new Error(`FFmpeg exited (${code}): ${stderr.slice(-600)}`));
+    });
+  });
+}
+
+async function masterAudioWithFfmpeg({
+  ffmpegBin,
+  workDir,
+  durationSec,
+  cutTimesSec,
+  job,
+  musicOnlyOverride,
+}) {
+  const sfxPath = path.join(workDir, "sfx.wav");
+  const sfxBuf = buildCutSfxWavBuffer({
+    durationSec,
+    cutTimesSec,
+    skillId: job.skill?.id || "neon_hyper_cut",
+    sampleRate: 48000,
+  });
+  await fs.writeFile(sfxPath, sfxBuf);
+
+  let musicPath = path.join(workDir, "music_bed.wav");
+  let usedCustomSong = false;
+  if (job.song?.secureUrl) {
+    try {
+      const r = await fetch(job.song.secureUrl);
+      if (r.ok) {
+        const ext = job.song.secureUrl.toLowerCase().endsWith(".wav") ? ".wav" : ".mp3";
+        musicPath = path.join(workDir, `custom_song${ext}`);
+        await fs.writeFile(musicPath, Buffer.from(await r.arrayBuffer()));
+        usedCustomSong = true;
+      }
+    } catch {
+      // fallback to procedural beat
+    }
+  }
+  if (!usedCustomSong) {
+    const beatBuf = buildProceduralBeatWavBuffer({
+      durationSec,
+      style: job.skill?.sfxStyle || job.settings?.audioPreset || "tamil_kuthu",
+      sampleRate: 48000,
+    });
+    await fs.writeFile(musicPath, beatBuf);
+  }
+
+  const outWav = path.join(workDir, "audio_master.wav");
+  const hasVoice =
+    !musicOnlyOverride && Boolean(job.voiceEnabled && job.voicePcmBase64);
+
+  if (hasVoice) {
+    const voicePath = path.join(workDir, "voice.wav");
+    const rawPcm = Buffer.from(job.voicePcmBase64, "base64");
+    const voiceWav = Buffer.concat([writeWavHeader(rawPcm.length, 24000, 1), rawPcm]);
+    await fs.writeFile(voicePath, voiceWav);
+
+    const fadeOutSt = Math.max(1, durationSec - 1.2).toFixed(2);
+    const filter = [
+      `[0:a]aresample=48000,aformat=channel_layouts=stereo,atrim=0:${durationSec},asetpts=PTS-STARTPTS,afade=t=in:st=0:d=0.35,afade=t=out:st=${fadeOutSt}:d=1.2,volume=0.38[mus]`,
+      `[2:a]aresample=48000,aformat=channel_layouts=stereo,dynaudnorm=f=150:g=11:p=0.85,adelay=850|850,apad=whole_dur=${durationSec},volume=1.30[vox]`,
+      `[vox]asplit=2[vox_sc][vox_mix]`,
+      `[mus][vox_sc]sidechaincompress=threshold=0.008:ratio=14:attack=12:release=450:makeup=1[ducked]`,
+      `[1:a]aresample=48000,aformat=channel_layouts=stereo,volume=0.22[sfx]`,
+      `[ducked][vox_mix][sfx]amix=inputs=3:duration=first:normalize=0,alimiter=limit=0.95[outa]`,
+    ].join(";");
+
+    await runFfmpeg(ffmpegBin, [
+      "-y",
+      ...(usedCustomSong ? ["-stream_loop", "-1"] : []),
+      "-i",
+      musicPath,
+      "-i",
+      sfxPath,
+      "-i",
+      voicePath,
+      "-filter_complex",
+      filter,
+      "-map",
+      "[outa]",
+      "-t",
+      String(durationSec),
+      "-ar",
+      "48000",
+      "-ac",
+      "2",
+      outWav,
+    ]);
+  } else {
+    const fadeOutSt = Math.max(1, durationSec - 1.2).toFixed(2);
+    const filter = [
+      `[0:a]aresample=48000,aformat=channel_layouts=stereo,atrim=0:${durationSec},asetpts=PTS-STARTPTS,afade=t=in:st=0:d=0.35,afade=t=out:st=${fadeOutSt}:d=1.2,volume=0.95[mus]`,
+      `[1:a]aresample=48000,aformat=channel_layouts=stereo,volume=0.72[sfx]`,
+      `[mus][sfx]amix=inputs=2:duration=first:normalize=0,alimiter=limit=0.95[outa]`,
+    ].join(";");
+
+    await runFfmpeg(ffmpegBin, [
+      "-y",
+      ...(usedCustomSong ? ["-stream_loop", "-1"] : []),
+      "-i",
+      musicPath,
+      "-i",
+      sfxPath,
+      "-filter_complex",
+      filter,
+      "-map",
+      "[outa]",
+      "-t",
+      String(durationSec),
+      "-ar",
+      "48000",
+      "-ac",
+      "2",
+      outWav,
+    ]);
+  }
+
+  return { outWav, usedCustomSong, hasVoice };
+}
+
+async function main() {
+  const args = parseArgs(process.argv);
+  await loadEnvLocal();
+  const { cloudinary, reels, skills } = await loadProjectModules();
+
+  const ffmpegBin =
+    process.env.FFMPEG_PATH && existsSync(process.env.FFMPEG_PATH)
+      ? process.env.FFMPEG_PATH
+      : ffmpegStatic || "ffmpeg";
+  const chromeBin = findChromeExecutable();
+
+  console.log("[studio] Building render job manifest...");
+  const jobRes = await reels.buildStudioRenderJob({
+    dryRun: false,
+    includeVoicePcm: !args.musicOnly,
+  });
+  if (!jobRes.ok || !jobRes.job) {
+    throw new Error(jobRes.reason || "Could not build StudioRenderJob");
+  }
+  const job = jobRes.job;
+
+  if (args.skill) {
+    job.skill = skills.selectVideoEditingSkill({
+      title: job.candidate.title,
+      category: job.candidate.category,
+      shop: job.candidate.shop,
+      kind: job.candidate.kind,
+      price: job.candidate.price,
+      mrp: job.candidate.mrp,
+      skillOverride: args.skill,
+      logoOverride: job.settings?.logoVariant || "auto",
+    });
+    job.theme = cloudinary.selectReelThemePalette(job.skill.themeDefault);
+  }
+  if (args.musicOnly) {
+    job.voiceEnabled = false;
+    job.voicePcmBase64 = undefined;
+  }
+
+  console.log(
+    `[studio] Product="${job.candidate.title}" Skill="${job.skill.name}" Theme="${job.theme.id}" Song="${
+      job.song ? job.song.title : "Procedural Beat"
+    }" Voice=${job.voiceEnabled ? job.settings.voiceName : "OFF"}`
+  );
+
+  const workDir = await fs.mkdtemp(path.join(os.tmpdir(), "yaga-studio-"));
+  const outMp4 =
+    args.outPath ||
+    path.join(PROJECT_ROOT, "reel-studio", "out", `yaga_pro_${Date.now()}.mp4`);
+  await fs.mkdir(path.dirname(outMp4), { recursive: true });
+
+  // Pre-fetch product images as data URIs for rock-solid rendering
+  const hydratedItems = await Promise.all(
+    job.showcase.map(async (item) => ({
+      ...item,
+      dataUrl: await fetchImageAsDataUri(item.imageUrl),
+    }))
+  );
+  job.showcase = hydratedItems;
+  job.candidate = { ...job.candidate, dataUrl: hydratedItems[0]?.dataUrl || job.candidate.imageUrl };
+
+  const fps = 30;
+  const durationSec = Number(job.durationSec) || 31.5;
+  const totalFrames = Math.round(durationSec * fps);
+
+  const browser = await puppeteer.launch({
+    executablePath: chromeBin,
+    headless: true,
+    args: [
+      "--no-sandbox",
+      "--disable-setuid-sandbox",
+      "--disable-dev-shm-usage",
+      "--disable-gpu-sandbox",
+    ],
+  });
+
+  try {
+    const page = await browser.newPage();
+    await page.setViewport({ width: 1080, height: 1920, deviceScaleFactor: 1 });
+    await page.goto(pathToFileURL(path.join(__dirname, "scene.html")).href, {
+      waitUntil: "networkidle0",
+      timeout: 30000,
+    });
+    await page.evaluate(async () => {
+      if (document.fonts && document.fonts.ready) await document.fonts.ready;
+    });
+
+    const clientJob = { ...job, voicePcmBase64: undefined };
+    const cutTimesSec = await page.evaluate((payload) => {
+      return window.__INIT_STUDIO__(payload);
+    }, clientJob);
+
+    console.log(`[studio] Mastering audio track (${durationSec}s, ${cutTimesSec.length} cuts)...`);
+    const audioInfo = await masterAudioWithFfmpeg({
+      ffmpegBin,
+      workDir,
+      durationSec,
+      cutTimesSec,
+      job,
+      musicOnlyOverride: args.musicOnly,
+    });
+
+    console.log(`[studio] Rendering ${totalFrames} frames (1080x1920 @ ${fps}fps)...`);
+    const tRenderStart = Date.now();
+    let ffmpegChild = null;
+    const ffmpegPromise = runFfmpeg(
+      ffmpegBin,
+      [
+        "-y",
+        "-f",
+        "image2pipe",
+        "-vcodec",
+        "mjpeg",
+        "-framerate",
+        String(fps),
+        "-i",
+        "-",
+        "-i",
+        audioInfo.outWav,
+        "-c:v",
+        "libx264",
+        "-pix_fmt",
+        "yuv420p",
+        "-profile:v",
+        "high",
+        "-level",
+        "4.1",
+        "-crf",
+        "22",
+        "-preset",
+        "veryfast",
+        "-c:a",
+        "aac",
+        "-b:a",
+        "192k",
+        "-movflags",
+        "+faststart",
+        "-shortest",
+        outMp4,
+      ],
+      (child) => {
+        ffmpegChild = child;
+      }
+    );
+
+    const frameCheckpoints = new Set(
+      args.saveFrames
+        ? [
+            Math.round(1.0 * fps), // YAGA logo sting
+            Math.round(2.6 * fps), // Act 1 Full-Bleed Cinema Hook + Kinetic Pop
+            Math.round(13.8 * fps), // Act 2 Angled Diagonal Split Screen
+            Math.round(18.0 * fps), // Act 2 3-Card Fanned Deck Cascade
+          ]
+        : []
+    );
+
+    const cdp = await page.createCDPSession();
+    for (let f = 0; f < totalFrames; f++) {
+      const t = f / fps;
+      await page.evaluate((timeSec) => {
+        window.__RENDER_FRAME__(timeSec);
+      }, t);
+      const { data: jpgB64 } = await cdp.send("Page.captureScreenshot", {
+        format: "jpeg",
+        quality: 88,
+        fromSurface: true,
+      });
+      const jpg = Buffer.from(jpgB64, "base64");
+      if (frameCheckpoints.has(f)) {
+        const png = await page.screenshot({ type: "png" });
+        const snapPath = path.join(path.dirname(outMp4), `preview_f${f}.png`);
+        await fs.writeFile(snapPath, png);
+        console.log(`[studio] Saved keyframe snapshot: ${snapPath}`);
+      }
+      if (!ffmpegChild.stdin.write(jpg)) {
+        await new Promise((r) => ffmpegChild.stdin.once("drain", r));
+      }
+    }
+    ffmpegChild.stdin.end();
+    await ffmpegPromise;
+
+    const elapsed = ((Date.now() - tRenderStart) / 1000).toFixed(1);
+    const stat = await fs.stat(outMp4);
+    console.log(`[studio] Rendered MP4 cleanly in ${elapsed}s -> ${outMp4} (${stat.size} bytes)`);
+
+    const cfg = cloudinary.getCloudinaryConfig();
+    if (!cfg) {
+      console.log("[studio] Cloudinary env not configured; skipping upload.");
+      return;
+    }
+
+    // Upload finished studio MP4 to Cloudinary using multipart FormData
+    const timestamp = Math.floor(Date.now() / 1000);
+    const folder = "yaga-reels-master";
+    const publicId = `pro_${job.skill.id}_${job.candidate.id}_${Date.now().toString(36)}`;
+    const signature = cloudinary.signCloudinaryParams(
+      { folder, overwrite: true, public_id: publicId, timestamp },
+      cfg.apiSecret
+    );
+    const mp4Bytes = await fs.readFile(outMp4);
+    const form = new FormData();
+    form.append("file", new Blob([mp4Bytes], { type: "video/mp4" }), `${publicId}.mp4`);
+    form.append("api_key", cfg.apiKey);
+    form.append("timestamp", String(timestamp));
+    form.append("public_id", publicId);
+    form.append("folder", folder);
+    form.append("overwrite", "true");
+    form.append("signature", signature);
+
+    const upRes = await fetch(
+      `https://api.cloudinary.com/v1_1/${encodeURIComponent(cfg.cloudName)}/video/upload`,
+      { method: "POST", body: form }
+    );
+    const upData = await upRes.json();
+    if (!upRes.ok || !upData.secure_url) {
+      throw new Error(upData.error?.message || `Cloudinary MP4 upload failed (${upRes.status})`);
+    }
+    console.log(`[studio] Uploaded static Pro MP4: ${upData.secure_url}`);
+
+    const { dataUrl: _drop, ...cleanCandidate } = job.candidate;
+    const prepared = {
+      candidate: cleanCandidate,
+      caption: job.caption,
+      videoUrl: upData.secure_url,
+      cloudinaryPublicId: upData.public_id,
+      audioPublicId: job.song?.publicId,
+      songPublicId: job.song?.publicId,
+      songTitle: job.song?.title,
+      durationSec,
+      themeId: job.theme.id,
+      skillId: job.skill.id,
+      skillName: job.skill.name,
+      logoVariant: job.skill.logoVariantResolved,
+      renderEngine: "path_a_worker",
+      voiceScript: job.voiceScript || undefined,
+      voiceEnabled: audioInfo.hasVoice,
+      stitched: true,
+      preparedAt: Date.now(),
+    };
+
+    if (!args.dryRun) {
+      await reels.savePreparedReel(prepared);
+      console.log("[studio] Registered finished Path A MP4 into marketing/reelsPrepared.");
+      if (args.publish) {
+        const pubRes = await reels.runDailyReelsPipeline({
+          stage: "publish",
+          dryRun: false,
+          trigger: "manual",
+        });
+        console.log("[studio] Publish result:", JSON.stringify(pubRes, null, 2));
+      }
+    }
+  } finally {
+    await browser.close();
+    await fs.rm(workDir, { recursive: true, force: true }).catch(() => null);
+  }
+}
+
+main().catch((err) => {
+  console.error("[studio] Render failed:", err);
+  process.exit(1);
+});

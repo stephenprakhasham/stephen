@@ -22,6 +22,7 @@ interface NavItem {
 
 const NAV: NavItem[] = [
   { href: "/admin", label: "Dashboard", icon: "▦" },
+  { href: "/admin/whatsapp", label: "WhatsApp Inbox", icon: "💬" },
   { href: "/admin/super/users", label: "Users & Roles", icon: "◉", superOnly: true },
   { href: "/admin/super/audit", label: "Audit Logs", icon: "☰", superOnly: true },
   { href: "/admin/super/settings", label: "Settings", icon: "⚙", superOnly: true },

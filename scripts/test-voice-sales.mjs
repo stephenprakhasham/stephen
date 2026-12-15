@@ -1,0 +1,470 @@
+/**
+ * Offline verification harness for YAGA AI Voice Sales Agent (Stage A ₹0).
+ *
+ * Tests idempotency, consent validation, WhatsApp opt-out suppression, IST
+ * calling window scheduling, daily call cap, Tamil intent classification,
+ * backend-owned order transitions, webhook deduplication, and WhatsApp failure
+ * resilience with zero real calls or external network requests.
+ *
+ * Usage: npm run test:voice
+ */
+
+import fs from "node:fs/promises";
+import path from "node:path";
+import { fileURLToPath, pathToFileURL } from "node:url";
+
+const __dirname = path.dirname(fileURLToPath(import.meta.url));
+const PROJECT_ROOT = path.resolve(__dirname, "..");
+const SRC_LIB = path.join(PROJECT_ROOT, "src", "lib");
+const TMP_DIR = path.join(PROJECT_ROOT, ".tmp-voice-test");
+const MODULE_DIR = path.join(TMP_DIR, "modules");
+
+let passed = 0;
+const failures = [];
+
+function check(name, condition, detail) {
+  if (condition) {
+    passed += 1;
+    console.log(`  PASS  ${name}`);
+  } else {
+    failures.push({ name, detail });
+    console.log(`  FAIL  ${name}${detail ? ` -> ${detail}` : ""}`);
+  }
+}
+
+function checkEqual(name, actual, expected) {
+  check(
+    name,
+    actual === expected,
+    `expected ${JSON.stringify(expected)}, got ${JSON.stringify(actual)}`
+  );
+}
+
+async function prepareModules() {
+  await fs.rm(MODULE_DIR, { recursive: true, force: true });
+  await fs.mkdir(MODULE_DIR, { recursive: true });
+
+  const files = [
+    "data.ts",
+    "mobiles.ts",
+    "cloudinary.ts",
+    "meta-social.ts",
+    "rtdb.ts",
+    "audio-mixer.ts",
+    "whatsapp-cloud.ts",
+    "whatsapp-store.ts",
+    "whatsapp-knowledge.ts",
+    "whatsapp-bot.ts",
+    "voice-provider.ts",
+    "voice-sales.ts",
+  ];
+
+  for (const file of files) {
+    const source = await fs.readFile(path.join(SRC_LIB, file), "utf8");
+    const rewritten = source
+      .replace(
+        /from\s+"@\/lib\/(whatsapp-[a-z]+|data|mobiles|rtdb|audio-mixer|cloudinary|meta-social|voice-[a-z]+)"/g,
+        'from "./$1.ts"'
+      )
+      .replace(
+        /from\s+'@\/lib\/(whatsapp-[a-z]+|data|mobiles|rtdb|audio-mixer|cloudinary|meta-social|voice-[a-z]+)'/g,
+        "from './$1.ts'"
+      );
+    await fs.writeFile(path.join(MODULE_DIR, file), rewritten, "utf8");
+  }
+
+  const load = (name) => import(pathToFileURL(path.join(MODULE_DIR, name)).href);
+  return {
+    provider: await load("voice-provider.ts"),
+    sales: await load("voice-sales.ts"),
+  };
+}
+
+function createMemoryStore(initial = {}, opts = {}) {
+  const tree = structuredClone(initial);
+  const waSent = [];
+  const waAudioSent = [];
+
+  function splitPath(p) {
+    return p.replace(/^\/+/, "").split("/").filter(Boolean);
+  }
+
+  function getAt(p) {
+    const segs = splitPath(p);
+    let cur = tree;
+    for (const s of segs) {
+      if (cur == null || typeof cur !== "object") return null;
+      cur = cur[s];
+    }
+    return cur === undefined ? null : structuredClone(cur);
+  }
+
+  function setAt(p, val) {
+    const segs = splitPath(p);
+    let cur = tree;
+    for (let i = 0; i < segs.length - 1; i += 1) {
+      if (cur[segs[i]] == null || typeof cur[segs[i]] !== "object") {
+        cur[segs[i]] = {};
+      }
+      cur = cur[segs[i]];
+    }
+    cur[segs[segs.length - 1]] = structuredClone(val);
+  }
+
+  function patchAt(p, partial) {
+    const existing = getAt(p);
+    const merged = { ...(existing && typeof existing === "object" ? existing : {}), ...partial };
+    setAt(p, merged);
+  }
+
+  return {
+    tree,
+    waSent,
+    waAudioSent,
+    port: {
+      async get(p) {
+        return getAt(p);
+      },
+      async set(p, data) {
+        setAt(p, data);
+        return true;
+      },
+      async patch(p, partial) {
+        patchAt(p, partial);
+        return true;
+      },
+      async sendWhatsAppText(to, body, dryRun) {
+        if (opts.failWhatsApp) {
+          throw new Error("Simulated Meta 500 error");
+        }
+        waSent.push({ to, body, dryRun });
+        return { ok: true, skipped: Boolean(dryRun), reason: dryRun ? "dryRun" : undefined };
+      },
+      async sendWhatsAppAudio(to, audioBuffer, dryRun) {
+        waAudioSent.push({ to, bytes: audioBuffer.byteLength, dryRun });
+        return { ok: true, skipped: Boolean(dryRun), reason: dryRun ? "dryRun" : undefined };
+      },
+      async synthesizeWhatsAppTamilMp3() {
+        return Buffer.from("ID3_MOCK_MP3_BYTES");
+      },
+    },
+  };
+}
+
+async function runTests() {
+  const { provider, sales } = await prepareModules();
+
+  console.log("\n[1] Phone normalisation & IST calling window");
+  checkEqual("10-digit Indian mobile", sales.normalizeIndianPhone("9876543210"), "919876543210");
+  checkEqual("0-prefixed mobile", sales.normalizeIndianPhone("098765 43210"), "919876543210");
+  checkEqual("+91 prefixed mobile", sales.normalizeIndianPhone("+91 74066 24874"), "917406624874");
+  checkEqual("reject invalid short number", sales.normalizeIndianPhone("12345"), null);
+  checkEqual("mask normalized number", sales.maskPhoneNumber("919876543210"), "+91 ******3210");
+
+  // 2026-12-15 11:00 AM IST = 05:30 UTC
+  const dayIst = Date.UTC(2026, 11, 15, 5, 30, 0);
+  const istDay = sales.computeIstTimeParts(dayIst, 9, 20);
+  check("11:00 IST is inside 9-20 window", istDay.inCallingWindow === true);
+  checkEqual("IST hour parsed accurately", istDay.hour, 11);
+
+  // 2026-12-15 22:30 IST = 17:00 UTC
+  const nightIst = Date.UTC(2026, 11, 15, 17, 0, 0);
+  const istNight = sales.computeIstTimeParts(nightIst, 9, 20);
+  check("22:30 IST is outside 9-20 window", istNight.inCallingWindow === false);
+  const nextMorningIst = sales.computeIstTimeParts(istNight.nextWindowStartMs, 9, 20);
+  checkEqual("Night order rescheduled to 09:00 IST next day", nextMorningIst.hour, 9);
+
+  console.log("\n[2] Tamil & Tanglish customer reply intent classifier");
+  checkEqual(
+    "Tamil affirmative confirms",
+    provider.classifyTamilCustomerReply("ஆமாம், Confirm பண்ணுங்க").outcome,
+    "confirmed"
+  );
+  checkEqual(
+    "Human request escalates cleanly before confirm",
+    provider.classifyTamilCustomerReply("Manager கிட்ட பேசணும்").outcome,
+    "human_handoff"
+  );
+  checkEqual(
+    "Customer decline does not confirm",
+    provider.classifyTamilCustomerReply("வேண்டாம், கேன்சல் பண்ணுங்க").outcome,
+    "declined"
+  );
+  checkEqual(
+    "Customer busy schedules callback",
+    provider.classifyTamilCustomerReply("இப்போ பிஸியா இருக்கேன் அப்புறம் கூப்பிடுங்க").outcome,
+    "busy"
+  );
+  checkEqual(
+    "COD question answers helpfully without ending call",
+    provider.classifyTamilCustomerReply("cod option available?", 1, {
+      productSummary: "LED Tree x 1",
+      approvedOrderTotal: 940,
+    }).intent,
+    "faq_cod"
+  );
+  check(
+    "COD question keeps call open for confirmation",
+    provider.classifyTamilCustomerReply("சிஓடி இருக்கா?", 1).isFinal === false
+  );
+  checkEqual(
+    "Delivery timing question recognized in Tamil/English",
+    provider.classifyTamilCustomerReply("Delivery எப்போ வரும்?", 1).intent,
+    "faq_delivery"
+  );
+  check(
+    "Price question quotes authoritative total",
+    provider
+      .classifyTamilCustomerReply("விலை எவ்வளவு?", 1, {
+        productSummary: "LED Tree x 1",
+        approvedOrderTotal: 940,
+      })
+      .replyTamil.includes("940")
+  );
+  checkEqual(
+    "Unclear turn 1 asks polite clarification",
+    provider.classifyTamilCustomerReply("ஹலோ என்ன?", 1).outcome,
+    "clarify"
+  );
+  checkEqual(
+    "Unclear turn 3 routes to unclear human review",
+    provider.classifyTamilCustomerReply("ஹலோ என்ன?", 3).outcome,
+    "unclear"
+  );
+
+  console.log("\n[3] Guarded Stage B paid providers stay locked at ₹0 in Stage A");
+  delete process.env.VOICE_CALLS_ENABLED;
+  const sarvamBlocked = await provider.getVoiceProvider("sarvam").createOutboundCall({
+    callId: "c1",
+    orderId: "ord-1",
+    orderReference: "#ord-1",
+    customerName: "Test",
+    customerPhone: "919876543210",
+    phoneMasked: "+91 ******3210",
+    productSummary: "RC Car x 1",
+    approvedOrderTotal: 999,
+    currency: "INR",
+  });
+  checkEqual("Sarvam adapter blocked safely when VOICE_CALLS_ENABLED unset", sarvamBlocked.status, "failed");
+
+  console.log("\n[4] Order eligibility, consent, opt-out & idempotent queue");
+  const mem1 = createMemoryStore({
+    orders: {
+      "ord-consented-1": {
+        id: "ord-consented-1",
+        customerName: "Arun",
+        customerPhone: "9876543210",
+        customerAddress: "Sendurai, Ariyalur",
+        items: [{ name: "RC Car", price: 999, qty: 1 }],
+        total: 999,
+        status: "new",
+        callConsent: { granted: true, version: sales.VOICE_CONSENT_VERSION, consentedAt: dayIst },
+        createdAt: dayIst,
+      },
+      "ord-noconsent-2": {
+        id: "ord-noconsent-2",
+        customerName: "Bala",
+        customerPhone: "9876543211",
+        items: [{ name: "Smart Watch", price: 1499, qty: 1 }],
+        total: 1499,
+        status: "new",
+        callConsent: { granted: false },
+        createdAt: dayIst,
+      },
+      "ord-optedout-3": {
+        id: "ord-optedout-3",
+        customerName: "Karthik",
+        customerPhone: "9876543212",
+        items: [{ name: "Toy Drone", price: 2499, qty: 1 }],
+        total: 2499,
+        status: "new",
+        callConsent: { granted: true },
+        createdAt: dayIst,
+      },
+    },
+    whatsapp: {
+      chats: {
+        "919876543212": { profile: { optedOut: true } },
+      },
+    },
+  });
+  sales.setVoiceStorageForTests(mem1.port);
+
+  const q1 = await sales.enqueueOrderForVoiceCall("ord-consented-1", { nowMs: dayIst });
+  check("Consented order enqueues cleanly", q1.ok && q1.queued === true);
+  const q1Dup = await sales.enqueueOrderForVoiceCall("ord-consented-1", { nowMs: dayIst });
+  check("Duplicate enqueue is idempotent", q1Dup.ok && q1Dup.duplicate === true);
+
+  const q2 = await sales.enqueueOrderForVoiceCall("ord-noconsent-2", { nowMs: dayIst });
+  checkEqual("Missing consent blocked from calling", q2.item?.status, "no_call");
+  checkEqual("Missing consent reason recorded", q2.reason, "consent_missing");
+
+  const q3 = await sales.enqueueOrderForVoiceCall("ord-optedout-3", { nowMs: dayIst });
+  checkEqual("WhatsApp STOP customer suppressed", q3.item?.status, "no_call");
+  checkEqual("Opt-out suppression reason recorded", q3.reason, "customer_opted_out");
+
+  console.log("\n[5] MockVoiceProvider state transitions & non-destructive decline/busy rules");
+  const declineRes = await sales.simulateMockCallForOrder("ord-consented-1", {
+    scenario: "declined",
+    nowMs: dayIst,
+  });
+  checkEqual("Declined queue status goes to declined_review", declineRes.queueItem?.status, "declined_review");
+  check("Declined call flags human handoff", declineRes.queueItem?.humanHandoffRequired === true);
+  checkEqual("Declined call does NOT auto-cancel RTDB order", mem1.tree.orders["ord-consented-1"].status, "new");
+
+  const busyRes = await sales.simulateMockCallForOrder("ord-consented-1", {
+    scenario: "busy",
+    nowMs: dayIst,
+  });
+  check("Busy on last allowed attempt escalates or schedules retry", Boolean(busyRes.queueItem?.status));
+  checkEqual("Busy call leaves order status as new", mem1.tree.orders["ord-consented-1"].status, "new");
+
+  const confirmRes = await sales.simulateMockCallForOrder("ord-consented-1", {
+    scenario: "confirmed",
+    sendWhatsApp: true,
+    whatsappDryRun: true,
+    nowMs: dayIst,
+  });
+  check("Confirm updates RTDB order status", confirmRes.orderUpdated === true);
+  checkEqual("Order status becomes confirmed", mem1.tree.orders["ord-consented-1"].status, "confirmed");
+  checkEqual("Confirmed by marked as ai_voice", mem1.tree.orders["ord-consented-1"].confirmedBy, "ai_voice");
+  checkEqual("WhatsApp dry-run logged once", mem1.waSent.length, 1);
+  check("WhatsApp dry-run flag preserved", mem1.waSent[0].dryRun === true);
+
+  console.log("\n[6] Webhook event deduplication & WhatsApp failure resilience");
+  const mem2 = createMemoryStore(
+    {
+      orders: {
+        "ord-wa-fail": {
+          id: "ord-wa-fail",
+          customerName: "Surya",
+          customerPhone: "9876543299",
+          items: [{ name: "Neckband", price: 799, qty: 1 }],
+          total: 799,
+          status: "new",
+          callConsent: { granted: true },
+        },
+      },
+    },
+    { failWhatsApp: true }
+  );
+  sales.setVoiceStorageForTests(mem2.port);
+  await sales.enqueueOrderForVoiceCall("ord-wa-fail", { nowMs: dayIst });
+
+  const firstHook = await sales.applyCallOutcome({
+    orderId: "ord-wa-fail",
+    callId: "call-wh-1",
+    eventId: "evt-unique-1",
+    provider: "sarvam",
+    providerCallId: "sarvam-1",
+    outcome: "confirmed",
+    summary: "Confirmed via webhook",
+    mode: "webhook",
+    nowMs: dayIst,
+    sendWhatsApp: true,
+    whatsappDryRun: false,
+  });
+  check("Order confirms even when WhatsApp throws error", firstHook.orderUpdated === true);
+  checkEqual("RTDB order stays confirmed despite WA failure", mem2.tree.orders["ord-wa-fail"].status, "confirmed");
+  check("WhatsApp error captured on log", firstHook.callLog?.whatsappResult?.ok === false);
+
+  const dupHook = await sales.applyCallOutcome({
+    orderId: "ord-wa-fail",
+    callId: "call-wh-1",
+    eventId: "evt-unique-1",
+    provider: "sarvam",
+    providerCallId: "sarvam-1",
+    outcome: "confirmed",
+    summary: "Replayed duplicate webhook",
+    mode: "webhook",
+    nowMs: dayIst,
+  });
+  check("Duplicate webhook event safely ignored", dupHook.duplicate === true);
+
+  console.log("\n[7] Kill switch & daily call cap in queue worker");
+  const mem3 = createMemoryStore({
+    voice: {
+      config: {
+        enabled: false,
+        provider: "mock",
+        dailyCallLimit: 1,
+      },
+    },
+    orders: {
+      "ord-q-1": {
+        id: "ord-q-1",
+        customerName: "Meena",
+        customerPhone: "9876543215",
+        items: [{ name: "Mixer", price: 1899, qty: 1 }],
+        total: 1899,
+        status: "new",
+        callConsent: { granted: true },
+      },
+    },
+  });
+  sales.setVoiceStorageForTests(mem3.port);
+  const pausedRun = await sales.processVoiceQueue({ nowMs: dayIst });
+  check("Queue stops when kill switch is off", pausedRun.paused === true && pausedRun.reason === "kill_switch_off");
+
+  await sales.saveVoiceConfig({ enabled: true, dailyCallLimit: 1 });
+  const nightRun = await sales.processVoiceQueue({ nowMs: nightIst });
+  check("Queue pauses outside IST hours", nightRun.paused === true && nightRun.reason === "outside_ist_calling_hours");
+
+  const activeRun = await sales.processVoiceQueue({ nowMs: dayIst });
+  checkEqual("Queue processes 1 order up to daily cap", activeRun.processed, 1);
+  checkEqual("Queued order updated to confirmed", mem3.tree.orders["ord-q-1"].status, "confirmed");
+
+  const cappedRun = await sales.processVoiceQueue({ nowMs: dayIst });
+  check("Daily cap blocks extra calls once reached", cappedRun.paused === true && cappedRun.reason === "daily_call_limit_reached");
+
+  console.log("\n[8] WhatsApp Tamil Voice-Note Order Confirmation");
+  const mem4 = createMemoryStore({
+    orders: {
+      "ord-wa-voice-1": {
+        id: "ord-wa-voice-1",
+        customerName: "Stephen",
+        customerPhone: "7406624874",
+        items: [{ name: "LED Elder Tree", price: 940, qty: 1 }],
+        total: 940,
+        status: "new",
+        callConsent: { granted: true },
+        createdAt: dayIst,
+      },
+    },
+  });
+  sales.setVoiceStorageForTests(mem4.port);
+
+  const startedWa = await sales.startWhatsAppVoiceOrderSession("ord-wa-voice-1", "917406624874", false);
+  check("WhatsApp Voice session sends opening Tamil audio & text", startedWa.ok && mem4.waAudioSent.length === 1 && mem4.waSent.length === 1);
+  checkEqual("WhatsApp Voice session activates for phone", mem4.tree.voice.whatsappSessions["917406624874"].active, true);
+
+  const codTurn = await sales.handleWhatsAppVoiceOrderReply({
+    waId: "917406624874",
+    customerText: "COD இருக்கா?",
+    dryRun: false,
+  });
+  check("COD voice-note question keeps session open & sends Tamil audio", codTurn.handled && !codTurn.finalized && mem4.waAudioSent.length === 2);
+
+  const confirmTurn = await sales.handleWhatsAppVoiceOrderReply({
+    waId: "917406624874",
+    customerText: "ஆமாம் Confirm பண்ணுங்க",
+    dryRun: false,
+  });
+  check("Affirmative Tamil voice note finalizes confirmation", confirmTurn.handled && confirmTurn.finalized);
+  checkEqual("Order updated to confirmed via WhatsApp Voice", mem4.tree.orders["ord-wa-voice-1"].status, "confirmed");
+  checkEqual("WhatsApp Voice session cleared after completion", mem4.tree.voice.whatsappSessions["917406624874"], null);
+  checkEqual("Tamil audio sent for all 3 WhatsApp voice turns", mem4.waAudioSent.length, 3);
+
+  sales.setVoiceStorageForTests(null);
+  await fs.rm(TMP_DIR, { recursive: true, force: true });
+
+  console.log(`\nVoice Sales Suite Summary: ${passed} passed, ${failures.length} failed`);
+  if (failures.length > 0) {
+    process.exitCode = 1;
+  }
+}
+
+runTests().catch((err) => {
+  console.error(err);
+  process.exitCode = 1;
+});

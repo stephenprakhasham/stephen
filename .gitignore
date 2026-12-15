@@ -18,6 +18,13 @@ next-env.d.ts
 # supabase local
 supabase/.temp/
 supabase/.branches/
+# whatsapp bot local runtime state (contains customer phone numbers + chat text)
+.data/
+.tmp-whatsapp-test/
+.tmp-voice-test/
+reel-studio/node_modules/
+reel-studio/out/
+
 
 # logs
 *.log
@@ -37,3 +44,4 @@ Thumbs.db
 .vercel
 *.pem
 .vercel
+.env*

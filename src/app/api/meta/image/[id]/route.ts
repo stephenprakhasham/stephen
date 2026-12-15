@@ -16,10 +16,13 @@ export async function GET(
     const url = new URL(req.url);
     let version = url.searchParams.get("v")?.trim() || "";
     const shopPrefix = url.searchParams.get("shop") === "wholesale" ? "wholesale/" : "";
+    const kind = url.searchParams.get("kind") === "banner" ? "banner" : "product";
+    const metaNode = kind === "banner" ? "banners" : "products";
+    const imageNode = kind === "banner" ? "bannerImages" : "images";
 
     if (!version) {
       const prodRes = await fetch(
-        `${RTDB_BASE}/${shopPrefix}products/${encodeURIComponent(productId)}.json`,
+        `${RTDB_BASE}/${shopPrefix}${metaNode}/${encodeURIComponent(productId)}.json`,
         { next: { revalidate: 300 } }
       );
       if (prodRes.ok) {
@@ -30,7 +33,7 @@ export async function GET(
     if (!version) version = "1";
 
     const imgRes = await fetch(
-      `${RTDB_BASE}/${shopPrefix}images/${encodeURIComponent(productId)}/${encodeURIComponent(version)}.json`,
+      `${RTDB_BASE}/${shopPrefix}${imageNode}/${encodeURIComponent(productId)}/${encodeURIComponent(version)}.json`,
       { next: { revalidate: 3600 } }
     );
     if (!imgRes.ok) {

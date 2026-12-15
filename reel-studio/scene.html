@@ -1,0 +1,1003 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=1080,height=1920,initial-scale=1" />
+<title>YAGA Cinema V2 Motion Studio</title>
+<link rel="preconnect" href="https://fonts.googleapis.com" />
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+<link href="https://fonts.googleapis.com/css2?family=Cinzel:wght@700;900&family=Montserrat:wght@600;800;900&family=Noto+Sans+Tamil:wght@600;800&family=Oswald:wght@700&family=Playfair+Display:ital,wght@0,700;1,700&family=Space+Grotesk:wght@700&display=swap" rel="stylesheet" />
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  html, body {
+    width: 1080px;
+    height: 1920px;
+    overflow: hidden;
+    background: #050309;
+    color: #fff;
+    font-family: 'Montserrat', 'Noto Sans Tamil', sans-serif;
+    -webkit-font-smoothing: antialiased;
+  }
+  #stage {
+    position: relative;
+    width: 1080px;
+    height: 1920px;
+    overflow: hidden;
+    background: #050309;
+  }
+  #bgBlurWrap {
+    position: absolute;
+    inset: -140px;
+    overflow: hidden;
+    filter: blur(44px) saturate(1.55) brightness(0.42);
+    transform-origin: center center;
+    will-change: transform;
+  }
+  #bgBlurImg { width: 100%; height: 100%; object-fit: cover; }
+  #bgShade {
+    position: absolute;
+    inset: 0;
+    z-index: 1;
+    background:
+      radial-gradient(circle at 50% 42%, transparent 16%, rgba(5, 3, 10, 0.78) 88%),
+      linear-gradient(180deg, rgba(5,3,10,0.92) 0%, rgba(5,3,10,0.22) 27%, rgba(5,3,10,0.20) 70%, rgba(5,3,10,0.96) 100%);
+  }
+  #fxCanvas {
+    position: absolute;
+    inset: 0;
+    width: 1080px;
+    height: 1920px;
+    pointer-events: none;
+    z-index: 5;
+  }
+  #camRig {
+    position: absolute;
+    inset: 0;
+    perspective: 1500px;
+    transform-style: preserve-3d;
+    z-index: 2;
+  }
+
+  /* Dual-layer transition cards */
+  .cinemaCard {
+    position: absolute;
+    left: 64px;
+    top: 468px;
+    width: 952px;
+    height: 888px;
+    border-radius: 44px;
+    overflow: hidden;
+    background: radial-gradient(circle at center, rgba(30,18,44,0.92), #0a0612);
+    border: 3px solid rgba(255, 255, 255, 0.28);
+    box-shadow: 0 42px 110px rgba(0,0,0,0.88), 0 0 65px var(--accentGlow, rgba(255,140,0,0.32));
+    transform-origin: center center;
+    will-change: transform, filter, opacity, clip-path;
+  }
+  .cinemaCard.fullBleed {
+    left: 0 !important;
+    top: 0 !important;
+    width: 1080px !important;
+    height: 1920px !important;
+    border-radius: 0 !important;
+    border: none !important;
+    box-shadow: none !important;
+  }
+  .cinemaCard img.mainPic {
+    width: 100%;
+    height: 100%;
+    object-fit: contain;
+    display: block;
+    will-change: transform;
+  }
+  .cinemaCard.fullBleed img.mainPic {
+    object-fit: cover !important;
+    filter: contrast(1.06) saturate(1.12);
+  }
+  .fullBleedMask {
+    display: none;
+    position: absolute;
+    inset: 0;
+    background: linear-gradient(180deg, rgba(5,3,10,0.88) 0%, rgba(5,3,10,0.18) 32%, rgba(5,3,10,0.18) 64%, rgba(5,3,10,0.94) 100%);
+    pointer-events: none;
+  }
+  .cinemaCard.fullBleed .fullBleedMask { display: block; }
+  .cardSheen {
+    position: absolute;
+    inset: -30%;
+    background: linear-gradient(112deg, transparent 36%, rgba(255,255,255,0.26) 50%, transparent 64%);
+    pointer-events: none;
+    mix-blend-mode: screen;
+  }
+
+  /* RGB Chromatic Split Glitch overlay during bass cuts */
+  #rgbSplitWrap {
+    position: absolute;
+    left: 64px;
+    top: 468px;
+    width: 952px;
+    height: 888px;
+    border-radius: 44px;
+    overflow: hidden;
+    display: none;
+    pointer-events: none;
+    z-index: 4;
+    mix-blend-mode: screen;
+  }
+  #rgbRed, #rgbCyan {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    object-fit: contain;
+    opacity: 0.6;
+  }
+  #rgbRed { filter: drop-shadow(0 0 0 #ff0055) sepia(1) hue-rotate(310deg) saturate(5); }
+  #rgbCyan { filter: drop-shadow(0 0 0 #00f0ff) sepia(1) hue-rotate(140deg) saturate(5); }
+
+  /* Layout C: Angled Diagonal Split-Screen */
+  #diagSplitWrap {
+    position: absolute;
+    left: 44px;
+    top: 468px;
+    width: 992px;
+    height: 888px;
+    border-radius: 40px;
+    overflow: hidden;
+    display: none;
+    z-index: 3;
+    border: 3px solid var(--highlight, #fde047);
+    box-shadow: 0 36px 90px rgba(0,0,0,0.85);
+    background: #090610;
+  }
+  .diagHalf {
+    position: absolute;
+    inset: 0;
+    overflow: hidden;
+  }
+  .diagHalf img { width: 100%; height: 100%; object-fit: cover; }
+  #diagTop { clip-path: polygon(0 0, 100% 0, 100% 42%, 0 58%); }
+  #diagBot { clip-path: polygon(0 58%, 100% 42%, 100% 100%, 0 100%); }
+  #diagDivider {
+    position: absolute;
+    left: -10%;
+    top: 49.5%;
+    width: 120%;
+    height: 10px;
+    background: linear-gradient(90deg, var(--accent, #ff7900), var(--highlight, #fde047));
+    transform: rotate(-8.9deg);
+    box-shadow: 0 0 28px var(--highlight, #fde047);
+    z-index: 5;
+  }
+  .diagBadge {
+    position: absolute;
+    padding: 12px 22px;
+    border-radius: 18px;
+    background: rgba(8, 5, 16, 0.88);
+    border: 2px solid var(--highlight, #fde047);
+    font-size: 26px;
+    font-weight: 900;
+    color: #fff;
+    z-index: 6;
+    box-shadow: 0 10px 24px rgba(0,0,0,0.7);
+  }
+
+  /* Layout D: 3-Card Fanned Deck Cascade */
+  #cascadeWrap {
+    position: absolute;
+    left: 0;
+    top: 468px;
+    width: 1080px;
+    height: 888px;
+    display: none;
+    align-items: center;
+    justify-content: center;
+    z-index: 3;
+    perspective: 1400px;
+  }
+  .deckCard {
+    position: absolute;
+    width: 540px;
+    height: 760px;
+    border-radius: 36px;
+    overflow: hidden;
+    background: #0f0a1a;
+    border: 3px solid var(--highlight, #fde047);
+    box-shadow: 0 34px 80px rgba(0,0,0,0.88);
+    will-change: transform, opacity;
+  }
+  .deckCard img { width: 100%; height: 100%; object-fit: cover; }
+  .deckFooter {
+    position: absolute;
+    left: 16px;
+    right: 16px;
+    bottom: 16px;
+    padding: 14px 18px;
+    border-radius: 20px;
+    background: rgba(8, 6, 15, 0.9);
+    border: 2px solid rgba(255,255,255,0.22);
+  }
+  .deckTitle { font-size: 24px; font-weight: 800; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .deckPrice { font-size: 32px; font-weight: 900; color: var(--highlight, #fde047); }
+
+  /* HUD Layer */
+  #hudLayer {
+    position: absolute;
+    inset: 0;
+    z-index: 8;
+    pointer-events: none;
+  }
+  #topProgressTrack {
+    position: absolute;
+    top: 26px;
+    left: 44px;
+    right: 44px;
+    height: 8px;
+    border-radius: 99px;
+    background: rgba(255,255,255,0.18);
+    overflow: hidden;
+  }
+  #topProgressFill {
+    width: 0%;
+    height: 100%;
+    background: linear-gradient(90deg, var(--accent, #ff7900), var(--highlight, #fde047));
+    box-shadow: 0 0 20px var(--accent, #ff7900);
+  }
+  #cornerBrand {
+    position: absolute;
+    top: 54px;
+    left: 46px;
+    display: flex;
+    align-items: center;
+    gap: 14px;
+    padding: 10px 22px 10px 12px;
+    border-radius: 99px;
+    background: rgba(8, 6, 16, 0.85);
+    border: 2px solid var(--highlight, #fde047);
+    box-shadow: 0 14px 32px rgba(0,0,0,0.6);
+  }
+  #cornerBrandWord {
+    font-family: 'Cinzel', serif;
+    font-size: 30px;
+    font-weight: 900;
+    letter-spacing: 5px;
+    background: linear-gradient(135deg, #fff6cc, var(--highlight, #fde047), var(--accent, #ff7900));
+    -webkit-background-clip: text;
+    -webkit-text-fill-color: transparent;
+  }
+  #cornerBrandSub {
+    font-size: 13px;
+    font-weight: 800;
+    letter-spacing: 2.5px;
+    color: #e5e7eb;
+    text-transform: uppercase;
+  }
+  #actPill {
+    position: absolute;
+    top: 62px;
+    right: 46px;
+    padding: 12px 24px;
+    border-radius: 99px;
+    background: linear-gradient(135deg, var(--accent, #ff7900), var(--secondary, #ffd000));
+    color: #120904;
+    font-size: 20px;
+    font-weight: 900;
+    letter-spacing: 2.5px;
+    text-transform: uppercase;
+    box-shadow: 0 12px 28px rgba(0,0,0,0.55);
+  }
+  #headlineWrap {
+    position: absolute;
+    top: 150px;
+    left: 48px;
+    right: 48px;
+    text-align: center;
+  }
+  #kickerBadge {
+    display: inline-block;
+    padding: 8px 24px;
+    border-radius: 8px;
+    background: rgba(8, 6, 16, 0.72);
+    border: 1.5px solid var(--highlight, #fde047);
+    font-size: 20px;
+    font-weight: 800;
+    letter-spacing: 3.5px;
+    color: var(--highlight, #fde047);
+    text-transform: uppercase;
+    margin-bottom: 12px;
+  }
+  #mainTitle {
+    font-family: 'Montserrat', 'Noto Sans Tamil', sans-serif;
+    font-size: 52px;
+    font-weight: 900;
+    line-height: 1.12;
+    color: #fff;
+    text-shadow: 0 8px 28px rgba(0,0,0,0.92), 0 0 36px rgba(0,0,0,0.75);
+    display: -webkit-box;
+    -webkit-line-clamp: 2;
+    -webkit-box-orient: vertical;
+    overflow: hidden;
+  }
+  #subTitle {
+    margin-top: 8px;
+    font-size: 24px;
+    font-weight: 700;
+    color: #f3f4f6;
+    letter-spacing: 1px;
+    text-shadow: 0 4px 18px rgba(0,0,0,0.9);
+  }
+  #discountBurst {
+    position: absolute;
+    top: 422px;
+    right: 42px;
+    padding: 15px 30px;
+    border-radius: 99px;
+    background: linear-gradient(135deg, #ef4444, #b91c1c);
+    border: 4px solid var(--highlight, #fde047);
+    font-size: 31px;
+    font-weight: 900;
+    letter-spacing: 1.5px;
+    color: #fff;
+    box-shadow: 0 18px 42px rgba(0,0,0,0.75);
+    z-index: 10;
+  }
+
+  /* Beat-synced Kinetic Pop Captions */
+  #kineticPop {
+    position: absolute;
+    left: 60px;
+    right: 60px;
+    bottom: 438px;
+    text-align: center;
+    z-index: 11;
+    pointer-events: none;
+  }
+  #kineticPopSpan {
+    display: inline-block;
+    padding: 12px 34px;
+    border-radius: 20px;
+    background: linear-gradient(135deg, rgba(10,6,18,0.88), rgba(24,14,36,0.92));
+    border: 3px solid var(--highlight, #fde047);
+    font-family: 'Oswald', 'Montserrat', 'Noto Sans Tamil', sans-serif;
+    font-size: 54px;
+    font-weight: 700;
+    letter-spacing: 2px;
+    color: var(--highlight, #fde047);
+    text-transform: uppercase;
+    box-shadow: 0 16px 40px rgba(0,0,0,0.8), 0 0 32px var(--accentGlow, rgba(255,140,0,0.45));
+  }
+
+  /* Bottom Pricing & CTA Card */
+  #bottomPanel {
+    position: absolute;
+    left: 52px;
+    right: 52px;
+    bottom: 76px;
+    display: flex;
+    flex-direction: column;
+    gap: 16px;
+    align-items: center;
+  }
+  #priceCard {
+    width: 100%;
+    padding: 20px 32px;
+    border-radius: 32px;
+    background: linear-gradient(145deg, rgba(12,8,20,0.95), rgba(26,14,32,0.94));
+    border: 3px solid var(--highlight, #fde047);
+    box-shadow: 0 24px 60px rgba(0,0,0,0.85);
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 20px;
+  }
+  #mrpWrap { position: relative; display: inline-block; font-size: 36px; font-weight: 800; color: #9ca3af; }
+  #mrpSlash {
+    position: absolute;
+    left: -6%;
+    top: 50%;
+    height: 6px;
+    width: 0%;
+    background: #ef4444;
+    border-radius: 4px;
+    transform: rotate(-10deg);
+    box-shadow: 0 0 12px #ef4444;
+  }
+  #offerPriceText {
+    font-family: 'Oswald', 'Montserrat', sans-serif;
+    font-size: 74px;
+    font-weight: 700;
+    line-height: 1;
+    background: linear-gradient(135deg, #ffffff, var(--highlight, #fde047));
+    -webkit-background-clip: text;
+    -webkit-text-fill-color: transparent;
+  }
+  #trustRow { display: flex; gap: 14px; flex-wrap: wrap; justify-content: center; }
+  .trustPill {
+    padding: 9px 20px;
+    border-radius: 99px;
+    background: rgba(255,255,255,0.12);
+    border: 1.5px solid rgba(255,255,255,0.24);
+    font-size: 20px;
+    font-weight: 800;
+    color: #f3f4f6;
+  }
+  #waBar {
+    width: 100%;
+    padding: 20px 30px;
+    border-radius: 99px;
+    background: linear-gradient(90deg, #16a34a, #059669);
+    border: 3px solid #a7f3d0;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 16px;
+    font-size: 33px;
+    font-weight: 900;
+    color: #fff;
+    box-shadow: 0 18px 44px rgba(16, 185, 129, 0.5);
+  }
+  #footerLine { font-size: 22px; font-weight: 700; color: var(--highlight, #fde047); letter-spacing: 1.5px; }
+
+  /* Animated YAGA Logo Intro Sting (0.0s -> 2.2s) */
+  #introLayer {
+    position: absolute;
+    inset: 0;
+    z-index: 16;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    background: radial-gradient(circle at 50% 45%, rgba(28,16,38,0.96), #050309 80%);
+  }
+  #introLogoTitle {
+    margin-top: 30px;
+    font-family: 'Cinzel', serif;
+    font-size: 116px;
+    font-weight: 900;
+    background: linear-gradient(135deg, #fffbeb 0%, var(--highlight, #fde047) 45%, var(--accent, #ff7900) 100%);
+    -webkit-background-clip: text;
+    -webkit-text-fill-color: transparent;
+    filter: drop-shadow(0 14px 36px rgba(0,0,0,0.85));
+  }
+  #introTagline {
+    margin-top: 16px;
+    padding: 12px 34px;
+    border-radius: 99px;
+    border: 2px solid var(--highlight, #fde047);
+    background: rgba(255,255,255,0.06);
+    font-size: 26px;
+    font-weight: 800;
+    letter-spacing: 5px;
+    color: #fef3c7;
+  }
+  #flashOverlay {
+    position: absolute;
+    inset: 0;
+    z-index: 20;
+    background: #fff;
+    opacity: 0;
+    pointer-events: none;
+    mix-blend-mode: overlay;
+  }
+</style>
+</head>
+<body>
+<div id="stage">
+  <div id="bgBlurWrap"><img id="bgBlurImg" alt="" /></div>
+  <div id="bgShade"></div>
+  <canvas id="fxCanvas" width="1080" height="1920"></canvas>
+
+  <div id="camRig">
+    <!-- Dual-layer cards for overlapping real transitions -->
+    <div id="outgoingCard" class="cinemaCard" style="display:none">
+      <img id="outImg" class="mainPic" alt="" />
+      <div class="fullBleedMask"></div>
+      <div class="cardSheen"></div>
+    </div>
+    <div id="incomingCard" class="cinemaCard">
+      <img id="inImg" class="mainPic" alt="" />
+      <div class="fullBleedMask"></div>
+      <div class="cardSheen"></div>
+    </div>
+    <div id="rgbSplitWrap">
+      <img id="rgbRed" alt="" />
+      <img id="rgbCyan" alt="" />
+    </div>
+
+    <!-- Layout C: Angled Diagonal Split Screen -->
+    <div id="diagSplitWrap">
+      <div id="diagTop" class="diagHalf"><img id="diagImgA" alt="" /></div>
+      <div id="diagBot" class="diagHalf"><img id="diagImgB" alt="" /></div>
+      <div id="diagDivider"></div>
+      <div class="diagBadge" id="diagTagA" style="top:24px;left:24px"></div>
+      <div class="diagBadge" id="diagTagB" style="bottom:24px;right:24px"></div>
+    </div>
+
+    <!-- Layout D: 3-Card Fanned Deck Cascade -->
+    <div id="cascadeWrap">
+      <div class="deckCard" id="deck0">
+        <img id="deckImg0" alt="" />
+        <div class="deckFooter"><div class="deckTitle" id="deckT0"></div><div class="deckPrice" id="deckP0"></div></div>
+      </div>
+      <div class="deckCard" id="deck1">
+        <img id="deckImg1" alt="" />
+        <div class="deckFooter"><div class="deckTitle" id="deckT1"></div><div class="deckPrice" id="deckP1"></div></div>
+      </div>
+      <div class="deckCard" id="deck2">
+        <img id="deckImg2" alt="" />
+        <div class="deckFooter"><div class="deckTitle" id="deckT2"></div><div class="deckPrice" id="deckP2"></div></div>
+      </div>
+    </div>
+  </div>
+
+  <div id="hudLayer">
+    <div id="topProgressTrack"><div id="topProgressFill"></div></div>
+    <div id="cornerBrand">
+      <svg width="56" height="56" viewBox="0 0 96 96">
+        <polygon id="cornerHex" points="48,4 88,26 88,70 48,92 8,70 8,26" fill="#120a18" stroke="#fde047" stroke-width="5" />
+        <path d="M 27 25 L 48 53 L 69 25 L 58 25 L 48 39 L 38 25 Z" fill="#fde047" />
+        <rect x="43" y="49" width="10" height="27" rx="3" fill="#fde047" />
+      </svg>
+      <div>
+        <div id="cornerBrandWord">YAGA</div>
+        <div id="cornerBrandSub">YAGA'S MART</div>
+      </div>
+    </div>
+    <div id="actPill">TODAY ONLY</div>
+
+    <div id="headlineWrap">
+      <div id="kickerBadge">FLASH OFFER</div>
+      <div id="mainTitle">YAGA SPECIAL DEAL</div>
+      <div id="subTitle">Sendurai · Fast Dispatch</div>
+    </div>
+
+    <div id="discountBurst">HOT DEAL</div>
+
+    <div id="kineticPop"><span id="kineticPopSpan">MEGA FLASH DEAL!</span></div>
+
+    <div id="bottomPanel">
+      <div id="priceCard">
+        <div>
+          <div style="font-size:19px;font-weight:800;letter-spacing:3px;color:var(--highlight,#fde047)">SPECIAL OFFER PRICE</div>
+          <div id="mrpWrap" style="margin-top:6px"><span id="mrpText"></span><div id="mrpSlash"></div></div>
+        </div>
+        <div id="offerPriceText"></div>
+      </div>
+      <div id="trustRow">
+        <span class="trustPill">✓ Cash on Delivery</span>
+        <span class="trustPill">✓ Same-Day Dispatch</span>
+        <span class="trustPill">✓ Best Quality</span>
+      </div>
+      <div id="waBar">
+        <svg width="44" height="44" viewBox="0 0 64 64">
+          <circle cx="32" cy="32" r="30" fill="#fff"/>
+          <path d="M21 19c-1 7 5 18 16 24l6-5c1-1 2-1 4 0l3 4c1 1 1 3-1 5-5 4-14 2-23-7s-11-18-7-23c2-2 4-2 5-1l4 3z" fill="#16a34a"/>
+        </svg>
+        <span>Order WhatsApp: +91 97876 08569</span>
+      </div>
+      <div id="footerLine">yagagroup.vercel.app · Sendurai, Dindigul</div>
+    </div>
+  </div>
+
+  <div id="introLayer">
+    <svg width="310" height="310" viewBox="0 0 120 120" style="overflow:visible">
+      <defs>
+        <linearGradient id="crestGrad" x1="0" y1="0" x2="1" y2="1">
+          <stop offset="0%" stop-color="#fff8d6"/>
+          <stop offset="45%" stop-color="#fde047"/>
+          <stop offset="100%" stop-color="#ff7900"/>
+        </linearGradient>
+      </defs>
+      <polygon id="introRingOuter" points="60,4 110,32 110,88 60,116 10,88 10,32" fill="rgba(18,10,24,0.85)" stroke="url(#crestGrad)" stroke-width="4" stroke-dasharray="360" stroke-dashoffset="360" />
+      <polygon id="introRingInner" points="60,14 100,37 100,83 60,106 20,83 20,37" fill="none" stroke="rgba(255,255,255,0.28)" stroke-width="1.5" />
+      <g id="introYMark" style="transform-origin:60px 60px">
+        <path d="M 34 32 L 60 66 L 86 32 L 73 32 L 60 50 L 47 32 Z" fill="url(#crestGrad)"/>
+        <rect x="54" y="61" width="12" height="32" rx="3" fill="url(#crestGrad)"/>
+      </g>
+    </svg>
+    <div id="introLogoTitle">YAGA</div>
+    <div id="introTagline">SENDURAI · HOT DEALS</div>
+  </div>
+
+  <div id="flashOverlay"></div>
+</div>
+
+<script>
+(function(){
+  const clamp = (v, min=0, max=1) => Math.max(min, Math.min(max, v));
+  const lerp = (a, b, t) => a + (b - a) * clamp(t);
+  const easeOutExpo = t => t >= 1 ? 1 : 1 - Math.pow(2, -10 * clamp(t));
+  const easeOutBack = t => {
+    const c1 = 1.70158, c3 = c1 + 1, x = clamp(t);
+    return 1 + c3 * Math.pow(x - 1, 3) + c1 * Math.pow(x - 1, 2);
+  };
+  const easeInOut = t => {
+    const x = clamp(t);
+    return x < 0.5 ? 4*x*x*x : 1 - Math.pow(-2*x + 2, 3)/2;
+  };
+
+  const TRANSITION_MODES = ["whip_left", "circle_iris", "diag_slice", "whip_right", "card_flip_3d", "zoom_punch_portal"];
+  let JOB = null;
+  let CUT_TIMES = [];
+  let PARTICLES = [];
+
+  function setImg(el, src) {
+    if (el && src && el.dataset.src !== src) {
+      el.src = src;
+      el.dataset.src = src;
+    }
+  }
+
+  function initParticles(style) {
+    PARTICLES = [];
+    for (let i = 0; i < 75; i++) {
+      PARTICLES.push({
+        x: (i * 197.3) % 1080,
+        y: (i * 313.7) % 1920,
+        r: style === "gold_bokeh" ? 6 + (i % 18) : 2.5 + (i % 7),
+        vy: -42 - (i % 65),
+        vx: ((i % 7) - 3) * 12,
+        alpha: 0.18 + ((i % 10) * 0.055),
+      });
+    }
+  }
+
+  window.__INIT_STUDIO__ = function(job) {
+    JOB = job;
+    const dur = Number(job.durationSec) || 31.5;
+    const pacingSec = Math.max(1.4, Math.min(2.35, ((job.skill && job.skill.pacingMs) || 1900) / 1000));
+    CUT_TIMES = [2.2];
+    let cur = 2.2 + pacingSec;
+    while (cur < dur - 1.4) {
+      CUT_TIMES.push(Number(cur.toFixed(2)));
+      cur += pacingSec;
+    }
+
+    const root = document.documentElement.style;
+    const th = job.theme || {};
+    root.setProperty("--accent", th.accent || "#ff7900");
+    root.setProperty("--secondary", th.secondaryAccent || "#ffd000");
+    root.setProperty("--highlight", th.highlight || "#fde047");
+    root.setProperty("--accentGlow", (th.accent || "#ff7900") + "66");
+
+    const sk = job.skill || {};
+    const mainTitle = document.getElementById("mainTitle");
+    if (sk.typographyStyle === "editorial_serif") {
+      mainTitle.style.fontFamily = "'Playfair Display', 'Noto Sans Tamil', serif";
+    } else if (sk.typographyStyle === "flash_bold") {
+      mainTitle.style.fontFamily = "'Oswald', 'Noto Sans Tamil', sans-serif";
+    } else if (sk.typographyStyle === "tech_clean") {
+      mainTitle.style.fontFamily = "'Space Grotesk', 'Noto Sans Tamil', sans-serif";
+    }
+
+    const shopWord = job.candidate.shop === "wholesale" ? "YAGA WHOLESALE" : "YAGA'S MART";
+    document.getElementById("cornerBrandSub").textContent = shopWord;
+    document.getElementById("introTagline").textContent =
+      job.candidate.shop === "wholesale" ? "WHOLESALE B2B · BEST RATE" : "SENDURAI · MEGA OFFERS";
+
+    if (sk.logoVariantResolved === "neon_crest") {
+      document.getElementById("cornerHex").setAttribute("stroke", "#38bdf8");
+    }
+
+    initParticles(sk.lightLeakStyle || "gold_bokeh");
+    return CUT_TIMES;
+  };
+
+  function renderParticles(t, style, highlight, accent) {
+    const ctx = document.getElementById("fxCanvas").getContext("2d");
+    ctx.clearRect(0, 0, 1080, 1920);
+    for (const p of PARTICLES) {
+      const px = ((p.x + p.vx * t) % 1080 + 1080) % 1080;
+      const py = ((p.y + p.vy * t) % 1920 + 1920) % 1920;
+      ctx.save();
+      ctx.globalAlpha = p.alpha * (0.65 + 0.35 * Math.sin(t * 2.8 + p.x));
+      if (style === "gold_bokeh" || style === "ember_spark") {
+        const g = ctx.createRadialGradient(px, py, 0, px, py, p.r * 2.3);
+        g.addColorStop(0, highlight);
+        g.addColorStop(1, "transparent");
+        ctx.fillStyle = g;
+        ctx.beginPath();
+        ctx.arc(px, py, p.r * 2.3, 0, Math.PI * 2);
+        ctx.fill();
+      } else {
+        ctx.fillStyle = accent;
+        ctx.fillRect(px, py, p.r, p.r * 2.4);
+      }
+      ctx.restore();
+    }
+
+    // Sweeping studio light leak
+    const sweepX = ((t * 280) % 1750) - 340;
+    const lg = ctx.createLinearGradient(sweepX, 0, sweepX + 360, 1920);
+    lg.addColorStop(0, "transparent");
+    lg.addColorStop(0.5, accent + "22");
+    lg.addColorStop(1, "transparent");
+    ctx.fillStyle = lg;
+    ctx.fillRect(0, 0, 1080, 1920);
+  }
+
+  window.__RENDER_FRAME__ = function(t) {
+    if (!JOB) return;
+    const dur = Number(JOB.durationSec) || 31.5;
+    const sk = JOB.skill || {};
+    const th = JOB.theme || {};
+    const items = (JOB.showcase && JOB.showcase.length) ? JOB.showcase : [JOB.candidate];
+    const hero = JOB.candidate;
+
+    document.getElementById("topProgressFill").style.width = (clamp(t / dur) * 100).toFixed(2) + "%";
+    renderParticles(t, sk.lightLeakStyle || "gold_bokeh", th.highlight || "#fde047", th.accent || "#ff7900");
+
+    // 1. Intro Logo Sting (0s -> 2.25s)
+    const introLayer = document.getElementById("introLayer");
+    if (t < 2.25) {
+      introLayer.style.display = "flex";
+      const pRing = easeOutExpo(t / 1.05);
+      document.getElementById("introRingOuter").setAttribute("stroke-dashoffset", String(Math.round(360 * (1 - pRing))));
+      const yScale = easeOutBack((t - 0.18) / 0.65);
+      document.getElementById("introYMark").style.transform = `scale(${yScale.toFixed(3)})`;
+      const titleEl = document.getElementById("introLogoTitle");
+      titleEl.style.opacity = String(easeOutExpo((t - 0.32) / 0.55));
+      titleEl.style.letterSpacing = lerp(36, 14, easeOutExpo((t - 0.32) / 0.85)).toFixed(1) + "px";
+      const tagEl = document.getElementById("introTagline");
+      const tp = easeOutBack((t - 0.7) / 0.55);
+      tagEl.style.opacity = String(clamp((t - 0.7) / 0.3));
+      tagEl.style.transform = `translateY(${lerp(28, 0, tp).toFixed(1)}px) scale(${lerp(0.85, 1, tp).toFixed(3)})`;
+      const exitP = clamp((t - 1.85) / 0.4);
+      introLayer.style.opacity = String(1 - exitP);
+      introLayer.style.transform = `scale(${lerp(1, 1.45, easeInOut(exitP)).toFixed(3)})`;
+    } else {
+      introLayer.style.display = "none";
+    }
+
+    // Active cut index after 2.2s
+    let cutIdx = 0, cutStart = 0, cutEnd = 2.2;
+    for (let i = 0; i < CUT_TIMES.length; i++) {
+      if (t >= CUT_TIMES[i]) {
+        cutIdx = i;
+        cutStart = CUT_TIMES[i];
+        cutEnd = i + 1 < CUT_TIMES.length ? CUT_TIMES[i + 1] : dur;
+      }
+    }
+    const cutDur = Math.max(0.5, cutEnd - cutStart);
+    const dtCut = t - cutStart;
+    const u = clamp(dtCut / cutDur);
+
+    const outCard = document.getElementById("outgoingCard");
+    const inCard = document.getElementById("incomingCard");
+    const diagWrap = document.getElementById("diagSplitWrap");
+    const cascadeWrap = document.getElementById("cascadeWrap");
+    const rgbWrap = document.getElementById("rgbSplitWrap");
+
+    // Layout zones across 30s+ story:
+    // Diagonal Split: 12.2s -> 16.5s | 3-Card Cascade Deck: 16.5s -> 21.5s
+    const showDiag = items.length >= 2 && t >= 12.2 && t < 16.5;
+    const showCascade = items.length >= 2 && t >= 16.5 && t < 21.5;
+
+    // Beat flash + shake + RGB split during first 0.25s of each cut
+    let shakeX = 0, shakeY = 0, flashOp = 0;
+    if (t >= 2.2 && dtCut < 0.24) {
+      const k = 1 - dtCut / 0.24;
+      const ss = Number(sk.shakeStrength) || 0.6;
+      shakeX = Math.sin(dtCut * 98) * 20 * k * ss;
+      shakeY = Math.cos(dtCut * 112) * 14 * k * ss;
+      flashOp = 0.28 * k * k;
+    }
+    document.getElementById("flashOverlay").style.opacity = flashOp.toFixed(3);
+
+    const activeItem = items[cutIdx % items.length];
+    const prevItem = items[(Math.max(0, cutIdx - 1)) % items.length];
+    setImg(document.getElementById("bgBlurImg"), activeItem.dataUrl);
+
+    if (showDiag) {
+      outCard.style.display = "none";
+      inCard.style.display = "none";
+      cascadeWrap.style.display = "none";
+      rgbWrap.style.display = "none";
+      diagWrap.style.display = "block";
+      const du = clamp((t - 12.2) / 4.3);
+      const itemA = items[1 % items.length];
+      const itemB = items[2 % items.length];
+      setImg(document.getElementById("diagImgA"), itemA.dataUrl);
+      setImg(document.getElementById("diagImgB"), itemB.dataUrl);
+      document.getElementById("diagTagA").textContent = itemA.price ? `${itemA.title.slice(0, 18)} · ₹${itemA.price}` : itemA.title.slice(0, 22);
+      document.getElementById("diagTagB").textContent = itemB.price ? `${itemB.title.slice(0, 18)} · ₹${itemB.price}` : itemB.title.slice(0, 22);
+      document.getElementById("diagImgA").style.transform = `scale(${lerp(1.18, 1.04, du).toFixed(3)}) translateX(${lerp(-24, 24, du).toFixed(1)}px)`;
+      document.getElementById("diagImgB").style.transform = `scale(${lerp(1.04, 1.2, du).toFixed(3)}) translateX(${lerp(24, -24, du).toFixed(1)}px)`;
+      diagWrap.style.transform = `translate3d(${shakeX.toFixed(1)}px, ${shakeY.toFixed(1)}px, 0) scale(${lerp(0.95, 1.02, easeOutExpo(clamp((t - 12.2) / 0.45))).toFixed(3)})`;
+    } else if (showCascade) {
+      outCard.style.display = "none";
+      inCard.style.display = "none";
+      diagWrap.style.display = "none";
+      rgbWrap.style.display = "none";
+      cascadeWrap.style.display = "flex";
+      const cu = clamp((t - 16.5) / 5.0);
+      const specs = [
+        { x: lerp(-340, -230, easeOutBack(cu * 2.2)), y: 36, rot: lerp(-18, -11, easeOutExpo(cu * 2)), z: 1 },
+        { x: lerp(340, 230, easeOutBack(cu * 2.0)), y: 36, rot: lerp(18, 11, easeOutExpo(cu * 2)), z: 2 },
+        { x: 0, y: lerp(180, -14, easeOutBack(cu * 1.9)), rot: Math.sin(t * 2) * 1.8, z: 3 },
+      ];
+      [0, 1, 2].forEach((idx) => {
+        const it = items[(idx + 1) % items.length];
+        setImg(document.getElementById(`deckImg${idx}`), it.dataUrl);
+        document.getElementById(`deckT${idx}`).textContent = it.title;
+        document.getElementById(`deckP${idx}`).textContent = it.price ? `₹${it.price}` : it.category;
+        const sp = specs[idx];
+        const card = document.getElementById(`deck${idx}`);
+        card.style.zIndex = String(sp.z);
+        card.style.transform = `translate3d(${(sp.x + shakeX).toFixed(1)}px, ${(sp.y + shakeY).toFixed(1)}px, 0) rotate(${sp.rot.toFixed(1)}deg)`;
+      });
+    } else {
+      diagWrap.style.display = "none";
+      cascadeWrap.style.display = "none";
+      inCard.style.display = "block";
+      setImg(document.getElementById("inImg"), activeItem.dataUrl);
+      setImg(document.getElementById("outImg"), prevItem.dataUrl);
+
+      // Alternate Full-Bleed Cinema Macro shots on Hook Cut (cutIdx===0) & Finale Finale Cut
+      const isFullBleed = t >= 2.2 && (cutIdx === 0 || t >= dur - 4.2);
+      inCard.classList.toggle("fullBleed", isFullBleed);
+      outCard.classList.toggle("fullBleed", isFullBleed);
+
+      // True overlapping 0.42s dual-layer transitions between cuts
+      const trWindow = 0.42;
+      const inTransition = t >= 2.2 && cutIdx > 0 && dtCut < trWindow;
+      const trMode = TRANSITION_MODES[cutIdx % TRANSITION_MODES.length];
+      const tp = easeOutExpo(dtCut / trWindow);
+
+      // Continuous camera motion inside incoming card
+      const dir = cutIdx % 2 === 0 ? 1 : -1;
+      let camScale = 1.0, imgScale = 1.05, rotY = 0, rotX = 0, tx = 0, ty = 0, clip = "none", blur = 0;
+      if (sk.cameraMotion === "drone_orbital_glide") {
+        camScale = lerp(1.02, 1.07, u);
+        imgScale = dir > 0 ? lerp(1.01, 1.15, easeInOut(u)) : lerp(1.15, 1.01, easeInOut(u));
+        rotY = dir * lerp(-4.5, 4.5, easeInOut(u));
+        rotX = lerp(2.5, -2.0, u);
+        ty = Math.sin(t * 1.5) * 12;
+      } else {
+        camScale = lerp(1.10, 1.0, easeOutExpo(u));
+        imgScale = dir > 0 ? lerp(1.20, 1.02, easeOutExpo(u)) : lerp(1.02, 1.18, easeOutExpo(u));
+        rotY = dir * lerp(5, 0, easeOutExpo(u));
+      }
+
+      if (inTransition) {
+        outCard.style.display = "block";
+        outCard.style.opacity = "1";
+        inCard.style.opacity = "1";
+        if (trMode === "whip_left") {
+          outCard.style.transform = `translate3d(${(-1150 * tp).toFixed(1)}px, 0, 0) rotate(${(-5 * tp).toFixed(1)}deg)`;
+          outCard.style.filter = `blur(${(14 * tp).toFixed(1)}px)`;
+          tx = lerp(1150, 0, tp);
+          blur = 14 * (1 - tp);
+        } else if (trMode === "whip_right") {
+          outCard.style.transform = `translate3d(${(1150 * tp).toFixed(1)}px, 0, 0) rotate(${(5 * tp).toFixed(1)}deg)`;
+          outCard.style.filter = `blur(${(14 * tp).toFixed(1)}px)`;
+          tx = lerp(-1150, 0, tp);
+          blur = 14 * (1 - tp);
+        } else if (trMode === "circle_iris") {
+          outCard.style.transform = `scale(${lerp(1, 0.92, tp).toFixed(3)})`;
+          clip = `circle(${Math.round(tp * 135)}% at 50% 50%)`;
+        } else if (trMode === "diag_slice") {
+          outCard.style.transform = `scale(1)`;
+          const d = Math.round(tp * 220);
+          clip = `polygon(0 0, ${d}% 0, ${Math.max(0, d - 120)}% 100%, 0 100%)`;
+        } else if (trMode === "card_flip_3d") {
+          if (tp < 0.5) {
+            outCard.style.opacity = "1";
+            outCard.style.transform = `rotateY(${(-90 * (tp * 2)).toFixed(1)}deg) scale(0.95)`;
+            inCard.style.opacity = "0";
+          } else {
+            outCard.style.opacity = "0";
+            inCard.style.opacity = "1";
+            rotY = lerp(90, 0, (tp - 0.5) * 2);
+          }
+        } else {
+          // zoom_punch_portal
+          outCard.style.transform = `scale(${lerp(1, 1.85, tp).toFixed(3)})`;
+          outCard.style.opacity = String(1 - tp);
+          outCard.style.filter = `blur(${(16 * tp).toFixed(1)}px)`;
+          camScale = lerp(0.72, camScale, tp);
+        }
+
+        // RGB Chromatic split ghost burst during cut impact
+        if (dtCut < 0.22 && !isFullBleed) {
+          rgbWrap.style.display = "block";
+          setImg(document.getElementById("rgbRed"), activeItem.dataUrl);
+          setImg(document.getElementById("rgbCyan"), activeItem.dataUrl);
+          const off = (1 - dtCut / 0.22) * 22;
+          document.getElementById("rgbRed").style.transform = `translate(${(-off).toFixed(1)}px, 0)`;
+          document.getElementById("rgbCyan").style.transform = `translate(${off.toFixed(1)}px, 0)`;
+        } else {
+          rgbWrap.style.display = "none";
+        }
+      } else {
+        outCard.style.display = "none";
+        rgbWrap.style.display = "none";
+        inCard.style.opacity = "1";
+      }
+
+      inCard.style.clipPath = clip;
+      inCard.style.filter = blur > 0.3 ? `blur(${blur.toFixed(1)}px)` : "none";
+      inCard.style.transform = `translate3d(${(tx + shakeX).toFixed(1)}px, ${(ty + shakeY).toFixed(1)}px, 0) rotateY(${rotY.toFixed(2)}deg) rotateX(${rotX.toFixed(2)}deg) scale(${camScale.toFixed(3)})`;
+      document.getElementById("inImg").style.transform = `scale(${imgScale.toFixed(3)})`;
+      document.getElementById("bgBlurWrap").style.transform = `scale(${(1.2 + (1.08 - camScale) * 0.5).toFixed(3)}) rotate(${(-rotY * 0.45).toFixed(2)}deg)`;
+      inCard.querySelector(".cardSheen").style.transform = `translateX(${lerp(-120, 145, u).toFixed(1)}%)`;
+    }
+
+    // Dynamic Story Acts & HUD Updates
+    const isAct1 = t < 12.2;
+    const isAct2 = t >= 12.2 && t < 21.5;
+    const isAct3 = t >= 21.5;
+    const displayItem = (showDiag || showCascade) ? hero : activeItem;
+
+    const actPill = document.getElementById("actPill");
+    const kicker = document.getElementById("kickerBadge");
+    const titleEl = document.getElementById("mainTitle");
+    const subEl = document.getElementById("subTitle");
+    const burst = document.getElementById("discountBurst");
+    const popSpan = document.getElementById("kineticPopSpan");
+    const popWrap = document.getElementById("kineticPop");
+
+    if (isAct1) {
+      actPill.textContent = th.ribbonText || "TODAY ONLY";
+      kicker.textContent = (sk.name || "FLASH OFFER").toUpperCase();
+      titleEl.textContent = hero.title.toUpperCase();
+      subEl.textContent = `${hero.category} · Instant WhatsApp Order`;
+    } else if (isAct2) {
+      actPill.textContent = showCascade ? "TOP 3 PICKS" : `PICK ${(cutIdx % items.length) + 1} OF ${items.length}`;
+      kicker.textContent = showCascade ? "3-DEAL CASCADE SHOWCASE" : (showDiag ? "2-UP FLASH COMPARISON" : `TRENDING · ${displayItem.category.toUpperCase()}`);
+      titleEl.textContent = (showDiag || showCascade) ? `${hero.category.toUpperCase()} COLLECTION` : displayItem.title.toUpperCase();
+      subEl.textContent = `${items.length} Handpicked Offers · Sendurai`;
+    } else {
+      actPill.textContent = "ORDER NOW";
+      kicker.textContent = "LIMITED STOCK · FAST DELIVERY";
+      titleEl.textContent = hero.title.toUpperCase();
+      subEl.textContent = "DM or Reply 'HI' on WhatsApp for Instant Booking";
+    }
+
+    const titlePop = easeOutExpo(clamp(dtCut / 0.3));
+    document.getElementById("headlineWrap").style.transform = `translateY(${lerp(18, 0, titlePop).toFixed(1)}px)`;
+    document.getElementById("headlineWrap").style.opacity = String(clamp(dtCut / 0.14 + 0.25));
+
+    // Beat-synced Kinetic Pop Captions
+    const discPct = (sk.discountPct && sk.discountPct >= 5) ? sk.discountPct : 0;
+    const phrases = [
+      hero.price ? `JUST ₹${hero.price} ONLY!` : "TODAY'S HOT DEAL!",
+      discPct >= 5 ? `SAVE ${discPct}% OFF!` : "LIMITED STOCK!",
+      `${hero.category.toUpperCase()} SPECIAL`,
+      `${items.length} HANDPICKED OFFERS`,
+      "CASH ON DELIVERY!",
+      "ORDER ON WHATSAPP!",
+    ];
+    if (t >= 2.2) {
+      popWrap.style.display = "block";
+      popSpan.textContent = phrases[cutIdx % phrases.length];
+      const pPop = easeOutBack(clamp(dtCut / 0.35));
+      popWrap.style.transform = `scale(${lerp(1.26, 1.0, pPop).toFixed(3)})`;
+      popWrap.style.opacity = String(clamp(dtCut / 0.12));
+    } else {
+      popWrap.style.display = "none";
+    }
+
+    burst.textContent = discPct >= 5 ? `SAVE ${discPct}%` : "HOT DEAL";
+    burst.style.transform = `rotate(${(-4 + Math.sin(t * 3.2) * 2).toFixed(1)}deg) scale(${(1 + Math.sin(t * 5.2) * 0.04).toFixed(3)})`;
+
+    const pPrice = Number(displayItem.price) || Number(hero.price) || 0;
+    const pMrp = Number(displayItem.mrp) || Number(hero.mrp) || 0;
+    const mrpTextEl = document.getElementById("mrpText");
+    const mrpSlashEl = document.getElementById("mrpSlash");
+    const offerEl = document.getElementById("offerPriceText");
+    if (pMrp > pPrice && pPrice > 0) {
+      mrpTextEl.textContent = `MRP ₹${pMrp}`;
+      mrpSlashEl.style.width = `${Math.round(easeOutExpo(clamp((t - 2.6) / 0.55)) * 112)}%`;
+    } else {
+      mrpTextEl.textContent = displayItem.category || "YAGA'S MART";
+      mrpSlashEl.style.width = "0%";
+    }
+    offerEl.textContent = pPrice > 0 ? `₹${pPrice}` : "BEST DEAL";
+
+    document.getElementById("waBar").style.transform = `scale(${(isAct3 ? 1 + 0.025 * Math.sin(t * 7) : 1).toFixed(3)})`;
+    document.getElementById("trustRow").style.opacity = isAct3 ? "1" : (isAct2 ? "0.9" : "0.78");
+  };
+})();
+</script>
+</body>
+</html>

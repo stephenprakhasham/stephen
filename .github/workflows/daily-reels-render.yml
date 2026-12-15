@@ -1,0 +1,65 @@
+name: YAGA Daily 6AM Reels Pro Renderer
+
+on:
+  schedule:
+    # 00:10 UTC = 05:40 AM IST daily (renders 30s+ Path A MP4 ready for 06:00 AM publish)
+    - cron: "10 0 * * *"
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: "prepare (render & save for 6AM), dry_run (render only), or publish (render & post now)"
+        required: true
+        default: "prepare"
+        type: choice
+        options:
+          - prepare
+          - dry_run
+          - publish
+
+jobs:
+  render-pro-reel:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - name: Install FFmpeg & Fonts
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y ffmpeg fonts-noto-core fonts-noto-extra
+
+      - name: Cache & Install reel-studio dependencies
+        run: |
+          npm install --prefix reel-studio --no-audit --no-fund
+          node reel-studio/node_modules/ffmpeg-static/install.js || true
+
+      - name: Render 30s+ Motion Graphics Reel
+        env:
+          CHROME_PATH: /usr/bin/google-chrome
+          FFMPEG_PATH: /usr/bin/ffmpeg
+          NEXT_PUBLIC_SITE_URL: ${{ secrets.NEXT_PUBLIC_SITE_URL }}
+          FIREBASE_RTDB_URL: ${{ secrets.FIREBASE_RTDB_URL }}
+          FIREBASE_DB_SECRET: ${{ secrets.FIREBASE_DB_SECRET }}
+          CLOUDINARY_CLOUD_NAME: ${{ secrets.CLOUDINARY_CLOUD_NAME }}
+          CLOUDINARY_API_KEY: ${{ secrets.CLOUDINARY_API_KEY }}
+          CLOUDINARY_API_SECRET: ${{ secrets.CLOUDINARY_API_SECRET }}
+          CLOUDINARY_INTRO_CLIP_ID: ${{ secrets.CLOUDINARY_INTRO_CLIP_ID }}
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+          IG_USER_ID: ${{ secrets.IG_USER_ID }}
+          FB_PAGE_ID: ${{ secrets.FB_PAGE_ID }}
+          META_SOCIAL_TOKEN: ${{ secrets.META_SOCIAL_TOKEN }}
+          WHATSAPP_TOKEN: ${{ secrets.WHATSAPP_TOKEN }}
+          WHATSAPP_PHONE_NUMBER_ID: ${{ secrets.WHATSAPP_PHONE_NUMBER_ID }}
+          WHATSAPP_GRAPH_VERSION: ${{ secrets.WHATSAPP_GRAPH_VERSION }}
+        run: |
+          MODE="${{ github.event.inputs.mode || 'prepare' }}"
+          FLAGS=""
+          if [ "$MODE" = "dry_run" ]; then FLAGS="--dry-run"; fi
+          if [ "$MODE" = "publish" ]; then FLAGS="--publish"; fi
+          node reel-studio/render-reel.mjs $FLAGS
