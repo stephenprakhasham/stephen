@@ -1,5 +1,6 @@
 export type ReelAudioStyle = "tamil_kuthu" | "flash_sfx" | "pop_groove" | "custom";
 export type GeminiVoiceName = "Kore" | "Puck" | "Aoede" | "Fenrir";
+export type ReelVoiceName = GeminiVoiceName | "tamil_female" | "tamil_male";
 export type TamilNeuralVoiceName = "ta-IN-PallaviNeural" | "ta-IN-ValluvarNeural";
 
 export interface ScriptProductSummary {
@@ -41,6 +42,47 @@ export function buildFallbackVoiceScript(
     bestPct >= 5 ? `${bestPct} percent varai adhigapatcha thallupadi!` : "",
     extraNames ? `Melum ${extraNames} ellam best price-il ready stock!` : "",
     `Cash on Delivery vasadhiyudan, udanadiyaga WhatsApp number ${STORE_PHONE_SPEECH}-il order pannunga! YAGA GROUP, Sendurai.`,
+  ]
+    .filter(Boolean)
+    .join(" ");
+}
+
+/**
+ * Generates an authentic Chennai/Tamil Nadu spoken promo script using native
+ * Tamil script for common words plus English product titles for crisp Neural TTS.
+ */
+export function buildNativeTamilReelScript(
+  hero: ScriptProductSummary,
+  highlights: ScriptProductSummary[]
+): string {
+  const cleanTitle = hero.title.replace(/[^\w\s&+.,'-]/g, " ").replace(/\s+/g, " ").trim();
+  const bestPct = highlights.reduce((max, item) => {
+    if (item.price && item.mrp && item.mrp > item.price) {
+      return Math.max(max, Math.round(((item.mrp - item.price) / item.mrp) * 100));
+    }
+    return max;
+  }, 0);
+
+  const pricePart = hero.price
+    ? hero.mrp && hero.mrp > hero.price
+      ? `வெறும் ${hero.price} ரூபாய் மட்டுமே, MRP ${hero.mrp} ரூபாய்`
+      : `சிறப்பு விலை ${hero.price} ரூபாய் மட்டுமே`
+    : "மெகா ஆஃபர் விலையில்";
+
+  const extraNames = highlights
+    .slice(1, 3)
+    .map((h) => h.title.split(" ").slice(0, 3).join(" "))
+    .filter(Boolean)
+    .join(", ");
+
+  const shopLabel = hero.shop === "wholesale" ? "யாகா ஹோல்சேல்" : "யாகாஸ் மார்ட்";
+
+  return [
+    `வணக்கம் செந்துறை! ${shopLabel} இல் இன்றைய மெகா ஃபிளாஷ் ஆஃபர்!`,
+    `${cleanTitle}, ${pricePart}!`,
+    bestPct >= 5 ? `${bestPct} சதவீதம் வரை அதிரடி தள்ளுபடி!` : "",
+    extraNames ? `மேலும் ${extraNames} எல்லாம் ரெடி ஸ்டாக்கில் இருக்கு!` : "",
+    `Cash on Delivery வசதியுடன், உடனடியாக வாட்ஸ்அப் நம்பர் ${STORE_PHONE_SPEECH} இல் ஆர்டர் பண்ணுங்க! யாகா குரூப், செந்துறை.`,
   ]
     .filter(Boolean)
     .join(" ");
@@ -443,6 +485,88 @@ export async function synthesizeWhatsAppTamilMp3Buffer(
     );
     return null;
   }
+}
+
+export interface ReelVoiceoverResult {
+  buffer: Buffer;
+  format: "pcm24k" | "mp3";
+  dataUri: string;
+  engine: "gemini_tts" | "edge_neural" | "translate_tts";
+  spokenScript: string;
+}
+
+/**
+ * Bulletproof Reels voiceover generator with automatic ₹0 Chennai Tamil Neural
+ * failover so Reels never drop silently to `Voice=OFF` when Gemini hits its
+ * 10/day free-tier cap or times out.
+ */
+export async function synthesizeReelVoiceoverAudio(options: {
+  script: string;
+  tamilScript?: string;
+  voiceName?: ReelVoiceName;
+  dryRun?: boolean;
+}): Promise<ReelVoiceoverResult | null> {
+  if (options.dryRun) return null;
+  const voiceName = options.voiceName || "Kore";
+  const tanglishScript = String(options.script || "").trim();
+  const tamilScript = String(options.tamilScript || tanglishScript).trim();
+  if (!tanglishScript && !tamilScript) return null;
+
+  const isDirectTamilVoice = voiceName === "tamil_female" || voiceName === "tamil_male";
+  const neuralVoice: TamilNeuralVoiceName =
+    voiceName === "tamil_male" || voiceName === "Puck" || voiceName === "Fenrir"
+      ? "ta-IN-ValluvarNeural"
+      : "ta-IN-PallaviNeural";
+
+  if (!isDirectTamilVoice) {
+    const geminiPcm = await synthesizeGeminiVoicePcm(
+      tanglishScript || tamilScript,
+      voiceName,
+      false,
+      "Speak warmly at a crisp energetic commercial Tamil-English Reels pace:",
+      12000
+    );
+    if (geminiPcm && geminiPcm.length > 0) {
+      return {
+        buffer: geminiPcm,
+        format: "pcm24k",
+        dataUri: encodeMonoPcmWavDataUri(geminiPcm, 24000),
+        engine: "gemini_tts",
+        spokenScript: tanglishScript || tamilScript,
+      };
+    }
+  }
+
+  const edgeMp3 = await synthesizeEdgeNeuralTamilMp3(
+    tamilScript || tanglishScript,
+    neuralVoice,
+    "+18%",
+    9500
+  );
+  if (edgeMp3 && edgeMp3.length > 0) {
+    return {
+      buffer: edgeMp3,
+      format: "mp3",
+      dataUri: `data:audio/mpeg;base64,${edgeMp3.toString("base64")}`,
+      engine: "edge_neural",
+      spokenScript: tamilScript || tanglishScript,
+    };
+  }
+
+  const gttsMp3 = await synthesizeWhatsAppTamilMp3Buffer(tamilScript || tanglishScript, {
+    skipNeural: true,
+  });
+  if (gttsMp3 && gttsMp3.length > 0) {
+    return {
+      buffer: gttsMp3,
+      format: "mp3",
+      dataUri: `data:audio/mpeg;base64,${gttsMp3.toString("base64")}`,
+      engine: "translate_tts",
+      spokenScript: tamilScript || tanglishScript,
+    };
+  }
+
+  return null;
 }
 
 export interface MasterAudioMixInput {

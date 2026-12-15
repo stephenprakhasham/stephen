@@ -1,10 +1,13 @@
 import fs from "fs/promises";
 import path from "path";
 import {
+  buildNativeTamilReelScript,
   generatePromoVoiceScript,
   mixMasterReelAudioWav,
   synthesizeGeminiVoicePcm,
+  synthesizeReelVoiceoverAudio,
   type GeminiVoiceName,
+  type ReelVoiceName,
 } from "@/lib/audio-mixer";
 import {
   buildCleanZoomCardUrl,
@@ -46,7 +49,7 @@ export type ReelSourceMode = "all" | "hot_deals" | "banners" | "wholesale";
 export type ReelWhatsAppMode = "owner_forward" | "active_24h" | "none";
 export type ReelsAudioPreset = "tamil_kuthu" | "flash_sfx" | "pop_groove" | "custom";
 export type ReelSongMode = "auto_rotate" | "pin_song" | "built_in";
-export type { BrandLogoVariant, GeminiVoiceName, ReelThemePreset, VideoEditingSkillId };
+export type { BrandLogoVariant, GeminiVoiceName, ReelThemePreset, ReelVoiceName, VideoEditingSkillId };
 
 export interface ReelSongClip {
   id: string;
@@ -75,7 +78,7 @@ export interface ReelsSettings {
   skillPreset?: VideoEditingSkillId;
   logoVariant?: BrandLogoVariant;
   voiceEnabled?: boolean;
-  voiceName?: GeminiVoiceName;
+  voiceName?: ReelVoiceName;
   updatedAt: number;
 }
 
@@ -357,7 +360,9 @@ export async function saveReelsSettings(
       patch.voiceName === "Kore" ||
       patch.voiceName === "Puck" ||
       patch.voiceName === "Aoede" ||
-      patch.voiceName === "Fenrir"
+      patch.voiceName === "Fenrir" ||
+      patch.voiceName === "tamil_female" ||
+      patch.voiceName === "tamil_male"
         ? patch.voiceName
         : current.voiceName || "Kore",
     updatedAt: Date.now(),
@@ -1010,38 +1015,73 @@ export async function prepareDailyReel(
       : (imgRes.publicId as string)
   );
 
-  // Synthesize Gemini TTS voice PCM (if enabled & rendering live/dry-run preview), then upload mixed WAV + 3 segments in parallel
-  const voicePcm =
-    voiceEnabled && voiceScript && !skipCloudinary
-      ? await synthesizeGeminiVoicePcm(voiceScript, voiceName, skipAiAudio)
+  // Synthesize AI Voiceover (Gemini TTS -> unlimited Chennai Tamil Neural fallback -> GTTS)
+  const tamilVoiceScript =
+    voiceEnabled && voiceScript
+      ? buildNativeTamilReelScript(
+          {
+            title: candidate.title,
+            category: candidate.category,
+            price: candidate.price,
+            mrp: candidate.mrp,
+            shop: candidate.shop,
+          },
+          showcase.slice(1).map((item) => ({
+            title: item.title,
+            category: item.category,
+            price: item.price,
+            mrp: item.mrp,
+            shop: item.shop,
+          }))
+        )
+      : "";
+  const voiceAudio =
+    voiceEnabled && voiceScript && !skipCloudinary && !skipAiAudio
+      ? await synthesizeReelVoiceoverAudio({
+          script: voiceScript,
+          tamilScript: tamilVoiceScript,
+          voiceName,
+          dryRun: false,
+        })
       : null;
+  const voicePcm = voiceAudio?.format === "pcm24k" ? voiceAudio.buffer : null;
+  const voiceMp3DataUri = voiceAudio?.format === "mp3" ? voiceAudio.dataUri : null;
 
   const customSongId =
     pickedSong?.publicId ||
     (settings.audioPreset === "custom" ? settings.customAudioPublicId : undefined);
   let audioPublicId =
     customSongId || resolveReelAudioId(settings, cloudinary?.audioPublicId);
-  const backingSongPublicId = customSongId && voicePcm ? customSongId : undefined;
+  const backingSongPublicId =
+    (customSongId || resolveReelAudioId(settings, cloudinary?.audioPublicId)) && voiceAudio
+      ? customSongId || resolveReelAudioId(settings, cloudinary?.audioPublicId)
+      : undefined;
   const shouldMixAudio =
     !skipCloudinary &&
-    (Boolean(voicePcm) || (!customSongId && settings.audioPreset !== "custom"));
+    (Boolean(voiceAudio) || (!customSongId && settings.audioPreset !== "custom"));
 
   const [audioUpload, segmentUploads] = await Promise.all([
     shouldMixAudio
-      ? (() => {
-          const mixed = mixMasterReelAudioWav({
-            durationSec: totalSec,
-            style: settings.audioPreset && settings.audioPreset !== "custom" ? settings.audioPreset : skill.sfxStyle,
-            voicePcm,
-            cutTimesSec,
-            voiceOnly: Boolean(backingSongPublicId),
-          });
-          return uploadAudioToCloudinary(mixed.wavDataUri, `reel_mix_${stamp}`, {
+      ? voiceMp3DataUri
+        ? uploadAudioToCloudinary(voiceMp3DataUri, `reel_voice_${stamp}`, {
             folder: "yaga-audio",
             dryRun: skipCloudinary,
             config: cloudinary,
-          });
-        })()
+          })
+        : (() => {
+            const mixed = mixMasterReelAudioWav({
+              durationSec: totalSec,
+              style: settings.audioPreset && settings.audioPreset !== "custom" ? settings.audioPreset : skill.sfxStyle,
+              voicePcm,
+              cutTimesSec,
+              voiceOnly: Boolean(backingSongPublicId),
+            });
+            return uploadAudioToCloudinary(mixed.wavDataUri, `reel_mix_${stamp}`, {
+              folder: "yaga-audio",
+              dryRun: skipCloudinary,
+              config: cloudinary,
+            });
+          })()
       : Promise.resolve({ ok: true, skipped: true, publicId: audioPublicId }),
     Promise.all(
       ([0, 1, 2] as const).map(async (actIndex) => {
@@ -1101,7 +1141,7 @@ export async function prepareDailyReel(
     logoVariant: skill.logoVariantResolved,
     renderEngine: "cloudinary",
     voiceScript: voiceScript || undefined,
-    voiceEnabled: Boolean(voicePcm || (skipCloudinary && voiceEnabled)),
+    voiceEnabled: Boolean(voiceAudio || (skipCloudinary && voiceEnabled)),
     stitched: false,
     preparedAt: Date.now(),
   };
@@ -1508,6 +1548,10 @@ export interface StudioRenderJob {
   voiceScript: string;
   voiceEnabled: boolean;
   voicePcmBase64?: string;
+  voiceAudioBase64?: string;
+  voiceAudioFormat?: "pcm24k" | "mp3";
+  voiceEngineUsed?: string;
+  captionBeats?: string[];
 }
 
 /**
@@ -1576,14 +1620,58 @@ export async function buildStudioRenderJob(
   ]);
 
   let voicePcmBase64: string | undefined;
+  let voiceAudioBase64: string | undefined;
+  let voiceAudioFormat: "pcm24k" | "mp3" | undefined;
+  let voiceEngineUsed: string | undefined;
   if (voiceEnabled && voiceScript && options.includeVoicePcm !== false && !dryRun) {
-    const pcm = await synthesizeGeminiVoicePcm(
-      voiceScript,
-      settings.voiceName || "Kore",
-      false
+    const tamilScript = buildNativeTamilReelScript(
+      {
+        title: candidate.title,
+        category: candidate.category,
+        price: candidate.price,
+        mrp: candidate.mrp,
+        shop: candidate.shop,
+      },
+      showcase.slice(1).map((item) => ({
+        title: item.title,
+        category: item.category,
+        price: item.price,
+        mrp: item.mrp,
+        shop: item.shop,
+      }))
     );
-    if (pcm) voicePcmBase64 = pcm.toString("base64");
+    const voiceRes = await synthesizeReelVoiceoverAudio({
+      script: voiceScript,
+      tamilScript,
+      voiceName: settings.voiceName || "Kore",
+      dryRun: false,
+    });
+    if (voiceRes) {
+      voiceAudioBase64 = voiceRes.buffer.toString("base64");
+      voiceAudioFormat = voiceRes.format;
+      voiceEngineUsed = voiceRes.engine;
+      if (voiceRes.format === "pcm24k") {
+        voicePcmBase64 = voiceAudioBase64;
+      }
+    }
   }
+
+  const discPct = skill.discountPct >= 5 ? skill.discountPct : 0;
+  const captionBeats = [
+    "VANAKKAM SENDURAI!",
+    candidate.shop === "wholesale" ? "WHOLESALE DEAL!" : "TRENDING OFFER!",
+    candidate.price ? `ONLY ₹${candidate.price}!` : "MEGA PRICE DROP!",
+    discPct ? `SAVE ${discPct}% OFF!` : "BEST RATE GUARANTEED",
+    ...(showcase.slice(1, 3).map((item) =>
+      item.price ? `${item.title.split(" ").slice(0, 2).join(" ").toUpperCase()} · ₹${item.price}` : item.category.toUpperCase()
+    )),
+    "PREMIUM QUALITY",
+    "READY STOCK TODAY",
+    "CASH ON DELIVERY!",
+    "FAST DISPATCH",
+    "ORDER ON WHATSAPP",
+    "DM 'HI' TO BOOK NOW!",
+  ].filter(Boolean);
 
   return {
     ok: true,
@@ -1597,8 +1685,12 @@ export async function buildStudioRenderJob(
       settings,
       durationSec,
       voiceScript,
-      voiceEnabled: voiceEnabled && Boolean(voicePcmBase64 || dryRun),
+      voiceEnabled: voiceEnabled && Boolean(voiceAudioBase64 || dryRun),
       voicePcmBase64,
+      voiceAudioBase64,
+      voiceAudioFormat,
+      voiceEngineUsed,
+      captionBeats,
     },
   };
 }

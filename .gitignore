@@ -24,6 +24,7 @@ supabase/.branches/
 .tmp-voice-test/
 reel-studio/node_modules/
 reel-studio/out/
+reel-studio/.modules/
 
 
 # logs

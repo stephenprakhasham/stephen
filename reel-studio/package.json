@@ -8,6 +8,7 @@
   },
   "dependencies": {
     "ffmpeg-static": "^5.2.0",
+    "msedge-tts": "^2.1.1",
     "puppeteer-core": "^24.0.0"
   }
 }

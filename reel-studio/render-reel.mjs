@@ -55,7 +55,7 @@ async function loadEnvLocal() {
 
 async function loadProjectModules() {
   const srcLib = path.join(PROJECT_ROOT, "src", "lib");
-  const modDir = path.join(os.tmpdir(), "yaga-studio-modules");
+  const modDir = path.join(__dirname, ".modules");
   await fs.mkdir(modDir, { recursive: true });
   const files = [
     "mobiles.ts",
@@ -184,22 +184,27 @@ async function masterAudioWithFfmpeg({
   }
 
   const outWav = path.join(workDir, "audio_master.wav");
-  const hasVoice =
-    !musicOnlyOverride && Boolean(job.voiceEnabled && job.voicePcmBase64);
+  const voiceB64 = job.voiceAudioBase64 || job.voicePcmBase64;
+  const hasVoice = !musicOnlyOverride && Boolean(job.voiceEnabled && voiceB64);
 
-  if (hasVoice) {
-    const voicePath = path.join(workDir, "voice.wav");
-    const rawPcm = Buffer.from(job.voicePcmBase64, "base64");
-    const voiceWav = Buffer.concat([writeWavHeader(rawPcm.length, 24000, 1), rawPcm]);
-    await fs.writeFile(voicePath, voiceWav);
+  if (hasVoice && voiceB64) {
+    const isMp3Voice = job.voiceAudioFormat === "mp3";
+    const voicePath = path.join(workDir, isMp3Voice ? "voice.mp3" : "voice.wav");
+    const rawVoice = Buffer.from(voiceB64, "base64");
+    if (isMp3Voice) {
+      await fs.writeFile(voicePath, rawVoice);
+    } else {
+      const voiceWav = Buffer.concat([writeWavHeader(rawVoice.length, 24000, 1), rawVoice]);
+      await fs.writeFile(voicePath, voiceWav);
+    }
 
     const fadeOutSt = Math.max(1, durationSec - 1.2).toFixed(2);
     const filter = [
-      `[0:a]aresample=48000,aformat=channel_layouts=stereo,atrim=0:${durationSec},asetpts=PTS-STARTPTS,afade=t=in:st=0:d=0.35,afade=t=out:st=${fadeOutSt}:d=1.2,volume=0.38[mus]`,
-      `[2:a]aresample=48000,aformat=channel_layouts=stereo,dynaudnorm=f=150:g=11:p=0.85,adelay=850|850,apad=whole_dur=${durationSec},volume=1.30[vox]`,
+      `[0:a]aresample=48000,aformat=channel_layouts=stereo,atrim=0:${durationSec},asetpts=PTS-STARTPTS,afade=t=in:st=0:d=0.35,afade=t=out:st=${fadeOutSt}:d=1.2,volume=0.40[mus]`,
+      `[2:a]aresample=48000,aformat=channel_layouts=stereo,dynaudnorm=f=150:g=11:p=0.85,adelay=650|650,apad=whole_dur=${durationSec},volume=1.35[vox]`,
       `[vox]asplit=2[vox_sc][vox_mix]`,
-      `[mus][vox_sc]sidechaincompress=threshold=0.008:ratio=14:attack=12:release=450:makeup=1[ducked]`,
-      `[1:a]aresample=48000,aformat=channel_layouts=stereo,volume=0.22[sfx]`,
+      `[mus][vox_sc]sidechaincompress=threshold=0.007:ratio=14:attack=10:release=420:makeup=1[ducked]`,
+      `[1:a]aresample=48000,aformat=channel_layouts=stereo,volume=0.26[sfx]`,
       `[ducked][vox_mix][sfx]amix=inputs=3:duration=first:normalize=0,alimiter=limit=0.95[outa]`,
     ].join(";");
 
@@ -293,12 +298,17 @@ async function main() {
   if (args.musicOnly) {
     job.voiceEnabled = false;
     job.voicePcmBase64 = undefined;
+    job.voiceAudioBase64 = undefined;
   }
 
   console.log(
     `[studio] Product="${job.candidate.title}" Skill="${job.skill.name}" Theme="${job.theme.id}" Song="${
       job.song ? job.song.title : "Procedural Beat"
-    }" Voice=${job.voiceEnabled ? job.settings.voiceName : "OFF"}`
+    }" Voice=${
+      job.voiceEnabled
+        ? `${job.settings.voiceName || "Kore"} (${job.voiceEngineUsed || "ready"})`
+        : "OFF"
+    }`
   );
 
   const workDir = await fs.mkdtemp(path.join(os.tmpdir(), "yaga-studio-"));
@@ -343,7 +353,7 @@ async function main() {
       if (document.fonts && document.fonts.ready) await document.fonts.ready;
     });
 
-    const clientJob = { ...job, voicePcmBase64: undefined };
+    const clientJob = { ...job, voicePcmBase64: undefined, voiceAudioBase64: undefined };
     const cutTimesSec = await page.evaluate((payload) => {
       return window.__INIT_STUDIO__(payload);
     }, clientJob);
@@ -404,10 +414,12 @@ async function main() {
     const frameCheckpoints = new Set(
       args.saveFrames
         ? [
-            Math.round(1.0 * fps), // YAGA logo sting
-            Math.round(2.6 * fps), // Act 1 Full-Bleed Cinema Hook + Kinetic Pop
-            Math.round(13.8 * fps), // Act 2 Angled Diagonal Split Screen
-            Math.round(18.0 * fps), // Act 2 3-Card Fanned Deck Cascade
+            Math.round(0.45 * fps), // Instant 0.95s Viral Kinetic Hook
+            Math.round(3.0 * fps),  // Act 1 Hero Spotlight + Callout Pins
+            Math.round(10.5 * fps), // Act 2A Bento 2x2 Product Grid
+            Math.round(15.5 * fps), // Act 2B Plasma Diagonal Split
+            Math.round(20.5 * fps), // Act 2C 3D Coverflow Carousel
+            Math.round(26.0 * fps), // Act 3 Finale + Shockwave Save Seal
           ]
         : []
     );
@@ -420,7 +432,8 @@ async function main() {
       }, t);
       const { data: jpgB64 } = await cdp.send("Page.captureScreenshot", {
         format: "jpeg",
-        quality: 88,
+        quality: 85,
+        optimizeForSpeed: true,
         fromSurface: true,
       });
       const jpg = Buffer.from(jpgB64, "base64");

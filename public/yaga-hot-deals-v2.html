@@ -1603,10 +1603,12 @@ if (window.self === window.top) {
                 <span>AI Voiceover Speaker</span>
                 <div style="display:flex;gap:6px">
                   <select id="reelVoiceName" style="flex:1">
-                    <option value="Kore">Kore (Warm Studio Female)</option>
-                    <option value="Puck">Puck (Energetic Male)</option>
-                    <option value="Aoede">Aoede (Melodic Bright)</option>
-                    <option value="Fenrir">Fenrir (Deep Bold)</option>
+                    <option value="tamil_female">Chennai Tamil Female (Pallavi · Unlimited ₹0)</option>
+                    <option value="tamil_male">Chennai Tamil Male (Valluvar · Unlimited ₹0)</option>
+                    <option value="Kore">Kore (Gemini Female + Tamil Auto-Fallback)</option>
+                    <option value="Puck">Puck (Gemini Male + Tamil Auto-Fallback)</option>
+                    <option value="Aoede">Aoede (Gemini Melodic + Tamil Auto-Fallback)</option>
+                    <option value="Fenrir">Fenrir (Gemini Deep + Tamil Auto-Fallback)</option>
                   </select>
                   <button type="button" id="reelVoicePreviewBtn" class="btn-secondary" style="padding:6px 10px;font-size:12px;white-space:nowrap">🔊 Test Voice</button>
                 </div>
@@ -1619,7 +1621,7 @@ if (window.self === window.top) {
             </div>
             <label style="display:flex;align-items:center;gap:8px;font-size:13px;font-weight:700;cursor:pointer">
               <input id="reelVoiceEnabled" type="checkbox" checked style="width:16px;height:16px;accent-color:#FF6B35">
-              Include Gemini AI Tanglish Voiceover (Uncheck for Music-Only Reels)
+              Include AI Tamil/Tanglish Voiceover (Auto Chennai Neural Fallback · Uncheck for Music-Only)
             </label>
             <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px">
               <label style="display:grid;gap:4px;font-size:13px;font-weight:700">
@@ -3980,10 +3982,10 @@ if($("reelVoicePreviewBtn")){
       if(res.ok && data.ok && data.audioDataUri){
         const box = $("reelVoicePreviewBox"), aud = $("reelVoiceAudio"), tit = $("reelVoicePreviewTitle"), scr = $("reelVoiceScriptText");
         if(box) box.classList.remove("hidden");
-        if(tit) tit.textContent = "🔊 AI Voice Sample (" + (data.voiceName || voiceName) + ")";
+        if(tit) tit.textContent = "🔊 AI Voice Sample (" + (data.voiceName || voiceName) + (data.voiceEngineUsed ? " · " + data.voiceEngineUsed : "") + ")";
         if(scr) scr.textContent = data.script || "";
         if(aud){ aud.src = data.audioDataUri; aud.play().catch(()=>{}); }
-        showReelsNotice("AI Voiceover sample ready (" + (data.voiceName || voiceName) + ")! Press play above to listen.");
+        showReelsNotice("AI Voiceover sample ready (" + (data.voiceEngineUsed || data.voiceName || voiceName) + ")! Press play above to listen.");
       }else{
         showReelsNotice(data.error || "Could not synthesize AI voice preview.");
       }
