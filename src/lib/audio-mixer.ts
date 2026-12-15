@@ -1,0 +1,625 @@
+import { MsEdgeTTS, OUTPUT_FORMAT } from "msedge-tts";
+
+export type ReelAudioStyle = "tamil_kuthu" | "flash_sfx" | "pop_groove" | "custom";
+export type GeminiVoiceName = "Kore" | "Puck" | "Aoede" | "Fenrir";
+export type TamilNeuralVoiceName = "ta-IN-PallaviNeural" | "ta-IN-ValluvarNeural";
+
+export interface ScriptProductSummary {
+  title: string;
+  category: string;
+  shop: "hot_deals" | "wholesale";
+  price?: number;
+  mrp?: number;
+}
+
+const STORE_PHONE_SPEECH = "97876 08569";
+
+export function buildFallbackVoiceScript(
+  hero: ScriptProductSummary,
+  highlights: ScriptProductSummary[]
+): string {
+  const bestPct = highlights.reduce((max, item) => {
+    if (item.price && item.mrp && item.mrp > item.price) {
+      return Math.max(max, Math.round(((item.mrp - item.price) / item.mrp) * 100));
+    }
+    return max;
+  }, 0);
+
+  const pricePart = hero.price
+    ? hero.mrp && hero.mrp > hero.price
+      ? `verum ${hero.price} rubai mattume, MRP ${hero.mrp} rubai`
+      : `special price ${hero.price} rubai mattume`
+    : "mega offer price-il";
+
+  const extraNames = highlights
+    .slice(1, 3)
+    .map((h) => h.title.split(" ").slice(0, 3).join(" "))
+    .filter(Boolean)
+    .join(", ");
+
+  return [
+    `Vanakkam Sendurai! YAGA'S MART-il inraiya Mega Flash Offer!`,
+    `${hero.title}, ${pricePart}!`,
+    bestPct >= 5 ? `${bestPct} percent varai adhigapatcha thallupadi!` : "",
+    extraNames ? `Melum ${extraNames} ellam best price-il ready stock!` : "",
+    `Cash on Delivery vasadhiyudan, udanadiyaga WhatsApp number ${STORE_PHONE_SPEECH}-il order pannunga! YAGA GROUP, Sendurai.`,
+  ]
+    .filter(Boolean)
+    .join(" ");
+}
+
+/**
+ * Generates an energetic 20-24 second Tamil-English commercial voiceover script
+ * tailored to today's featured products and exact prices.
+ */
+export async function generatePromoVoiceScript(
+  hero: ScriptProductSummary,
+  highlights: ScriptProductSummary[],
+  dryRun = false
+): Promise<string> {
+  const apiKey = process.env.GEMINI_API_KEY?.trim();
+  if (dryRun || !apiKey) {
+    return buildFallbackVoiceScript(hero, highlights);
+  }
+
+  const productLines = highlights
+    .slice(0, 4)
+    .map((item) =>
+      `${item.title}${item.price ? ` (Rs.${item.price}` : ""}${
+        item.mrp && item.price && item.mrp > item.price ? `, MRP Rs.${item.mrp})` : item.price ? ")" : ""
+      }`
+    )
+    .join("; ");
+
+  const prompt = [
+    "Write a high-energy 20-second promo voiceover script (about 42-50 words) in natural spoken Tanglish (Tamil words in English letters + crisp English product names) for YAGA'S MART, Sendurai, Dindigul.",
+    "Must sound like a friendly, punchy Tamil Reels anchor. Strictly use ONLY the real products & prices below — do not invent prices.",
+    `Featured items: ${productLines}`,
+    `Call to action: Order on WhatsApp ${STORE_PHONE_SPEECH}, website yagagroup.vercel.app, Cash on Delivery available.`,
+    "Output ONLY the spoken lines, no stage directions, no emojis, no quotes.",
+  ].join("\n");
+
+  try {
+    const res = await fetch(
+      `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash-lite:generateContent?key=${encodeURIComponent(
+        apiKey
+      )}`,
+      {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          contents: [{ role: "user", parts: [{ text: prompt }] }],
+          generationConfig: { temperature: 0.5, maxOutputTokens: 160 },
+        }),
+      }
+    );
+    if (!res.ok) return buildFallbackVoiceScript(hero, highlights);
+    const data = (await res.json()) as {
+      candidates?: Array<{ content?: { parts?: Array<{ text?: string }> } }>;
+    };
+    const text = data.candidates?.[0]?.content?.parts?.[0]?.text?.trim();
+    return text && text.length > 20 ? text : buildFallbackVoiceScript(hero, highlights);
+  } catch {
+    return buildFallbackVoiceScript(hero, highlights);
+  }
+}
+
+/**
+ * Calls Gemini 2.5 Flash TTS to synthesize 24kHz 16-bit mono PCM speech.
+ * Returns null gracefully if GEMINI_API_KEY is missing, dryRun is set, or TTS fails.
+ */
+export async function synthesizeGeminiVoicePcm(
+  script: string,
+  voiceName: GeminiVoiceName = "Kore",
+  dryRun = false,
+  toneInstruction = "Speak with energetic, upbeat commercial Tamil-English promo energy:",
+  timeoutMs = 20000
+): Promise<Buffer | null> {
+  const apiKey = process.env.GEMINI_API_KEY?.trim();
+  if (dryRun || !apiKey || !script.trim()) return null;
+
+  try {
+    const res = await fetch(
+      `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash-preview-tts:generateContent?key=${encodeURIComponent(
+        apiKey
+      )}`,
+      {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        signal: AbortSignal.timeout(timeoutMs),
+        body: JSON.stringify({
+          contents: [
+            {
+              parts: [
+                {
+                  text: `${toneInstruction}\n${script}`,
+                },
+              ],
+            },
+          ],
+          generationConfig: {
+            responseModalities: ["AUDIO"],
+            speechConfig: {
+              voiceConfig: {
+                prebuiltVoiceConfig: { voiceName },
+              },
+            },
+          },
+        }),
+      }
+    );
+    if (!res.ok) {
+      console.warn(`[audio-mixer] Gemini TTS HTTP ${res.status} for voice ${voiceName}`);
+      return null;
+    }
+    const data = (await res.json()) as {
+      candidates?: Array<{
+        content?: { parts?: Array<{ inlineData?: { data?: string } }> };
+      }>;
+    };
+    const b64 = data.candidates?.[0]?.content?.parts?.find((p) => p.inlineData?.data)
+      ?.inlineData?.data;
+    if (!b64) {
+      console.warn(`[audio-mixer] Gemini TTS returned empty audio for voice ${voiceName}`);
+      return null;
+    }
+    return Buffer.from(b64, "base64");
+  } catch (err) {
+    console.warn(
+      "[audio-mixer] Gemini TTS failed:",
+      err instanceof Error ? err.message : String(err)
+    );
+    return null;
+  }
+}
+
+/**
+ * Wraps raw 24kHz mono 16-bit PCM speech into a playable data:audio/wav;base64 URI.
+ */
+export function encodeMonoPcmWavDataUri(pcm: Buffer, sampleRate = 24000): string {
+  const hdr = Buffer.alloc(44);
+  hdr.write("RIFF", 0);
+  hdr.writeUInt32LE(36 + pcm.length, 4);
+  hdr.write("WAVEfmt ", 8);
+  hdr.writeUInt32LE(16, 16);
+  hdr.writeUInt16LE(1, 20);
+  hdr.writeUInt16LE(1, 22);
+  hdr.writeUInt32LE(sampleRate, 24);
+  hdr.writeUInt32LE(sampleRate * 2, 28);
+  hdr.writeUInt16LE(2, 32);
+  hdr.writeUInt16LE(16, 34);
+  hdr.write("data", 36);
+  hdr.writeUInt32LE(pcm.length, 40);
+  return `data:audio/wav;base64,${Buffer.concat([hdr, pcm]).toString("base64")}`;
+}
+
+function splitSpeechChunks(text: string, maxLen = 155): string[] {
+  const clean = text.replace(/\s+/g, " ").trim();
+  if (!clean) return [];
+  if (clean.length <= maxLen) return [clean];
+  const segments = clean.split(/(?<=[.!?।,])\s+/);
+  const chunks: string[] = [];
+  let cur = "";
+  for (const seg of segments) {
+    if (cur && cur.length + 1 + seg.length > maxLen) {
+      chunks.push(cur);
+      cur = seg;
+    } else if (!cur && seg.length > maxLen) {
+      for (let i = 0; i < seg.length; i += maxLen) {
+        chunks.push(seg.slice(i, i + maxLen));
+      }
+      cur = "";
+    } else {
+      cur = cur ? `${cur} ${seg}` : seg;
+    }
+  }
+  if (cur) chunks.push(cur);
+  return chunks.slice(0, 6);
+}
+
+function normalizeTamilSpeechText(raw: string): string {
+  return String(raw || "")
+    .replace(/₹\s*([\d,]+)/g, (_, n) => `${n.replace(/,/g, "")} ரூபாய் `)
+    .replace(/[×x]\s*1\b/gi, " ஒரு பீஸ் ")
+    .replace(/[×x]\s*(\d+)/gi, " $1 பீஸ் ")
+    .replace(/YAGA\s+HOT\s+DEALS[- ]?லிருந்து/gi, "யாகா ஹாட் டீல்ஸ்ல இருந்து ")
+    .replace(/YAGA\s+HOT\s+DEALS/gi, "யாகா ஹாட் டீல்ஸ் ")
+    .replace(/Cash\s+on\s+Delivery\s*\(COD\)/gi, "கேஷ் ஆன் டெலிவரி")
+    .replace(/\bCOD\b/gi, "கேஷ் ஆன் டெலிவரி")
+    .replace(/\bUPI\b/gi, "யூ பி ஐ")
+    .replace(/\bGPay\b/gi, "ஜிபே")
+    .replace(/\bWhatsApp\b/gi, "வாட்ஸ்அப்")
+    .replace(/\bConfirm\b/gi, "கன்ஃபார்ம்")
+    .replace(/\bFree\s+Delivery\b/gi, "ஃப்ரீ டெலிவரி")
+    .replace(/['"()•*]/g, " ")
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
+function splitBilingualSpeechSegments(
+  normalized: string
+): Array<{ lang: "ta" | "en-IN"; text: string }> {
+  const rawTokens = normalized.split(
+    /([A-Za-z0-9][A-Za-z0-9&+.\- ]*[A-Za-z0-9]|[A-Za-z0-9]+)/
+  );
+  const segs: Array<{ lang: "ta" | "en-IN"; text: string }> = [];
+
+  for (const tok of rawTokens) {
+    const t = tok.trim();
+    if (!t) continue;
+    const isLatinWithLetters = /^[A-Za-z0-9\s&+.\-]+$/.test(t) && /[A-Za-z]/.test(t);
+    const lang: "ta" | "en-IN" = isLatinWithLetters ? "en-IN" : "ta";
+    const last = segs[segs.length - 1];
+    if (last && last.lang === lang && last.text.length + 1 + t.length <= 150) {
+      last.text = `${last.text} ${t}`;
+    } else if (t.length > 150) {
+      for (const chunk of splitSpeechChunks(t, 150)) {
+        segs.push({ lang, text: chunk });
+      }
+    } else {
+      segs.push({ lang, text: t });
+    }
+  }
+  return segs.slice(0, 10);
+}
+
+/**
+ * Converts currency, quantities, and hyphens into natural Tamil spoken words
+ * while leaving English customer/product names intact for native Indian-Tamil
+ * neural pronunciation.
+ */
+function prepareNativeTamilNeuralText(raw: string): string {
+  return String(raw || "")
+    .replace(/₹\s*([\d,]+)/g, (_, n) => `${n.replace(/,/g, "")} ரூபாய் `)
+    .replace(/[×x]\s*1\b/gi, " ஒரு பீஸ் ")
+    .replace(/[×x]\s*(\d+)/gi, " $1 பீஸ் ")
+    .replace(/['"()•*]/g, " ")
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
+/**
+ * Synthesizes fast, authentic Chennai/Tamil Nadu neural MP3 audio via Microsoft
+ * Azure/Edge Tamil voices (`ta-IN-PallaviNeural` / `ta-IN-ValluvarNeural`) at `₹0`.
+ */
+export async function synthesizeEdgeNeuralTamilMp3(
+  text: string,
+  voice: TamilNeuralVoiceName = "ta-IN-PallaviNeural",
+  rate = "+22%",
+  timeoutMs = 8500
+): Promise<Buffer | null> {
+  const spoken = prepareNativeTamilNeuralText(text);
+  if (!spoken) return null;
+
+  const safeRate = /^[+-]?\d{1,2}%$/.test(rate) ? rate : "+22%";
+  const safeVoice: TamilNeuralVoiceName =
+    voice === "ta-IN-ValluvarNeural" ? "ta-IN-ValluvarNeural" : "ta-IN-PallaviNeural";
+
+  let tts: MsEdgeTTS | null = null;
+  try {
+    tts = new MsEdgeTTS();
+    await Promise.race([
+      tts.setMetadata(safeVoice, OUTPUT_FORMAT.AUDIO_24KHZ_48KBITRATE_MONO_MP3),
+      new Promise<never>((_, reject) =>
+        setTimeout(() => reject(new Error("Edge TTS metadata timeout")), timeoutMs)
+      ),
+    ]);
+
+    return await new Promise<Buffer | null>((resolve) => {
+      const chunks: Buffer[] = [];
+      let done = false;
+      const finish = (buf: Buffer | null) => {
+        if (done) return;
+        done = true;
+        clearTimeout(timer);
+        try {
+          tts?.close();
+        } catch {
+          // ignore close errors
+        }
+        resolve(buf);
+      };
+
+      const timer = setTimeout(() => finish(null), timeoutMs);
+      const { audioStream } = tts!.toStream(spoken, { rate: safeRate });
+      audioStream.on("data", (c: Buffer) => {
+        if (Buffer.isBuffer(c) && c.length > 0) chunks.push(c);
+      });
+      audioStream.on("end", () => {
+        const merged = chunks.length > 0 ? Buffer.concat(chunks) : null;
+        finish(merged && merged.length > 0 ? merged : null);
+      });
+      audioStream.on("error", () => finish(null));
+    });
+  } catch (err) {
+    console.warn(
+      "[audio-mixer] Edge Neural Tamil TTS failed:",
+      err instanceof Error ? err.message : String(err)
+    );
+    try {
+      tts?.close();
+    } catch {
+      // ignore
+    }
+    return null;
+  }
+}
+
+/**
+ * Generates fast conversational Tamil + Indian-English audio.
+ * Priority:
+ *  1. Native Tamil Neural TTS (`ta-IN-PallaviNeural` / `ta-IN-ValluvarNeural` at +22% speed)
+ *  2. Optional Gemini studio TTS if `VOICE_USE_GEMINI_TTS === "true"`
+ *  3. Bilingual `translate_tts` (`ta` + `en-IN`) fallback
+ */
+export async function synthesizeFastTamilSpeechDataUri(
+  text: string,
+  options: { voice?: TamilNeuralVoiceName; rate?: string } = {}
+): Promise<{
+  audioUri: string | null;
+  engine: "edge_neural" | "gemini_tts" | "translate_tts" | "none";
+}> {
+  const clean = String(text || "").trim();
+  if (!clean) return { audioUri: null, engine: "none" };
+
+  const neuralBuf = await synthesizeEdgeNeuralTamilMp3(
+    clean,
+    options.voice || "ta-IN-PallaviNeural",
+    options.rate || "+22%"
+  );
+  if (neuralBuf) {
+    return {
+      audioUri: `data:audio/mpeg;base64,${neuralBuf.toString("base64")}`,
+      engine: "edge_neural",
+    };
+  }
+
+  if (process.env.VOICE_USE_GEMINI_TTS === "true") {
+    const pcm = await synthesizeGeminiVoicePcm(
+      clean.slice(0, 420),
+      "Kore",
+      false,
+      "Speak warmly at a natural brisk native Chennai Tamil phone pace:",
+      7000
+    );
+    if (pcm && pcm.length > 0) {
+      return { audioUri: encodeMonoPcmWavDataUri(pcm), engine: "gemini_tts" };
+    }
+  }
+
+  const mp3Buf = await synthesizeWhatsAppTamilMp3Buffer(clean, { skipNeural: true });
+  if (mp3Buf) {
+    return {
+      audioUri: `data:audio/mpeg;base64,${mp3Buf.toString("base64")}`,
+      engine: "translate_tts",
+    };
+  }
+
+  return { audioUri: null, engine: "none" };
+}
+
+/**
+ * Generates native Tamil MP3 (`audio/mpeg`) speech bytes compatible with Meta
+ * WhatsApp Cloud API `/media` uploads (Edge Neural Tamil first, bilingual GTTS fallback).
+ */
+export async function synthesizeWhatsAppTamilMp3Buffer(
+  text: string,
+  options: { voice?: TamilNeuralVoiceName; rate?: string; skipNeural?: boolean } = {}
+): Promise<Buffer | null> {
+  const clean = String(text || "").trim();
+  if (!clean) return null;
+
+  if (!options.skipNeural) {
+    const neural = await synthesizeEdgeNeuralTamilMp3(
+      clean,
+      options.voice || "ta-IN-PallaviNeural",
+      options.rate || "+22%"
+    );
+    if (neural) return neural;
+  }
+
+  const normalized = normalizeTamilSpeechText(clean);
+  if (!normalized) return null;
+
+  try {
+    const segments = splitBilingualSpeechSegments(normalized);
+    const buffers = await Promise.all(
+      segments.map(async (seg) => {
+        const url = `https://translate.googleapis.com/translate_tts?ie=UTF-8&client=gtx&tl=${seg.lang}&ttsspeed=1&q=${encodeURIComponent(
+          seg.text
+        )}`;
+        const res = await fetch(url, { signal: AbortSignal.timeout(4500) });
+        if (!res.ok) return null;
+        const buf = Buffer.from(await res.arrayBuffer());
+        return buf.length > 0 ? buf : null;
+      })
+    );
+    const valid = buffers.filter((b): b is NonNullable<typeof b> => Boolean(b));
+    return valid.length > 0 ? Buffer.concat(valid) : null;
+  } catch (err) {
+    console.warn(
+      "[audio-mixer] WhatsApp Tamil MP3 synthesis failed:",
+      err instanceof Error ? err.message : String(err)
+    );
+    return null;
+  }
+}
+
+export interface MasterAudioMixInput {
+  durationSec: number;
+  style?: ReelAudioStyle;
+  voicePcm?: Buffer | null;
+  cutTimesSec?: number[];
+  voiceOnly?: boolean;
+}
+
+/**
+ * Renders a stereo 24kHz WAV master audio track combining background music
+ * (Tamil Folk-Bass Kuthu, Flash-SFX Drop, or Commercial Pop), cut-synced air
+ * whooshes & sub-bass booms, and side-chain ducked Gemini AI voiceover.
+ */
+export function mixMasterReelAudioWav(input: MasterAudioMixInput): {
+  wavDataUri: string;
+  durationSec: number;
+  bytes: number;
+  hasVoice: boolean;
+} {
+  const sr = 24000;
+  const dur = Math.max(30, Math.min(45, input.durationSec));
+  const total = Math.floor(sr * dur);
+  const pcmOut = Buffer.alloc(total * 4);
+  const style = input.style || "tamil_kuthu";
+  const cutTimes =
+    input.cutTimesSec && input.cutTimesSec.length > 0
+      ? input.cutTimesSec
+      : Array.from({ length: Math.floor(dur / 2.1) }, (_, k) => k * 2.1);
+
+  const bpm = style === "pop_groove" ? 114 : style === "flash_sfx" ? 128 : 132;
+  const beatSec = 60 / bpm;
+  const stepSec = beatSec / 2;
+
+  const melody =
+    style === "tamil_kuthu"
+      ? [523.25, 587.33, 659.25, 783.99, 880.0, 783.99, 659.25, 587.33]
+      : style === "flash_sfx"
+      ? [261.63, 392.0, 311.13, 466.16, 392.0, 523.25, 349.23, 392.0]
+      : [261.63, 329.63, 392.0, 523.25, 440.0, 392.0, 329.63, 293.66];
+
+  let noiseState = 2026;
+  let lpPrev = 0;
+  let hpPrev = 0;
+  let lastNoise = 0;
+  const whiteNoise = () => {
+    noiseState = (noiseState * 1664525 + 1013904223) >>> 0;
+    return (noiseState / 0xffffffff) * 2 - 1;
+  };
+
+  const voicePcm = input.voicePcm;
+  const voiceSamplesCount = voicePcm ? Math.floor(voicePcm.length / 2) : 0;
+  const hasVoice = voiceSamplesCount > sr; // at least 1s of speech
+  const voiceStartSample = Math.floor(0.9 * sr);
+  let voiceGain = 1.45;
+  if (hasVoice && voicePcm) {
+    let sumSq = 0;
+    let voicePeak = 0;
+    for (let k = 0; k < voiceSamplesCount; k++) {
+      const s = voicePcm.readInt16LE(k * 2) / 32768;
+      const abs = Math.abs(s);
+      if (abs > voicePeak) voicePeak = abs;
+      sumSq += s * s;
+    }
+    const rms = Math.sqrt(sumSq / Math.max(1, voiceSamplesCount));
+    const rmsTarget = rms > 0.01 ? 0.3 / rms : 1.5;
+    const peakCap = voicePeak > 0.05 ? 0.92 / voicePeak : 2.5;
+    voiceGain = Math.min(3.2, Math.max(1.25, Math.min(rmsTarget, peakCap)));
+  }
+  let envFollow = 0;
+
+  for (let i = 0; i < total; i++) {
+    const t = i / sr;
+    const n = whiteNoise();
+    hpPrev = 0.88 * (hpPrev + n - lastNoise);
+    lastNoise = n;
+
+    const sixteenth = t % (beatSec / 4);
+    const stepIdx = Math.floor(t / (beatSec / 4));
+    const beatPos = t % beatSec;
+
+    // Kick
+    const kickF = 44 + 140 * Math.exp(-beatPos * 40);
+    const kick =
+      (style === "pop_groove" ? 0.28 : 0.38) *
+      Math.exp(-beatPos * 12) *
+      Math.sin(2 * Math.PI * kickF * beatPos);
+
+    // Folk / Percussive hit
+    const dappuHit = [0, 2, 3, 5, 6, 8, 10, 11, 13, 14].includes(stepIdx % 16);
+    const dappuFreq = (stepIdx % 4 === 0 ? 115 : 165) + 115 * Math.exp(-sixteenth * 45);
+    const perc = dappuHit
+      ? 0.28 * Math.exp(-sixteenth * 22) * Math.sin(2 * Math.PI * dappuFreq * sixteenth) +
+        0.12 * Math.exp(-sixteenth * 55) * hpPrev
+      : 0;
+
+    // Lead instrument
+    const mIdx = Math.floor(t / stepSec) % melody.length;
+    const mTime = t % stepSec;
+    const vibrato = style === "tamil_kuthu" ? 1 + 0.008 * Math.sin(2 * Math.PI * 6.5 * t) : 1;
+    const f = melody[mIdx] * vibrato;
+    const leadEnv = Math.min(1, mTime / 0.018) * Math.exp(-mTime * 3.8);
+    const lead =
+      0.22 *
+      leadEnv *
+      Math.tanh(
+        1.6 * (0.65 * Math.sin(2 * Math.PI * f * t) + 0.35 * Math.sin(3 * Math.PI * f * t))
+      );
+
+    // Drone / sub bass
+    const bass =
+      0.15 * (Math.sin(2 * Math.PI * 65.41 * t) + 0.5 * Math.sin(2 * Math.PI * 98.0 * t));
+
+    // Cut-synced VFX SFX (air whoosh riser + sub-bass boom)
+    let sfx = 0;
+    for (const ct of cutTimes) {
+      const dt = t - ct;
+      if (dt >= -0.25 && dt < 0.02) {
+        const p = (dt + 0.25) / 0.27;
+        lpPrev = lpPrev + (0.06 + 0.45 * p) * (n - lpPrev);
+        sfx += 0.27 * Math.pow(p, 1.5) * lpPrev;
+      }
+      if (dt >= 0 && dt < 0.35) {
+        const boomF = 40 + 90 * Math.exp(-dt * 24);
+        sfx +=
+          0.35 * Math.exp(-dt * 9) * Math.sin(2 * Math.PI * boomF * dt) +
+          0.11 * Math.exp(-dt * 42) * hpPrev;
+      }
+    }
+
+    let voiceSample = 0;
+    if (hasVoice && voicePcm) {
+      const vIdx = i - voiceStartSample;
+      if (vIdx >= 0 && vIdx < voiceSamplesCount) {
+        voiceSample = (voicePcm.readInt16LE(vIdx * 2) / 32768) * voiceGain;
+      }
+    }
+
+    const absV = Math.abs(voiceSample);
+    envFollow =
+      absV > envFollow ? envFollow * 0.78 + absV * 0.22 : envFollow * 0.996 + absV * 0.004;
+    const speechActive = Math.min(1, envFollow * 4.5);
+    const duck = hasVoice ? Math.max(0.14, 1 - speechActive * 0.86) : 1;
+    const sfxDuck = hasVoice ? Math.max(0.22, 1 - speechActive * 0.78) : 1;
+
+    const fade = Math.min(1, t / 0.08) * Math.min(1, (dur - t) / 0.6);
+    const bed =
+      input.voiceOnly && hasVoice
+        ? sfx * 0.35 * sfxDuck
+        : (kick + perc + lead + bass) * duck + sfx * 0.55 * sfxDuck;
+    const musicGain = hasVoice ? (input.voiceOnly ? 1.0 : 0.45) : 0.72;
+    const mixed = Math.tanh((bed * musicGain + voiceSample) * fade) * 0.94;
+    const sampleInt = Math.round(Math.max(-1, Math.min(1, mixed)) * 32767);
+    pcmOut.writeInt16LE(sampleInt, i * 4);
+    pcmOut.writeInt16LE(sampleInt, i * 4 + 2);
+  }
+
+  const wavHdr = Buffer.alloc(44);
+  wavHdr.write("RIFF", 0);
+  wavHdr.writeUInt32LE(36 + pcmOut.length, 4);
+  wavHdr.write("WAVEfmt ", 8);
+  wavHdr.writeUInt32LE(16, 16);
+  wavHdr.writeUInt16LE(1, 20);
+  wavHdr.writeUInt16LE(2, 22);
+  wavHdr.writeUInt32LE(sr, 24);
+  wavHdr.writeUInt32LE(sr * 4, 28);
+  wavHdr.writeUInt16LE(4, 32);
+  wavHdr.writeUInt16LE(16, 34);
+  wavHdr.write("data", 36);
+  wavHdr.writeUInt32LE(pcmOut.length, 40);
+
+  const fullBuf = Buffer.concat([wavHdr, pcmOut]);
+  return {
+    wavDataUri: `data:audio/wav;base64,${fullBuf.toString("base64")}`,
+    durationSec: dur,
+    bytes: fullBuf.length,
+    hasVoice,
+  };
+}

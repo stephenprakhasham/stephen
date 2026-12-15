@@ -1,0 +1,1371 @@
+import crypto from "crypto";
+import { synthesizeWhatsAppTamilMp3Buffer } from "@/lib/audio-mixer";
+import { rtdbGet, rtdbPatch, rtdbSet, safeKey, type FirebaseOrder } from "@/lib/rtdb";
+import {
+  sendWhatsAppAudio,
+  sendWhatsAppText,
+  type WhatsAppSendResult,
+} from "@/lib/whatsapp-cloud";
+import {
+  buildTamilGreetingPrompt,
+  classifyTamilCustomerReply,
+  formatApprovedInr,
+  getVoiceProvider,
+  type TamilReplyClassification,
+  type TamilReplyOrderContext,
+  type VoiceCallScenario,
+  type VoiceProviderId,
+  type VoiceTranscriptEntry,
+} from "@/lib/voice-provider";
+
+export const VOICE_CONSENT_VERSION = "yaga_hot_deals_order_call_v1";
+
+export type VoiceQueueStatus =
+  | "queued"
+  | "calling"
+  | "retry_eligible"
+  | "callback_requested"
+  | "confirmed"
+  | "human_follow_up"
+  | "declined_review"
+  | "no_call"
+  | "failed";
+
+export interface HotDealsOrderConsent {
+  granted?: boolean;
+  version?: string;
+  consentedAt?: number;
+  source?: string;
+}
+
+export interface HotDealsOrder extends FirebaseOrder {
+  customerAddress?: string;
+  callConsent?: HotDealsOrderConsent;
+  confirmedBy?: string;
+  confirmedAt?: number;
+  updatedAt?: number;
+}
+
+export interface VoiceConfig {
+  enabled: boolean;
+  provider: VoiceProviderId;
+  callingHoursIst: {
+    start: number;
+    end: number;
+  };
+  maxAttempts: number;
+  retryDelayMinutes: number;
+  dailyCallLimit: number;
+  autoWhatsAppOnConfirm: boolean;
+  whatsappDryRun: boolean;
+}
+
+export interface VoiceQueueItem {
+  orderId: string;
+  idempotencyKey: string;
+  customerName: string;
+  customerPhone: string;
+  phoneMasked: string;
+  customerAddress?: string;
+  productSummary: string;
+  approvedOrderTotal: number;
+  orderStatusAtQueue: string;
+  status: VoiceQueueStatus;
+  eligibilityReason: string;
+  consentStatus: "granted" | "missing" | "withdrawn";
+  consentVersion?: string;
+  consentedAt?: number;
+  attempts: number;
+  maxAttempts: number;
+  scheduledAt: number;
+  lastCallId?: string;
+  lastOutcome?: VoiceCallScenario;
+  lastSummary?: string;
+  lastError?: string;
+  humanHandoffRequired?: boolean;
+  resolvedByHuman?: boolean;
+  resolvedNote?: string;
+  createdAt: number;
+  updatedAt: number;
+}
+
+export interface VoiceCallLog {
+  callId: string;
+  queueId: string;
+  orderId: string;
+  provider: VoiceProviderId;
+  providerCallId: string;
+  phoneMasked: string;
+  customerName: string;
+  mode: "simulator" | "live_mic" | "whatsapp_voice" | "queue_cron" | "webhook";
+  status: "initiated" | "completed" | "failed";
+  outcome?: VoiceCallScenario;
+  durationSeconds: number;
+  summary: string;
+  customerIntent?: string;
+  humanHandoffRequired: boolean;
+  transcript: VoiceTranscriptEntry[];
+  whatsappResult?: WhatsAppSendResult;
+  costAmount: number;
+  costCurrency: "INR";
+  istDateKey: string;
+  createdAt: number;
+  endedAt: number;
+}
+
+export interface VoiceStoragePort {
+  get<T>(path: string): Promise<T | null>;
+  set(path: string, data: unknown): Promise<boolean>;
+  patch(path: string, partial: Record<string, unknown>): Promise<boolean>;
+  sendWhatsAppText(to: string, body: string, dryRun?: boolean): Promise<WhatsAppSendResult>;
+  sendWhatsAppAudio?(to: string, audioBuffer: Buffer, dryRun?: boolean): Promise<WhatsAppSendResult>;
+  synthesizeWhatsAppTamilMp3?(text: string): Promise<Buffer | null>;
+}
+
+const defaultStorage: VoiceStoragePort = {
+  get: rtdbGet,
+  set: rtdbSet,
+  patch: rtdbPatch,
+  sendWhatsAppText,
+  sendWhatsAppAudio,
+  synthesizeWhatsAppTamilMp3: synthesizeWhatsAppTamilMp3Buffer,
+};
+
+let activeStorage: VoiceStoragePort = defaultStorage;
+
+/** Allows automated unit tests to swap Firebase/WhatsApp calls for an in-memory stub. */
+export function setVoiceStorageForTests(custom: VoiceStoragePort | null): void {
+  activeStorage = custom || defaultStorage;
+}
+
+export const DEFAULT_VOICE_CONFIG: VoiceConfig = {
+  enabled: false,
+  provider: "mock",
+  callingHoursIst: { start: 9, end: 20 },
+  maxAttempts: 2,
+  retryDelayMinutes: 30,
+  dailyCallLimit: 25,
+  autoWhatsAppOnConfirm: false,
+  whatsappDryRun: true,
+};
+
+export function isValidOrderId(orderId: unknown): orderId is string {
+  return typeof orderId === "string" && /^[a-zA-Z0-9_-]{4,96}$/.test(orderId.trim());
+}
+
+/** Normalises common Indian phone formats to `91XXXXXXXXXX`, rejecting invalid numbers. */
+export function normalizeIndianPhone(raw: unknown): string | null {
+  const digits = String(raw || "").replace(/\D/g, "");
+  if (digits.length === 10 && /^[6-9]\d{9}$/.test(digits)) {
+    return `91${digits}`;
+  }
+  if (digits.length === 11 && digits.startsWith("0") && /^[6-9]\d{9}$/.test(digits.slice(1))) {
+    return `91${digits.slice(1)}`;
+  }
+  if (digits.length === 12 && digits.startsWith("91") && /^[6-9]\d{9}$/.test(digits.slice(2))) {
+    return digits;
+  }
+  return null;
+}
+
+export function maskPhoneNumber(normalizedPhone: string | null | undefined): string {
+  const digits = String(normalizedPhone || "").replace(/\D/g, "");
+  if (digits.length < 4) return "****";
+  const last4 = digits.slice(-4);
+  return digits.length >= 12 ? `+91 ******${last4}` : `******${last4}`;
+}
+
+export function computeIstTimeParts(
+  nowMs = Date.now(),
+  startHour = 9,
+  endHour = 20
+): {
+  hour: number;
+  minute: number;
+  dateKey: string;
+  inCallingWindow: boolean;
+  nextWindowStartMs: number;
+} {
+  const IST_OFFSET_MS = 330 * 60 * 1000;
+  const shifted = new Date(nowMs + IST_OFFSET_MS);
+  const year = shifted.getUTCFullYear();
+  const month = shifted.getUTCMonth();
+  const day = shifted.getUTCDate();
+  const hour = shifted.getUTCHours();
+  const minute = shifted.getUTCMinutes();
+  const dateKey = `${year}-${String(month + 1).padStart(2, "0")}-${String(day).padStart(2, "0")}`;
+
+  const safeStart = Math.max(0, Math.min(23, Math.floor(startHour)));
+  const safeEnd = Math.max(safeStart + 1, Math.min(24, Math.floor(endHour)));
+  const inCallingWindow = hour >= safeStart && hour < safeEnd;
+
+  let nextWindowStartMs = nowMs;
+  if (!inCallingWindow) {
+    const targetDayOffset = hour >= safeEnd ? 1 : 0;
+    const istMidnightUtcMs = Date.UTC(year, month, day + targetDayOffset, safeStart, 0, 0, 0);
+    nextWindowStartMs = istMidnightUtcMs - IST_OFFSET_MS;
+  }
+
+  return { hour, minute, dateKey, inCallingWindow, nextWindowStartMs };
+}
+
+export function summarizeOrderItems(order: HotDealsOrder): string {
+  const items = Array.isArray(order.items) ? order.items : [];
+  if (!items.length) return "YAGA Hot Deals Order";
+  return items
+    .slice(0, 3)
+    .map((it) => `${(it.name || "Item").trim()} × ${Number(it.qty) || 1}`)
+    .join(", ")
+    .concat(items.length > 3 ? ` (+${items.length - 3} more)` : "");
+}
+
+export function computeAuthoritativeOrderTotal(order: HotDealsOrder): number {
+  const explicit = Number(order.total);
+  if (Number.isFinite(explicit) && explicit > 0) return explicit;
+  const items = Array.isArray(order.items) ? order.items : [];
+  return items.reduce((sum, it) => {
+    const price = Number(it.price) || 0;
+    const qty = Math.max(1, Number(it.qty) || 1);
+    return sum + price * qty;
+  }, 0);
+}
+
+function sanitizeVoiceConfig(raw?: Partial<VoiceConfig> | null): VoiceConfig {
+  const start = Number(raw?.callingHoursIst?.start);
+  const end = Number(raw?.callingHoursIst?.end);
+  const safeStart = Number.isFinite(start) ? Math.max(6, Math.min(21, Math.round(start))) : 9;
+  const safeEnd = Number.isFinite(end) ? Math.max(safeStart + 1, Math.min(22, Math.round(end))) : 20;
+  const provider: VoiceProviderId =
+    raw?.provider === "sarvam" || raw?.provider === "vapi" || raw?.provider === "retell"
+      ? raw.provider
+      : "mock";
+
+  return {
+    enabled: Boolean(raw?.enabled),
+    provider,
+    callingHoursIst: { start: safeStart, end: safeEnd },
+    maxAttempts: Math.max(1, Math.min(5, Math.round(Number(raw?.maxAttempts) || 2))),
+    retryDelayMinutes: Math.max(5, Math.min(240, Math.round(Number(raw?.retryDelayMinutes) || 30))),
+    dailyCallLimit: Math.max(0, Math.min(500, Math.round(Number(raw?.dailyCallLimit ?? 25)))),
+    autoWhatsAppOnConfirm: Boolean(raw?.autoWhatsAppOnConfirm),
+    whatsappDryRun: raw?.whatsappDryRun !== false,
+  };
+}
+
+export async function getVoiceConfig(): Promise<VoiceConfig> {
+  const raw = await activeStorage.get<Partial<VoiceConfig>>("voice/config");
+  return sanitizeVoiceConfig(raw);
+}
+
+export async function saveVoiceConfig(patch: Partial<VoiceConfig>): Promise<VoiceConfig> {
+  const current = await getVoiceConfig();
+  const merged = sanitizeVoiceConfig({
+    ...current,
+    ...patch,
+    callingHoursIst: {
+      start: patch.callingHoursIst?.start ?? current.callingHoursIst.start,
+      end: patch.callingHoursIst?.end ?? current.callingHoursIst.end,
+    },
+  });
+  await activeStorage.set("voice/config", merged);
+  return merged;
+}
+
+export async function isPhoneOptedOut(normalizedPhone: string): Promise<boolean> {
+  if (!normalizedPhone) return true;
+  const [voiceOptOut, waChat] = await Promise.all([
+    activeStorage.get<{ optedOut?: boolean }>(`voice/optout/${safeKey(normalizedPhone)}`),
+    activeStorage.get<{ profile?: { optedOut?: boolean } }>(
+      `whatsapp/chats/${safeKey(normalizedPhone)}`
+    ),
+  ]);
+  return Boolean(voiceOptOut?.optedOut || waChat?.profile?.optedOut);
+}
+
+export async function setPhoneOptOut(normalizedPhone: string, optedOut: boolean): Promise<void> {
+  await activeStorage.set(`voice/optout/${safeKey(normalizedPhone)}`, {
+    optedOut,
+    updatedAt: Date.now(),
+  });
+}
+
+/**
+ * Idempotently validates and queues a Hot Deals RTDB order for confirmation calling.
+ * Always loads prices and product names directly from Firebase RTDB `orders/<orderId>`.
+ */
+export async function enqueueOrderForVoiceCall(
+  orderId: string,
+  options: {
+    nowMs?: number;
+    allowMissingConsentOverride?: boolean;
+    allowExistingOrderStatus?: boolean;
+    forceRequeue?: boolean;
+  } = {}
+): Promise<{
+  ok: boolean;
+  duplicate?: boolean;
+  queued?: boolean;
+  reason: string;
+  item?: VoiceQueueItem;
+}> {
+  if (!isValidOrderId(orderId)) {
+    return { ok: false, reason: "invalid_order_id" };
+  }
+
+  const nowMs = options.nowMs ?? Date.now();
+  const qKey = safeKey(orderId);
+  const existing = await activeStorage.get<VoiceQueueItem>(`voice/queue/${qKey}`);
+
+  if (existing && !options.forceRequeue) {
+    const canUpgradeNoCallWithOverride =
+      existing.status === "no_call" &&
+      Boolean(options.allowMissingConsentOverride || options.allowExistingOrderStatus);
+    if (!canUpgradeNoCallWithOverride) {
+      return {
+        ok: true,
+        duplicate: true,
+        queued: existing.status === "queued" || existing.status === "retry_eligible",
+        reason: "already_queued",
+        item: existing,
+      };
+    }
+  }
+
+  const order = await activeStorage.get<HotDealsOrder>(`orders/${orderId}`);
+  if (!order) {
+    return { ok: false, reason: "order_not_found" };
+  }
+
+  const config = await getVoiceConfig();
+  const orderStatus = String(order.status || "new");
+  const normalizedPhone = normalizeIndianPhone(order.customerPhone);
+  const productSummary = summarizeOrderItems(order);
+  const approvedTotal = computeAuthoritativeOrderTotal(order);
+
+  const ist = computeIstTimeParts(
+    nowMs,
+    config.callingHoursIst.start,
+    config.callingHoursIst.end
+  );
+
+  let status: VoiceQueueStatus = "queued";
+  let eligibilityReason = "eligible";
+  let consentStatus: VoiceQueueItem["consentStatus"] = order.callConsent?.granted
+    ? "granted"
+    : "missing";
+
+  if (!normalizedPhone) {
+    status = "no_call";
+    eligibilityReason = "invalid_phone";
+  } else if (await isPhoneOptedOut(normalizedPhone)) {
+    status = "no_call";
+    eligibilityReason = "customer_opted_out";
+    consentStatus = "withdrawn";
+  } else if (orderStatus !== "new" && !options.allowExistingOrderStatus) {
+    status = orderStatus === "confirmed" ? "confirmed" : "no_call";
+    eligibilityReason = `order_status_${orderStatus}`;
+  } else if (!order.callConsent?.granted && !options.allowMissingConsentOverride) {
+    status = "no_call";
+    eligibilityReason = "consent_missing";
+  } else if (!order.callConsent?.granted && options.allowMissingConsentOverride) {
+    eligibilityReason = "admin_test_override";
+  } else if (!ist.inCallingWindow) {
+    eligibilityReason = "scheduled_for_ist_window";
+  }
+
+  const item: VoiceQueueItem = {
+    orderId,
+    idempotencyKey: `voice_order_confirm_${orderId}`,
+    customerName: String(order.customerName || "Customer").trim() || "Customer",
+    customerPhone: normalizedPhone || "",
+    phoneMasked: maskPhoneNumber(normalizedPhone || order.customerPhone),
+    customerAddress: order.customerAddress ? String(order.customerAddress).slice(0, 300) : undefined,
+    productSummary,
+    approvedOrderTotal: approvedTotal,
+    orderStatusAtQueue: orderStatus,
+    status,
+    eligibilityReason,
+    consentStatus,
+    consentVersion: order.callConsent?.version || (options.allowMissingConsentOverride ? "admin_test" : undefined),
+    consentedAt: order.callConsent?.consentedAt,
+    attempts: existing?.attempts || 0,
+    maxAttempts: config.maxAttempts,
+    scheduledAt: ist.inCallingWindow ? nowMs : ist.nextWindowStartMs,
+    lastCallId: existing?.lastCallId,
+    lastOutcome: existing?.lastOutcome,
+    lastSummary: existing?.lastSummary,
+    humanHandoffRequired: existing?.humanHandoffRequired,
+    createdAt: existing?.createdAt || nowMs,
+    updatedAt: nowMs,
+  };
+
+  await activeStorage.set(`voice/queue/${qKey}`, item);
+  return {
+    ok: true,
+    queued: status === "queued",
+    reason: eligibilityReason,
+    item,
+  };
+}
+
+function buildWhatsAppConfirmationMessage(order: HotDealsOrder): string {
+  const lines = (order.items || [])
+    .slice(0, 6)
+    .map((it) => `• ${it.name || "Item"} × ${Number(it.qty) || 1} — ${formatApprovedInr((Number(it.price) || 0) * (Number(it.qty) || 1))}`)
+    .join("\n");
+  const total = formatApprovedInr(computeAuthoritativeOrderTotal(order));
+  return (
+    `✅ *Order Confirmed — YAGA HOT DEALS*\n\n` +
+    `Hello ${order.customerName || "Customer"}, thank you for confirming your order!\n\n` +
+    `Order ID: #${order.id.slice(0, 8)}\n` +
+    `${lines ? lines + "\n\n" : ""}` +
+    `Total: *${total}*\n` +
+    `Delivery Address: ${order.customerAddress || "Recorded at checkout"}\n\n` +
+    `Our team will pack and update you shortly. Reply here if you need any help!`
+  );
+}
+
+/**
+ * Applies a validated call outcome with strict event deduplication and
+ * backend-owned order transitions. Never auto-cancels on declined/busy/unclear.
+ */
+export async function applyCallOutcome(input: {
+  orderId: string;
+  callId: string;
+  eventId: string;
+  provider: VoiceProviderId;
+  providerCallId: string;
+  outcome: VoiceCallScenario | "failed";
+  summary: string;
+  customerIntent?: string;
+  durationSeconds?: number;
+  transcript?: VoiceTranscriptEntry[];
+  mode: VoiceCallLog["mode"];
+  nowMs?: number;
+  sendWhatsApp?: boolean;
+  whatsappDryRun?: boolean;
+}): Promise<{
+  ok: boolean;
+  duplicate?: boolean;
+  orderUpdated?: boolean;
+  newOrderStatus?: string;
+  queueItem?: VoiceQueueItem;
+  callLog?: VoiceCallLog;
+  reason?: string;
+}> {
+  if (!isValidOrderId(input.orderId)) {
+    return { ok: false, reason: "invalid_order_id" };
+  }
+
+  const nowMs = input.nowMs ?? Date.now();
+  const evKey = safeKey(input.eventId);
+  const existingEv = await activeStorage.get<{ processedAt?: number }>(`voice/events/${evKey}`);
+  if (existingEv) {
+    return { ok: true, duplicate: true, reason: "duplicate_event" };
+  }
+
+  const payloadHash = crypto
+    .createHash("sha256")
+    .update(JSON.stringify({ orderId: input.orderId, outcome: input.outcome, eventId: input.eventId }))
+    .digest("hex")
+    .slice(0, 24);
+
+  await activeStorage.set(`voice/events/${evKey}`, {
+    eventId: input.eventId,
+    orderId: input.orderId,
+    outcome: input.outcome,
+    payloadHash,
+    processedAt: nowMs,
+  });
+
+  const [config, order, existingQueue] = await Promise.all([
+    getVoiceConfig(),
+    activeStorage.get<HotDealsOrder>(`orders/${input.orderId}`),
+    activeStorage.get<VoiceQueueItem>(`voice/queue/${safeKey(input.orderId)}`),
+  ]);
+
+  if (!order) {
+    return { ok: false, reason: "order_not_found" };
+  }
+
+  const normalizedPhone = normalizeIndianPhone(order.customerPhone);
+  const currentAttempts = (existingQueue?.attempts || 0) + 1;
+  const maxAttempts = existingQueue?.maxAttempts || config.maxAttempts;
+  const retryAt = nowMs + config.retryDelayMinutes * 60 * 1000;
+
+  let nextQueueStatus: VoiceQueueStatus = existingQueue?.status || "queued";
+  let humanHandoff = false;
+  let orderUpdated = false;
+  let newOrderStatus = String(order.status || "new");
+  let whatsappResult: WhatsAppSendResult | undefined;
+
+  if (input.outcome === "confirmed") {
+    if (newOrderStatus === "new") {
+      const patched = await activeStorage.patch(`orders/${input.orderId}`, {
+        status: "confirmed",
+        confirmedBy: "ai_voice",
+        confirmedAt: nowMs,
+        updatedAt: nowMs,
+      });
+      if (patched) {
+        orderUpdated = true;
+        newOrderStatus = "confirmed";
+      }
+    }
+    nextQueueStatus = "confirmed";
+
+    const shouldSendWa =
+      typeof input.sendWhatsApp === "boolean" ? input.sendWhatsApp : config.autoWhatsAppOnConfirm;
+    if (shouldSendWa && normalizedPhone) {
+      const dryRun =
+        typeof input.whatsappDryRun === "boolean" ? input.whatsappDryRun : config.whatsappDryRun;
+      try {
+        whatsappResult = await activeStorage.sendWhatsAppText(
+          normalizedPhone,
+          buildWhatsAppConfirmationMessage(order),
+          dryRun
+        );
+      } catch (err) {
+        // Never reverse a confirmed order if WhatsApp fails.
+        whatsappResult = {
+          ok: false,
+          reason: err instanceof Error ? err.message : "whatsapp_send_failed",
+        };
+      }
+    }
+  } else if (input.outcome === "busy") {
+    if (currentAttempts < maxAttempts) {
+      nextQueueStatus = "callback_requested";
+    } else {
+      nextQueueStatus = "human_follow_up";
+      humanHandoff = true;
+    }
+  } else if (input.outcome === "no_answer") {
+    if (currentAttempts < maxAttempts) {
+      nextQueueStatus = "retry_eligible";
+    } else {
+      nextQueueStatus = "human_follow_up";
+      humanHandoff = true;
+    }
+  } else if (input.outcome === "declined") {
+    nextQueueStatus = "declined_review";
+    humanHandoff = true;
+  } else if (input.outcome === "human_handoff" || input.outcome === "unclear") {
+    nextQueueStatus = "human_follow_up";
+    humanHandoff = true;
+  } else {
+    nextQueueStatus = currentAttempts < maxAttempts ? "retry_eligible" : "failed";
+    humanHandoff = nextQueueStatus === "failed";
+  }
+
+  const ist = computeIstTimeParts(nowMs);
+  const callLog: VoiceCallLog = {
+    callId: input.callId,
+    queueId: input.orderId,
+    orderId: input.orderId,
+    provider: input.provider,
+    providerCallId: input.providerCallId,
+    phoneMasked: maskPhoneNumber(normalizedPhone || order.customerPhone),
+    customerName: String(order.customerName || "Customer"),
+    mode: input.mode,
+    status: input.outcome === "failed" ? "failed" : "completed",
+    outcome: input.outcome === "failed" ? undefined : input.outcome,
+    durationSeconds: Math.max(0, Math.round(input.durationSeconds ?? 0)),
+    summary: input.summary,
+    customerIntent: input.customerIntent,
+    humanHandoffRequired: humanHandoff,
+    transcript: input.transcript || [],
+    whatsappResult,
+    costAmount: input.provider === "mock" ? 0 : 0,
+    costCurrency: "INR",
+    istDateKey: ist.dateKey,
+    createdAt: nowMs,
+    endedAt: nowMs,
+  };
+
+  const updatedQueue: VoiceQueueItem = {
+    orderId: input.orderId,
+    idempotencyKey: existingQueue?.idempotencyKey || `voice_order_confirm_${input.orderId}`,
+    customerName: String(order.customerName || existingQueue?.customerName || "Customer"),
+    customerPhone: normalizedPhone || existingQueue?.customerPhone || "",
+    phoneMasked: maskPhoneNumber(normalizedPhone || order.customerPhone),
+    customerAddress: order.customerAddress || existingQueue?.customerAddress,
+    productSummary: existingQueue?.productSummary || summarizeOrderItems(order),
+    approvedOrderTotal: existingQueue?.approvedOrderTotal ?? computeAuthoritativeOrderTotal(order),
+    orderStatusAtQueue: newOrderStatus,
+    status: nextQueueStatus,
+    eligibilityReason: existingQueue?.eligibilityReason || "eligible",
+    consentStatus: existingQueue?.consentStatus || (order.callConsent?.granted ? "granted" : "missing"),
+    consentVersion: existingQueue?.consentVersion || order.callConsent?.version,
+    consentedAt: existingQueue?.consentedAt || order.callConsent?.consentedAt,
+    attempts: currentAttempts,
+    maxAttempts,
+    scheduledAt:
+      nextQueueStatus === "retry_eligible" || nextQueueStatus === "callback_requested"
+        ? retryAt
+        : existingQueue?.scheduledAt || nowMs,
+    lastCallId: input.callId,
+    lastOutcome: input.outcome === "failed" ? existingQueue?.lastOutcome : input.outcome,
+    lastSummary: input.summary,
+    lastError: input.outcome === "failed" ? input.summary : undefined,
+    humanHandoffRequired: humanHandoff,
+    resolvedByHuman: false,
+    createdAt: existingQueue?.createdAt || nowMs,
+    updatedAt: nowMs,
+  };
+
+  await Promise.all([
+    activeStorage.set(`voice/logs/${safeKey(input.callId)}`, callLog),
+    activeStorage.set(`voice/queue/${safeKey(input.orderId)}`, updatedQueue),
+  ]);
+
+  return {
+    ok: true,
+    orderUpdated,
+    newOrderStatus,
+    queueItem: updatedQueue,
+    callLog,
+  };
+}
+
+export async function listVoiceLogs(): Promise<VoiceCallLog[]> {
+  const map = await activeStorage.get<Record<string, VoiceCallLog | null>>("voice/logs");
+  return Object.values(map || {})
+    .filter((x): x is VoiceCallLog => Boolean(x && x.callId))
+    .sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0));
+}
+
+export async function listVoiceQueue(): Promise<VoiceQueueItem[]> {
+  const map = await activeStorage.get<Record<string, VoiceQueueItem | null>>("voice/queue");
+  return Object.values(map || {})
+    .filter((x): x is VoiceQueueItem => Boolean(x && x.orderId))
+    .sort((a, b) => (b.updatedAt || 0) - (a.updatedAt || 0));
+}
+
+export async function countCallsToday(nowMs = Date.now()): Promise<number> {
+  const { dateKey } = computeIstTimeParts(nowMs);
+  const logs = await listVoiceLogs();
+  return logs.filter((l) => l.istDateKey === dateKey).length;
+}
+
+/**
+ * Runs a single 1-click ₹0 MockVoiceProvider call simulation against a real
+ * RTDB order and pushes it through the full backend outcome/state pipeline.
+ */
+export async function simulateMockCallForOrder(
+  orderId: string,
+  options: {
+    scenario?: VoiceCallScenario;
+    sendWhatsApp?: boolean;
+    whatsappDryRun?: boolean;
+    nowMs?: number;
+    mode?: VoiceCallLog["mode"];
+  } = {}
+) {
+  const nowMs = options.nowMs ?? Date.now();
+  const enqueue = await enqueueOrderForVoiceCall(orderId, {
+    nowMs,
+    allowMissingConsentOverride: true,
+    allowExistingOrderStatus: true,
+    forceRequeue: true,
+  });
+
+  if (!enqueue.ok || !enqueue.item) {
+    return { ok: false, reason: enqueue.reason };
+  }
+
+  const qItem = enqueue.item;
+  if (!qItem.customerPhone) {
+    return { ok: false, reason: "invalid_phone" };
+  }
+
+  const callId = `vc_${crypto.randomUUID().replace(/-/g, "").slice(0, 14)}`;
+  const provider = getVoiceProvider("mock");
+  const providerResult = await provider.createOutboundCall({
+    callId,
+    orderId,
+    orderReference: `#${orderId.slice(0, 8)}`,
+    customerName: qItem.customerName,
+    customerPhone: qItem.customerPhone,
+    phoneMasked: qItem.phoneMasked,
+    customerAddress: qItem.customerAddress,
+    productSummary: qItem.productSummary,
+    approvedOrderTotal: qItem.approvedOrderTotal,
+    currency: "INR",
+    scenario: options.scenario || "confirmed",
+  });
+
+  if (providerResult.status === "failed") {
+    return applyCallOutcome({
+      orderId,
+      callId,
+      eventId: `ev_${callId}`,
+      provider: "mock",
+      providerCallId: providerResult.providerCallId,
+      outcome: "failed",
+      summary: providerResult.error || "Mock call failed",
+      mode: options.mode || "simulator",
+      nowMs,
+    });
+  }
+
+  return applyCallOutcome({
+    orderId,
+    callId,
+    eventId: `ev_${callId}`,
+    provider: "mock",
+    providerCallId: providerResult.providerCallId,
+    outcome: providerResult.simulatedOutcome || options.scenario || "confirmed",
+    summary: providerResult.summary || "Simulated Tamil call completed",
+    customerIntent: providerResult.customerIntent,
+    durationSeconds: providerResult.durationSeconds,
+    transcript: providerResult.transcript,
+    mode: options.mode || "simulator",
+    nowMs,
+    sendWhatsApp: options.sendWhatsApp,
+    whatsappDryRun: options.whatsappDryRun,
+  });
+}
+
+/**
+ * Uses Gemini (with 4.5s timeout) to answer open-ended Tamil/Tanglish order
+ * questions when deterministic keyword matching did not hit a known FAQ/intent.
+ */
+async function resolveOpenTamilReplyWithGemini(
+  customerText: string,
+  orderCtx: TamilReplyOrderContext,
+  turnNumber: number
+): Promise<TamilReplyClassification | null> {
+  const apiKey = process.env.GEMINI_API_KEY?.trim();
+  if (!apiKey || activeStorage !== defaultStorage || !customerText.trim()) return null;
+
+  const prompt = [
+    "You are YAGA HOT DEALS polite Tamil Order Confirmation phone assistant.",
+    `Verified order data (do NOT invent anything else): Product(s)=${orderCtx.productSummary || "Order"}, Total=${formatApprovedInr(orderCtx.approvedOrderTotal || 0)}, Address=${orderCtx.customerAddress || "Saved"}.`,
+    "Store facts: Cash on Delivery (COD) & UPI available; Delivery in 2-4 working days; Free delivery above Rs.499; 3-day return policy; Store location Sendurai, Ariyalur; WhatsApp/Call +91 97876 08569.",
+    `Customer spoke/typed (turn ${turnNumber}): "${customerText.replace(/"/g, "'")}"`,
+    "Return ONLY valid JSON: { \"intent\": \"question\" | \"confirmed\" | \"declined\" | \"busy\" | \"human_handoff\" | \"unclear\", \"replyTamil\": \"short polite spoken Tamil reply ending with whether to confirm the order if still open\" }.",
+    "Rules: Only return intent=\"confirmed\" if customer unambiguously confirmed the order. For questions (COD, delivery, discount, color, location, timing), return intent=\"question\" so call stays open.",
+  ].join("\n");
+
+  for (const model of ["gemini-3.5-flash-lite", "gemini-flash-latest"]) {
+    try {
+      const res = await fetch(
+        `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent?key=${encodeURIComponent(apiKey)}`,
+        {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          signal: AbortSignal.timeout(4500),
+          body: JSON.stringify({
+            contents: [{ role: "user", parts: [{ text: prompt }] }],
+            generationConfig: {
+              temperature: 0.2,
+              maxOutputTokens: 200,
+              responseMimeType: "application/json",
+            },
+          }),
+        }
+      );
+      if (!res.ok) continue;
+      const data = (await res.json()) as {
+        candidates?: Array<{ content?: { parts?: Array<{ text?: string; thought?: boolean }> } }>;
+      };
+      const raw = (data.candidates?.[0]?.content?.parts || [])
+        .filter((p) => !p.thought && typeof p.text === "string")
+        .map((p) => p.text)
+        .join("")
+        .trim()
+        .replace(/^```json\s*/i, "")
+        .replace(/```$/i, "")
+        .trim();
+      if (!raw) continue;
+      const parsed = JSON.parse(raw) as { intent?: string; replyTamil?: string };
+      const replyTamil = String(parsed.replyTamil || "").trim();
+      if (!replyTamil) continue;
+      const intent = String(parsed.intent || "question");
+
+      if (intent === "confirmed" || intent === "declined" || intent === "busy" || intent === "human_handoff") {
+        return {
+          outcome: intent,
+          confidence: 0.86,
+          intent: `gemini_${intent}`,
+          replyTamil,
+          isFinal: true,
+          humanHandoffRequired: intent === "declined" || intent === "human_handoff",
+        };
+      }
+      if (intent === "question" && turnNumber <= 5) {
+        return {
+          outcome: "question",
+          confidence: 0.85,
+          intent: "gemini_question",
+          replyTamil,
+          isFinal: false,
+          humanHandoffRequired: false,
+        };
+      }
+    } catch {
+      // Fall back to deterministic result
+    }
+  }
+  return null;
+}
+
+/**
+ * Interactive ₹0 Tamil Mic/Text Simulator turn handler:
+ * - On start (no customerText): speaks/returns the authoritative Tamil greeting.
+ * - On customer reply: classifies Tamil/Tanglish intent; if final, persists call log & transitions order.
+ */
+export async function processLiveTamilTurn(input: {
+  orderId: string;
+  customerText?: string;
+  turnNumber?: number;
+  transcriptSoFar?: VoiceTranscriptEntry[];
+  startedAt?: number;
+  sendWhatsApp?: boolean;
+  whatsappDryRun?: boolean;
+  mode?: VoiceCallLog["mode"];
+  persistLogOnOpen?: boolean;
+}) {
+  if (!isValidOrderId(input.orderId)) {
+    return { ok: false, error: "Invalid order ID." };
+  }
+  const order = await activeStorage.get<HotDealsOrder>(`orders/${input.orderId}`);
+  if (!order) {
+    return { ok: false, error: "Order not found in Firebase RTDB." };
+  }
+
+  const nowMs = Date.now();
+  const productSummary = summarizeOrderItems(order);
+  const approvedTotal = computeAuthoritativeOrderTotal(order);
+  const existingTranscript = Array.isArray(input.transcriptSoFar) ? [...input.transcriptSoFar] : [];
+
+  if (!input.customerText || !input.customerText.trim()) {
+    const greeting = buildTamilGreetingPrompt({
+      customerName: String(order.customerName || "Customer"),
+      productSummary,
+      approvedOrderTotal: approvedTotal,
+    });
+    const transcript: VoiceTranscriptEntry[] = [
+      { speaker: "agent", text: greeting, occurredAt: nowMs },
+    ];
+    return {
+      ok: true,
+      finalized: false,
+      turnNumber: 1,
+      agentReply: greeting,
+      transcript,
+      orderSummary: `${productSummary} · ${formatApprovedInr(approvedTotal)}`,
+    };
+  }
+
+  await enqueueOrderForVoiceCall(input.orderId, {
+    nowMs,
+    allowMissingConsentOverride: true,
+    allowExistingOrderStatus: true,
+  });
+
+  const customerText = input.customerText.trim();
+  const turn = Math.max(1, Number(input.turnNumber) || 1);
+  const orderCtx: TamilReplyOrderContext = {
+    customerName: String(order.customerName || "Customer"),
+    productSummary,
+    approvedOrderTotal: approvedTotal,
+    customerAddress: order.customerAddress,
+  };
+  let cls = classifyTamilCustomerReply(customerText, turn, orderCtx);
+  if (cls.outcome === "clarify" || cls.outcome === "unclear") {
+    const geminiCls = await resolveOpenTamilReplyWithGemini(customerText, orderCtx, turn);
+    if (geminiCls) cls = geminiCls;
+  }
+
+  const nextTranscript: VoiceTranscriptEntry[] = [
+    ...existingTranscript,
+    { speaker: "customer", text: customerText, occurredAt: nowMs },
+    { speaker: "agent", text: cls.replyTamil, occurredAt: nowMs + 800 },
+  ];
+
+  if (!cls.isFinal) {
+    return {
+      ok: true,
+      finalized: false,
+      turnNumber: turn + 1,
+      agentReply: cls.replyTamil,
+      transcript: nextTranscript,
+      intent: cls.intent,
+    };
+  }
+
+  const callId = `vc_${crypto.randomUUID().replace(/-/g, "").slice(0, 14)}`;
+  const startMs = Number(input.startedAt) || nowMs - 20_000;
+  const durationSeconds = Math.max(8, Math.min(300, Math.round((nowMs - startMs) / 1000) + 6));
+
+  const applied = await applyCallOutcome({
+    orderId: input.orderId,
+    callId,
+    eventId: `ev_${callId}`,
+    provider: "mock",
+    providerCallId: `${input.mode || "live_mic"}_${callId}`,
+    outcome:
+      cls.outcome === "clarify" || cls.outcome === "question" ? "unclear" : cls.outcome,
+    summary: `Live Tamil ${input.mode === "whatsapp_voice" ? "WhatsApp Voice" : "Simulator"} (${cls.intent}): "${customerText.slice(0, 90)}"`,
+    customerIntent: cls.intent,
+    durationSeconds,
+    transcript: nextTranscript,
+    mode: input.mode || "live_mic",
+    nowMs,
+    sendWhatsApp: input.sendWhatsApp,
+    whatsappDryRun: input.whatsappDryRun,
+  });
+
+  return {
+    ok: applied.ok,
+    finalized: true,
+    turnNumber: turn + 1,
+    agentReply: cls.replyTamil,
+    transcript: nextTranscript,
+    intent: cls.intent,
+    outcome: cls.outcome,
+    orderUpdated: applied.orderUpdated,
+    newOrderStatus: applied.newOrderStatus,
+    callLog: applied.callLog,
+    queueItem: applied.queueItem,
+  };
+}
+
+/**
+ * Scans existing RTDB `orders/` and enqueues any `"new"` consented orders not yet tracked.
+ */
+export async function syncNewOrdersToVoiceQueue(nowMs = Date.now()) {
+  const ordersMap = await activeStorage.get<Record<string, HotDealsOrder | null>>("orders");
+  const list = Object.values(ordersMap || {}).filter(
+    (o): o is HotDealsOrder => Boolean(o && o.id)
+  );
+  let newlyQueued = 0;
+  let skipped = 0;
+
+  for (const order of list) {
+    if (order.status !== "new") continue;
+    const res = await enqueueOrderForVoiceCall(order.id, { nowMs });
+    if (res.queued && !res.duplicate) newlyQueued += 1;
+    else if (!res.duplicate) skipped += 1;
+  }
+  return { scanned: list.length, newlyQueued, skipped };
+}
+
+/**
+ * Processes due `queued` / `retry_eligible` / `callback_requested` items in batches,
+ * respecting kill switch, IST calling hours (9 AM–8 PM), and daily call caps.
+ */
+export async function processVoiceQueue(options: {
+  nowMs?: number;
+  forceIgnoreKillSwitch?: boolean;
+  dryRunWhatsApp?: boolean;
+} = {}) {
+  const nowMs = options.nowMs ?? Date.now();
+  const config = await getVoiceConfig();
+
+  if (!config.enabled && !options.forceIgnoreKillSwitch) {
+    return {
+      ok: true,
+      paused: true,
+      reason: "kill_switch_off",
+      processed: 0,
+      results: [],
+    };
+  }
+
+  const ist = computeIstTimeParts(nowMs, config.callingHoursIst.start, config.callingHoursIst.end);
+  if (!ist.inCallingWindow) {
+    return {
+      ok: true,
+      paused: true,
+      reason: "outside_ist_calling_hours",
+      istHour: ist.hour,
+      processed: 0,
+      results: [],
+    };
+  }
+
+  await syncNewOrdersToVoiceQueue(nowMs);
+
+  const usedToday = await countCallsToday(nowMs);
+  const remaining = Math.max(0, config.dailyCallLimit - usedToday);
+  if (remaining <= 0) {
+    return {
+      ok: true,
+      paused: true,
+      reason: "daily_call_limit_reached",
+      usedToday,
+      dailyCallLimit: config.dailyCallLimit,
+      processed: 0,
+      results: [],
+    };
+  }
+
+  const queue = await listVoiceQueue();
+  const due = queue
+    .filter(
+      (q) =>
+        (q.status === "queued" ||
+          q.status === "retry_eligible" ||
+          q.status === "callback_requested") &&
+        q.scheduledAt <= nowMs
+    )
+    .sort((a, b) => a.scheduledAt - b.scheduledAt)
+    .slice(0, Math.min(remaining, 10));
+
+  const results: Array<{ orderId: string; ok: boolean; outcome?: string; reason?: string }> = [];
+
+  for (const item of due) {
+    if (item.attempts >= item.maxAttempts) {
+      await activeStorage.patch(`voice/queue/${safeKey(item.orderId)}`, {
+        status: "human_follow_up",
+        humanHandoffRequired: true,
+        updatedAt: nowMs,
+      });
+      continue;
+    }
+
+    if (config.provider !== "mock" && process.env.VOICE_CALLS_ENABLED !== "true") {
+      results.push({
+        orderId: item.orderId,
+        ok: false,
+        reason: "paid_calls_disabled",
+      });
+      continue;
+    }
+
+    const sim = await simulateMockCallForOrder(item.orderId, {
+      scenario: "confirmed",
+      mode: "queue_cron",
+      nowMs,
+      whatsappDryRun: options.dryRunWhatsApp ?? config.whatsappDryRun,
+    });
+    results.push({
+      orderId: item.orderId,
+      ok: sim.ok,
+      outcome: "callLog" in sim ? sim.callLog?.outcome : undefined,
+      reason: sim.reason,
+    });
+  }
+
+  return {
+    ok: true,
+    paused: false,
+    usedToday: usedToday + results.filter((r) => r.ok).length,
+    dailyCallLimit: config.dailyCallLimit,
+    processed: results.length,
+    results,
+  };
+}
+
+export async function markHumanFollowUpResolved(orderId: string, note = ""): Promise<boolean> {
+  if (!isValidOrderId(orderId)) return false;
+  const key = safeKey(orderId);
+  const existing = await activeStorage.get<VoiceQueueItem>(`voice/queue/${key}`);
+  if (!existing) return false;
+  return activeStorage.patch(`voice/queue/${key}`, {
+    resolvedByHuman: true,
+    humanHandoffRequired: false,
+    resolvedNote: note.slice(0, 300),
+    updatedAt: Date.now(),
+  });
+}
+
+export async function getVoiceAdminSnapshot(nowMs = Date.now()) {
+  const [config, queue, logs, ordersMap] = await Promise.all([
+    getVoiceConfig(),
+    listVoiceQueue(),
+    listVoiceLogs(),
+    activeStorage.get<Record<string, HotDealsOrder | null>>("orders"),
+  ]);
+
+  const ist = computeIstTimeParts(nowMs, config.callingHoursIst.start, config.callingHoursIst.end);
+  const callsToday = logs.filter((l) => l.istDateKey === ist.dateKey).length;
+  const orders = Object.values(ordersMap || {})
+    .filter((o): o is HotDealsOrder => Boolean(o && o.id))
+    .sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0));
+
+  const newOrders = orders.filter((o) => (o.status || "new") === "new");
+
+  const stats = {
+    totalOrders: orders.length,
+    newOrdersCount: newOrders.length,
+    queuedCount: queue.filter(
+      (q) =>
+        q.status === "queued" ||
+        q.status === "retry_eligible" ||
+        q.status === "callback_requested"
+    ).length,
+    confirmedByAiCount: queue.filter((q) => q.status === "confirmed").length,
+    humanFollowUpCount: queue.filter(
+      (q) =>
+        (q.status === "human_follow_up" || q.status === "declined_review" || q.humanHandoffRequired) &&
+        !q.resolvedByHuman
+    ).length,
+    blockedOrNoCallCount: queue.filter((q) => q.status === "no_call" || q.status === "failed").length,
+    callsTotal: logs.length,
+    callsToday,
+    dailyCallLimit: config.dailyCallLimit,
+    inCallingWindowIst: ist.inCallingWindow,
+    istHour: ist.hour,
+    stageCostInr: 0,
+  };
+
+  return {
+    config,
+    stats,
+    queue,
+    logs: logs.slice(0, 100),
+    orders: orders.slice(0, 80).map((o) => ({
+      id: o.id,
+      customerName: o.customerName || "Customer",
+      phoneMasked: maskPhoneNumber(normalizeIndianPhone(o.customerPhone) || o.customerPhone),
+      productSummary: summarizeOrderItems(o),
+      total: computeAuthoritativeOrderTotal(o),
+      status: o.status || "new",
+      consentGranted: Boolean(o.callConsent?.granted),
+      createdAt: o.createdAt || 0,
+    })),
+  };
+}
+
+export interface WhatsAppVoiceSession {
+  orderId: string;
+  phone: string;
+  active: boolean;
+  turnNumber: number;
+  transcript: VoiceTranscriptEntry[];
+  startedAt: number;
+  updatedAt: number;
+}
+
+const WHATSAPP_VOICE_TTL_MS = 2 * 60 * 60 * 1000;
+
+async function sendTamilVoiceAndTextToWhatsApp(
+  phone: string,
+  spokenTamil: string,
+  captionText: string,
+  dryRun: boolean
+): Promise<{ audioResult?: WhatsAppSendResult; textResult: WhatsAppSendResult }> {
+  let audioResult: WhatsAppSendResult | undefined;
+  const synthFn = activeStorage.synthesizeWhatsAppTamilMp3 || synthesizeWhatsAppTamilMp3Buffer;
+  const sendAudioFn = activeStorage.sendWhatsAppAudio || sendWhatsAppAudio;
+
+  try {
+    const mp3 = await synthFn(spokenTamil);
+    if (mp3 && mp3.length > 0) {
+      audioResult = await sendAudioFn(phone, mp3, dryRun);
+    }
+  } catch (err) {
+    audioResult = {
+      ok: false,
+      reason: err instanceof Error ? err.message : "whatsapp_audio_failed",
+    };
+  }
+
+  const textResult = await activeStorage.sendWhatsAppText(phone, captionText, dryRun);
+  return { audioResult, textResult };
+}
+
+export async function getActiveWhatsAppVoiceSession(
+  waId: string
+): Promise<WhatsAppVoiceSession | null> {
+  const norm = normalizeIndianPhone(waId) || String(waId || "").replace(/\D/g, "");
+  if (!norm) return null;
+  const session = await activeStorage.get<WhatsAppVoiceSession>(
+    `voice/whatsappSessions/${safeKey(norm)}`
+  );
+  if (!session || !session.active || !session.orderId) return null;
+  if (Date.now() - (session.updatedAt || session.startedAt || 0) > WHATSAPP_VOICE_TTL_MS) {
+    return null;
+  }
+  return session;
+}
+
+export async function clearWhatsAppVoiceSession(waId: string): Promise<void> {
+  const norm = normalizeIndianPhone(waId) || String(waId || "").replace(/\D/g, "");
+  if (!norm) return;
+  await activeStorage.set(`voice/whatsappSessions/${safeKey(norm)}`, null);
+}
+
+/**
+ * Finds the most recent `"new"` Hot Deals order (matching the caller's phone,
+ * or any latest `"new"` order when admin explicitly runs `#voicetest`).
+ */
+export async function findLatestNewOrderIdForPhone(
+  waId: string,
+  allowAnyLatestNew = false
+): Promise<string | null> {
+  const norm = normalizeIndianPhone(waId);
+  const ordersMap = await activeStorage.get<Record<string, HotDealsOrder | null>>("orders");
+  const allNew = Object.values(ordersMap || {})
+    .filter((o): o is HotDealsOrder => Boolean(o && o.id && (o.status || "new") === "new"))
+    .sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0));
+  if (!allNew.length) return null;
+  if (norm) {
+    const matching = allNew.find((o) => normalizeIndianPhone(o.customerPhone) === norm);
+    if (matching) return matching.id;
+  }
+  return allowAnyLatestNew ? allNew[0].id : null;
+}
+
+/**
+ * Initiates a ₹0 interactive Tamil Voice-Note confirmation session directly on WhatsApp:
+ * sends both a spoken Tamil audio note + readable Tamil text prompt to the target phone.
+ */
+export async function startWhatsAppVoiceOrderSession(
+  orderId: string,
+  overridePhone?: string,
+  dryRun = false
+): Promise<{
+  ok: boolean;
+  phone?: string;
+  phoneMasked?: string;
+  audioSent?: boolean;
+  textSent?: boolean;
+  agentReply?: string;
+  reason?: string;
+}> {
+  if (!isValidOrderId(orderId)) {
+    return { ok: false, reason: "invalid_order_id" };
+  }
+  const order = await activeStorage.get<HotDealsOrder>(`orders/${orderId}`);
+  if (!order) {
+    return { ok: false, reason: "order_not_found" };
+  }
+
+  const targetPhone = normalizeIndianPhone(overridePhone || order.customerPhone);
+  if (!targetPhone) {
+    return { ok: false, reason: "invalid_phone" };
+  }
+
+  const nowMs = Date.now();
+  await enqueueOrderForVoiceCall(orderId, {
+    nowMs,
+    allowMissingConsentOverride: true,
+    allowExistingOrderStatus: true,
+  });
+
+  const turn = await processLiveTamilTurn({ orderId, mode: "whatsapp_voice" });
+  if (!turn.ok || !turn.agentReply) {
+    return { ok: false, reason: turn.error || "failed_to_build_greeting" };
+  }
+
+  const session: WhatsAppVoiceSession = {
+    orderId,
+    phone: targetPhone,
+    active: true,
+    turnNumber: turn.turnNumber || 1,
+    transcript: turn.transcript || [],
+    startedAt: nowMs,
+    updatedAt: nowMs,
+  };
+  await activeStorage.set(`voice/whatsappSessions/${safeKey(targetPhone)}`, session);
+
+  const caption =
+    `📞 *YAGA HOT DEALS — Order Confirmation (#${orderId.slice(0, 8)})*\n` +
+    `${turn.agentReply}\n\n` +
+    `🎙️ *பதில் சொல்ல WhatsApp Mic அழுத்தி தமிழில் பேசுங்கள்* (எ.கா. "ஆமாம் Confirm பண்ணுங்க" அல்லது "COD இருக்கா?")`;
+
+  const delivered = await sendTamilVoiceAndTextToWhatsApp(
+    targetPhone,
+    turn.agentReply,
+    caption,
+    dryRun
+  );
+
+  return {
+    ok: delivered.textResult.ok || Boolean(delivered.audioResult?.ok),
+    phone: targetPhone,
+    phoneMasked: maskPhoneNumber(targetPhone),
+    audioSent: Boolean(delivered.audioResult?.ok && !delivered.audioResult?.skipped),
+    textSent: Boolean(delivered.textResult.ok && !delivered.textResult.skipped),
+    agentReply: turn.agentReply,
+    reason: !delivered.textResult.ok ? delivered.textResult.reason : undefined,
+  };
+}
+
+/**
+ * Handles an incoming WhatsApp voice note (already transcribed) or text reply
+ * while an order confirmation voice session is active, and replies with BOTH a
+ * spoken Tamil Voice Note (`audio/mpeg`) and a short Tamil text caption.
+ */
+export async function handleWhatsAppVoiceOrderReply(input: {
+  waId: string;
+  customerText: string;
+  dryRun?: boolean;
+}): Promise<{
+  handled: boolean;
+  finalized?: boolean;
+  outcome?: string;
+  replyText?: string;
+  sendResults: WhatsAppSendResult[];
+}> {
+  const sendResults: WhatsAppSendResult[] = [];
+  const session = await getActiveWhatsAppVoiceSession(input.waId);
+  if (!session) {
+    return { handled: false, sendResults };
+  }
+
+  const rawText = String(input.customerText || "").trim();
+  const dryRun = Boolean(input.dryRun);
+
+  if (/^(#stoptest|stop test|exit voice|quit voice)$/i.test(rawText)) {
+    await clearWhatsAppVoiceSession(input.waId);
+    const bye = "🛑 WhatsApp Voice Order Test ended. Normal WhatsApp Bot mode is active again.";
+    sendResults.push(await activeStorage.sendWhatsAppText(session.phone, bye, dryRun));
+    return { handled: true, finalized: true, outcome: "stopped", replyText: bye, sendResults };
+  }
+
+  const turn = await processLiveTamilTurn({
+    orderId: session.orderId,
+    customerText: rawText || "ஹலோ",
+    turnNumber: session.turnNumber,
+    transcriptSoFar: session.transcript,
+    startedAt: session.startedAt,
+    sendWhatsApp: false,
+    whatsappDryRun: true,
+    mode: "whatsapp_voice",
+  });
+
+  if (!turn.ok || !turn.agentReply) {
+    return { handled: false, sendResults };
+  }
+
+  const nowMs = Date.now();
+  if (turn.finalized) {
+    await clearWhatsAppVoiceSession(input.waId);
+  } else {
+    await activeStorage.set(`voice/whatsappSessions/${safeKey(session.phone)}`, {
+      ...session,
+      turnNumber: turn.turnNumber || session.turnNumber + 1,
+      transcript: turn.transcript || session.transcript,
+      updatedAt: nowMs,
+    });
+  }
+
+  const caption =
+    `🎙️ *YAGA AI (${session.orderId.slice(0, 8)}):*\n${turn.agentReply}` +
+    ("orderUpdated" in turn && turn.orderUpdated
+      ? `\n\n✅ Order #${session.orderId.slice(0, 8)} marked *CONFIRMED*!`
+      : "");
+
+  const delivered = await sendTamilVoiceAndTextToWhatsApp(
+    session.phone,
+    turn.agentReply,
+    caption,
+    dryRun
+  );
+  if (delivered.audioResult) sendResults.push(delivered.audioResult);
+  sendResults.push(delivered.textResult);
+
+  return {
+    handled: true,
+    finalized: Boolean(turn.finalized),
+    outcome: "outcome" in turn ? String(turn.outcome || "") : "question",
+    replyText: caption,
+    sendResults,
+  };
+}

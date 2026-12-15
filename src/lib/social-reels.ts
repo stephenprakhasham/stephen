@@ -1,0 +1,1664 @@
+import fs from "fs/promises";
+import path from "path";
+import {
+  generatePromoVoiceScript,
+  mixMasterReelAudioWav,
+  synthesizeGeminiVoicePcm,
+  type GeminiVoiceName,
+} from "@/lib/audio-mixer";
+import {
+  buildCleanZoomCardUrl,
+  buildSegmentClipUrl,
+  buildStitchedMasterVideoUrl,
+  buildStudioReelFrameSvg,
+  getCloudinaryConfig,
+  selectReelThemePalette,
+  uploadAudioToCloudinary,
+  uploadImageToCloudinary,
+  uploadVideoToCloudinary,
+  type ReelThemePalette,
+  type ReelThemePreset,
+} from "@/lib/cloudinary";
+import {
+  finalizeInstagramReelContainer,
+  publishFacebookReel,
+  publishInstagramReel,
+  type MetaSocialPublishResult,
+} from "@/lib/meta-social";
+import { rtdbGet, rtdbSet } from "@/lib/whatsapp-bot";
+import { sendWhatsAppText, sendWhatsAppVideo, type WhatsAppSendResult } from "@/lib/whatsapp-cloud";
+import { listLocalChats } from "@/lib/whatsapp-store";
+import {
+  selectVideoEditingSkill,
+  type BrandLogoVariant,
+  type SelectedVideoSkill,
+  type VideoEditingSkillId,
+} from "@/lib/video-skills";
+
+const SITE_ORIGIN = process.env.NEXT_PUBLIC_SITE_URL || "https://yagagroup.vercel.app";
+const STORE_PHONE = "+91 97876 08569";
+const DEFAULT_OWNER_WHATSAPP = "917406624874";
+const LOCAL_REELS_FILE = path.join(process.cwd(), ".data", "social-reels.json");
+const MAX_HISTORY_ENTRIES = 30;
+const DAY_MS = 24 * 60 * 60 * 1000;
+
+export type ReelSourceMode = "all" | "hot_deals" | "banners" | "wholesale";
+export type ReelWhatsAppMode = "owner_forward" | "active_24h" | "none";
+export type ReelsAudioPreset = "tamil_kuthu" | "flash_sfx" | "pop_groove" | "custom";
+export type ReelSongMode = "auto_rotate" | "pin_song" | "built_in";
+export type { BrandLogoVariant, GeminiVoiceName, ReelThemePreset, VideoEditingSkillId };
+
+export interface ReelSongClip {
+  id: string;
+  title: string;
+  publicId: string;
+  secureUrl: string;
+  durationSec?: number;
+  moodTag?: string;
+  active: boolean;
+  createdAt: number;
+}
+
+export interface ReelsSettings {
+  enabled: boolean;
+  sourceMode: ReelSourceMode;
+  postToInstagram: boolean;
+  postToFacebook: boolean;
+  whatsappMode: ReelWhatsAppMode;
+  ownerPhone: string;
+  durationSec: number;
+  audioPreset?: ReelsAudioPreset;
+  customAudioPublicId?: string;
+  songMode?: ReelSongMode;
+  pinnedSongId?: string;
+  themePreset?: ReelThemePreset;
+  skillPreset?: VideoEditingSkillId;
+  logoVariant?: BrandLogoVariant;
+  voiceEnabled?: boolean;
+  voiceName?: GeminiVoiceName;
+  updatedAt: number;
+}
+
+export interface ReelCandidate {
+  id: string;
+  candidateKey: string;
+  kind: "product" | "banner";
+  shop: "hot_deals" | "wholesale";
+  title: string;
+  subtitle?: string;
+  category: string;
+  price?: number;
+  mrp?: number;
+  imageUrl: string;
+  linkUrl: string;
+}
+
+export interface PreparedReel {
+  candidate: ReelCandidate;
+  caption: string;
+  videoUrl: string;
+  cloudinaryPublicId?: string;
+  segmentPublicIds?: string[];
+  audioPublicId?: string;
+  backingSongPublicId?: string;
+  songPublicId?: string;
+  songTitle?: string;
+  durationSec?: number;
+  themeId?: string;
+  skillId?: Exclude<VideoEditingSkillId, "auto">;
+  skillName?: string;
+  logoVariant?: Exclude<BrandLogoVariant, "auto">;
+  renderEngine?: "path_a_worker" | "cloudinary";
+  voiceScript?: string;
+  voiceEnabled?: boolean;
+  stitched?: boolean;
+  preparedAt: number;
+}
+
+export interface PendingInstagramReel {
+  containerId: string;
+  historyId: string;
+  candidateKey: string;
+  title: string;
+  createdAt: number;
+}
+
+export interface ReelHistoryEntry {
+  id: string;
+  candidateKey: string;
+  title: string;
+  kind: "product" | "banner";
+  shop: "hot_deals" | "wholesale";
+  category: string;
+  videoUrl: string;
+  caption: string;
+  durationSec?: number;
+  themeId?: string;
+  skillId?: Exclude<VideoEditingSkillId, "auto">;
+  songPublicId?: string;
+  songTitle?: string;
+  renderEngine?: "path_a_worker" | "cloudinary";
+  voiceEnabled?: boolean;
+  dryRun: boolean;
+  createdAt: number;
+  instagram: MetaSocialPublishResult;
+  facebook: MetaSocialPublishResult;
+  whatsapp: {
+    mode: ReelWhatsAppMode;
+    sentCount: number;
+    results: WhatsAppSendResult[];
+  };
+}
+
+interface LocalReelsState {
+  settings: ReelsSettings;
+  songs?: ReelSongClip[];
+  prepared: PreparedReel | null;
+  pendingIg?: PendingInstagramReel | null;
+  history: ReelHistoryEntry[];
+}
+
+interface RawFirebaseBanner {
+  id?: string;
+  title?: string;
+  subtitle?: string;
+  ctaText?: string;
+  category?: string;
+  status?: string;
+  hasImage?: boolean;
+  imageVersion?: string | number;
+}
+
+interface RawFirebaseProduct {
+  id?: string;
+  name?: string;
+  description?: string;
+  category?: string;
+  price?: number | string;
+  mrp?: number | string;
+  status?: string;
+  hasImage?: boolean;
+  imageVersion?: string | number;
+}
+
+export function defaultReelsSettings(): ReelsSettings {
+  return {
+    enabled: true,
+    sourceMode: "all",
+    postToInstagram: true,
+    postToFacebook: true,
+    whatsappMode: "owner_forward",
+    ownerPhone: process.env.REEL_WHATSAPP_OWNER_PHONE?.trim() || DEFAULT_OWNER_WHATSAPP,
+    durationSec: 31,
+    audioPreset: "tamil_kuthu",
+    songMode: "built_in",
+    themePreset: "auto_rotate",
+    skillPreset: "auto",
+    logoVariant: "auto",
+    voiceEnabled: true,
+    voiceName: "Kore",
+    updatedAt: Date.now(),
+  };
+}
+
+export function resolveReelAudioId(
+  settings: ReelsSettings,
+  fallbackId?: string
+): string {
+  if (settings.audioPreset === "custom" && settings.customAudioPublicId) {
+    return settings.customAudioPublicId;
+  }
+  if (settings.audioPreset === "flash_sfx") return "yaga-audio/sfx-hype-128";
+  if (settings.audioPreset === "pop_groove") return "yaga-audio/promo-groove-1";
+  if (settings.audioPreset === "tamil_kuthu") return "yaga-audio/tamil-kuthu-sfx";
+  return fallbackId || "yaga-audio/tamil-kuthu-sfx";
+}
+
+async function readLocalReelsState(): Promise<LocalReelsState> {
+  try {
+    const raw = await fs.readFile(LOCAL_REELS_FILE, "utf8");
+    const parsed = JSON.parse(raw) as Partial<LocalReelsState>;
+    return {
+      settings: { ...defaultReelsSettings(), ...(parsed.settings || {}) },
+      songs: Array.isArray(parsed.songs) ? parsed.songs : [],
+      prepared: parsed.prepared || null,
+      pendingIg: parsed.pendingIg || null,
+      history: Array.isArray(parsed.history) ? parsed.history : [],
+    };
+  } catch {
+    return { settings: defaultReelsSettings(), songs: [], prepared: null, pendingIg: null, history: [] };
+  }
+}
+
+async function writeLocalReelsState(state: LocalReelsState): Promise<void> {
+  try {
+    await fs.mkdir(path.dirname(LOCAL_REELS_FILE), { recursive: true });
+    await fs.writeFile(LOCAL_REELS_FILE, JSON.stringify(state, null, 2), "utf8");
+  } catch {
+    // Vercel serverless may have a read-only disk; Firebase RTDB handles durable storage.
+  }
+}
+
+export async function getReelsSettings(): Promise<ReelsSettings> {
+  const [local, remote] = await Promise.all([
+    readLocalReelsState(),
+    rtdbGet<Partial<ReelsSettings>>("marketing/reelsConfig"),
+  ]);
+  const merged = {
+    ...defaultReelsSettings(),
+    ...local.settings,
+    ...(remote && typeof remote === "object" ? remote : {}),
+  };
+  return {
+    ...merged,
+    durationSec: Math.min(45, Math.max(30, Number(merged.durationSec) || 31)),
+    themePreset: merged.themePreset || "auto_rotate",
+    skillPreset: merged.skillPreset || "auto",
+    logoVariant: merged.logoVariant || "auto",
+    songMode: merged.songMode || (merged.audioPreset === "custom" ? "auto_rotate" : "built_in"),
+    voiceEnabled: merged.voiceEnabled !== false,
+    voiceName: merged.voiceName || "Kore",
+  };
+}
+
+function normalizeWhatsAppPhone(raw: string): string {
+  const digits = raw.replace(/\D/g, "");
+  if (digits.length === 10) return `91${digits}`;
+  return digits;
+}
+
+export async function saveReelsSettings(
+  patch: Partial<ReelsSettings>
+): Promise<ReelsSettings> {
+  const current = await getReelsSettings();
+  const normalizedPatchPhone =
+    typeof patch.ownerPhone === "string" ? normalizeWhatsAppPhone(patch.ownerPhone) : "";
+  const next: ReelsSettings = {
+    enabled: patch.enabled !== undefined ? Boolean(patch.enabled) : current.enabled,
+    sourceMode:
+      patch.sourceMode === "hot_deals" ||
+      patch.sourceMode === "banners" ||
+      patch.sourceMode === "wholesale" ||
+      patch.sourceMode === "all"
+        ? patch.sourceMode
+        : current.sourceMode,
+    postToInstagram:
+      patch.postToInstagram !== undefined
+        ? Boolean(patch.postToInstagram)
+        : current.postToInstagram,
+    postToFacebook:
+      patch.postToFacebook !== undefined
+        ? Boolean(patch.postToFacebook)
+        : current.postToFacebook,
+    whatsappMode:
+      patch.whatsappMode === "owner_forward" ||
+      patch.whatsappMode === "active_24h" ||
+      patch.whatsappMode === "none"
+        ? patch.whatsappMode
+        : current.whatsappMode,
+    ownerPhone:
+      normalizedPatchPhone.length >= 10
+        ? normalizedPatchPhone
+        : normalizeWhatsAppPhone(current.ownerPhone),
+    durationSec:
+      patch.durationSec !== undefined
+        ? Math.min(45, Math.max(30, Number(patch.durationSec) || 31))
+        : Math.max(30, current.durationSec || 31),
+    audioPreset:
+      patch.audioPreset === "tamil_kuthu" ||
+      patch.audioPreset === "flash_sfx" ||
+      patch.audioPreset === "pop_groove" ||
+      patch.audioPreset === "custom"
+        ? patch.audioPreset
+        : current.audioPreset || "tamil_kuthu",
+    customAudioPublicId:
+      typeof patch.customAudioPublicId === "string"
+        ? patch.customAudioPublicId.trim() || undefined
+        : current.customAudioPublicId,
+    themePreset:
+      patch.themePreset === "auto_rotate" ||
+      patch.themePreset === "royal_gold" ||
+      patch.themePreset === "cyber_emerald" ||
+      patch.themePreset === "crimson_luxe" ||
+      patch.themePreset === "midnight_cyan"
+        ? patch.themePreset
+        : current.themePreset || "auto_rotate",
+    skillPreset:
+      patch.skillPreset === "auto" ||
+      patch.skillPreset === "neon_hyper_cut" ||
+      patch.skillPreset === "luxury_velvet" ||
+      patch.skillPreset === "tech_macro_grid" ||
+      patch.skillPreset === "mega_flash_urgency" ||
+      patch.skillPreset === "wholesale_catalogue"
+        ? patch.skillPreset
+        : current.skillPreset || "auto",
+    logoVariant:
+      patch.logoVariant === "auto" ||
+      patch.logoVariant === "royal_crest" ||
+      patch.logoVariant === "neon_crest" ||
+      patch.logoVariant === "minimal_luxe"
+        ? patch.logoVariant
+        : current.logoVariant || "auto",
+    songMode:
+      patch.songMode === "auto_rotate" ||
+      patch.songMode === "pin_song" ||
+      patch.songMode === "built_in"
+        ? patch.songMode
+        : current.songMode || "built_in",
+    pinnedSongId:
+      typeof patch.pinnedSongId === "string"
+        ? patch.pinnedSongId.trim() || undefined
+        : current.pinnedSongId,
+    voiceEnabled:
+      patch.voiceEnabled !== undefined
+        ? Boolean(patch.voiceEnabled)
+        : current.voiceEnabled !== false,
+    voiceName:
+      patch.voiceName === "Kore" ||
+      patch.voiceName === "Puck" ||
+      patch.voiceName === "Aoede" ||
+      patch.voiceName === "Fenrir"
+        ? patch.voiceName
+        : current.voiceName || "Kore",
+    updatedAt: Date.now(),
+  };
+
+  const state = await readLocalReelsState();
+  state.settings = next;
+  await Promise.all([
+    writeLocalReelsState(state),
+    rtdbSet("marketing/reelsConfig", next),
+  ]);
+  return next;
+}
+
+export async function listReelHistory(): Promise<ReelHistoryEntry[]> {
+  const [local, remote] = await Promise.all([
+    readLocalReelsState(),
+    rtdbGet<Record<string, ReelHistoryEntry>>("marketing/reelsHistory"),
+  ]);
+  const merged = new Map<string, ReelHistoryEntry>();
+  for (const item of local.history) {
+    if (item?.id) merged.set(item.id, item);
+  }
+  if (remote && typeof remote === "object") {
+    for (const [id, item] of Object.entries(remote)) {
+      if (item && (item.id || id)) {
+        merged.set(item.id || id, { ...item, id: item.id || id });
+      }
+    }
+  }
+  return [...merged.values()]
+    .sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0))
+    .slice(0, MAX_HISTORY_ENTRIES);
+}
+
+async function saveReelHistoryEntry(entry: ReelHistoryEntry): Promise<void> {
+  const state = await readLocalReelsState();
+  state.history = [entry, ...state.history.filter((x) => x.id !== entry.id)].slice(
+    0,
+    MAX_HISTORY_ENTRIES
+  );
+  await Promise.all([
+    writeLocalReelsState(state),
+    rtdbSet(`marketing/reelsHistory/${entry.id}`, entry),
+  ]);
+}
+
+async function getPreparedReel(): Promise<PreparedReel | null> {
+  const [local, remote] = await Promise.all([
+    readLocalReelsState(),
+    rtdbGet<PreparedReel>("marketing/reelsPrepared"),
+  ]);
+  const candidate = remote?.preparedAt && (!local.prepared || remote.preparedAt >= local.prepared.preparedAt)
+    ? remote
+    : local.prepared;
+  if (!candidate) return null;
+  if (Date.now() - candidate.preparedAt > 12 * 60 * 60 * 1000) return null;
+  return candidate;
+}
+
+export async function savePreparedReel(prepared: PreparedReel | null): Promise<void> {
+  const state = await readLocalReelsState();
+  state.prepared = prepared;
+  await Promise.all([
+    writeLocalReelsState(state),
+    rtdbSet("marketing/reelsPrepared", prepared),
+  ]);
+}
+
+export async function listReelSongs(): Promise<ReelSongClip[]> {
+  const [local, remote] = await Promise.all([
+    readLocalReelsState(),
+    rtdbGet<Record<string, ReelSongClip | null>>("marketing/reelsSongs"),
+  ]);
+  const map = new Map<string, ReelSongClip>();
+  for (const s of local.songs || []) {
+    if (s && s.id && s.publicId) map.set(s.id, s);
+  }
+  if (remote && typeof remote === "object") {
+    for (const [id, s] of Object.entries(remote)) {
+      if (s && s.publicId) map.set(s.id || id, { ...s, id: s.id || id });
+      else map.delete(id);
+    }
+  }
+  return [...map.values()].sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0));
+}
+
+export async function addReelSong(input: {
+  title: string;
+  publicId: string;
+  secureUrl: string;
+  durationSec?: number;
+  moodTag?: string;
+}): Promise<ReelSongClip> {
+  const id = `song_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 6)}`;
+  const entry: ReelSongClip = {
+    id,
+    title: input.title.trim().slice(0, 64) || "Uploaded Song",
+    publicId: input.publicId.trim(),
+    secureUrl: input.secureUrl.trim(),
+    durationSec: input.durationSec ? Math.round(Number(input.durationSec) * 10) / 10 : undefined,
+    moodTag: input.moodTag?.trim() || undefined,
+    active: true,
+    createdAt: Date.now(),
+  };
+  const state = await readLocalReelsState();
+  state.songs = [entry, ...(state.songs || []).filter((x) => x.id !== id)];
+  await Promise.all([
+    writeLocalReelsState(state),
+    rtdbSet(`marketing/reelsSongs/${id}`, entry),
+  ]);
+  return entry;
+}
+
+export async function toggleReelSong(id: string, active: boolean): Promise<ReelSongClip | null> {
+  const songs = await listReelSongs();
+  const target = songs.find((s) => s.id === id);
+  if (!target) return null;
+  const updated: ReelSongClip = { ...target, active: Boolean(active) };
+  const state = await readLocalReelsState();
+  state.songs = (state.songs || []).map((s) => (s.id === id ? updated : s));
+  await Promise.all([
+    writeLocalReelsState(state),
+    rtdbSet(`marketing/reelsSongs/${id}`, updated),
+  ]);
+  return updated;
+}
+
+export async function deleteReelSong(id: string): Promise<boolean> {
+  const state = await readLocalReelsState();
+  state.songs = (state.songs || []).filter((s) => s.id !== id);
+  await Promise.all([
+    writeLocalReelsState(state),
+    rtdbSet(`marketing/reelsSongs/${id}`, null),
+  ]);
+  return true;
+}
+
+/**
+ * Selects the daily background song clip from the multi-song Cloudinary library
+ * when songMode is "auto_rotate" or "pin_song" (or returns null for built-in beats).
+ */
+export function pickNextReelSong(
+  songs: ReelSongClip[],
+  settings: ReelsSettings,
+  history: ReelHistoryEntry[]
+): ReelSongClip | null {
+  const activeSongs = songs.filter((s) => s.active && s.publicId);
+  if (activeSongs.length === 0) return null;
+  if (settings.songMode === "built_in" && settings.audioPreset !== "custom") {
+    return null;
+  }
+  if (settings.songMode === "pin_song" && settings.pinnedSongId) {
+    const pinned = activeSongs.find((s) => s.id === settings.pinnedSongId || s.publicId === settings.pinnedSongId);
+    if (pinned) return pinned;
+  }
+  const recentSongIds = new Set(
+    history
+      .filter((h) => !h.dryRun && h.songPublicId)
+      .slice(0, Math.max(0, activeSongs.length - 1))
+      .map((h) => h.songPublicId as string)
+  );
+  const fresh = activeSongs.filter((s) => !recentSongIds.has(s.publicId));
+  return (fresh.length > 0 ? fresh : activeSongs)[0] || activeSongs[0];
+}
+
+export async function getPendingInstagramReel(): Promise<PendingInstagramReel | null> {
+  const [local, remote] = await Promise.all([
+    readLocalReelsState(),
+    rtdbGet<PendingInstagramReel>("marketing/reelsPendingIg"),
+  ]);
+  const candidate =
+    remote?.createdAt && (!local.pendingIg || remote.createdAt >= local.pendingIg.createdAt)
+      ? remote
+      : local.pendingIg || null;
+  if (!candidate || !candidate.containerId) return null;
+  // Instagram containers expire after 24h
+  if (Date.now() - candidate.createdAt > DAY_MS) return null;
+  return candidate;
+}
+
+async function savePendingInstagramReel(pending: PendingInstagramReel | null): Promise<void> {
+  const state = await readLocalReelsState();
+  state.pendingIg = pending;
+  await Promise.all([
+    writeLocalReelsState(state),
+    rtdbSet("marketing/reelsPendingIg", pending),
+  ]);
+}
+
+function buildMetaPosterImageUrl(opts: {
+  id: string;
+  kind: "product" | "banner";
+  shop: "hot_deals" | "wholesale";
+  version?: string | number;
+}): string {
+  const params = new URLSearchParams();
+  if (opts.version) params.set("v", String(opts.version));
+  if (opts.shop === "wholesale") params.set("shop", "wholesale");
+  if (opts.kind === "banner") params.set("kind", "banner");
+  const qs = params.toString();
+  return `${SITE_ORIGIN}/api/meta/image/${encodeURIComponent(opts.id)}${qs ? `?${qs}` : ""}`;
+}
+
+export async function listReelCandidates(): Promise<ReelCandidate[]> {
+  const [hotProducts, hotBanners, wholesaleProducts, wholesaleBanners] = await Promise.all([
+    rtdbGet<Record<string, RawFirebaseProduct>>("products"),
+    rtdbGet<Record<string, RawFirebaseBanner>>("banners"),
+    rtdbGet<Record<string, RawFirebaseProduct>>("wholesale/products"),
+    rtdbGet<Record<string, RawFirebaseBanner>>("wholesale/banners"),
+  ]);
+
+  const out: ReelCandidate[] = [];
+
+  const pushProducts = (
+    raw: Record<string, RawFirebaseProduct> | null,
+    shop: "hot_deals" | "wholesale"
+  ) => {
+    if (!raw || typeof raw !== "object") return;
+    const basePage =
+      shop === "wholesale" ? `${SITE_ORIGIN}/yagawholesale` : `${SITE_ORIGIN}/yaga-hot-deals`;
+    for (const [key, p] of Object.entries(raw)) {
+      if (!p || p.status !== "active" || !p.hasImage || !p.name) continue;
+      const id = p.id || key;
+      const category = String(p.category || (shop === "wholesale" ? "Wholesale" : "Hot Deals")).trim();
+      out.push({
+        id,
+        candidateKey: `${shop}:product:${id}`,
+        kind: "product",
+        shop,
+        title: String(p.name).trim(),
+        subtitle: p.description ? String(p.description).trim() : undefined,
+        category,
+        price: Number(p.price) || undefined,
+        mrp: Number(p.mrp) || undefined,
+        imageUrl: buildMetaPosterImageUrl({ id, kind: "product", shop, version: p.imageVersion }),
+        linkUrl: `${basePage}?category=${encodeURIComponent(category)}`,
+      });
+    }
+  };
+
+  const pushBanners = (
+    raw: Record<string, RawFirebaseBanner> | null,
+    shop: "hot_deals" | "wholesale"
+  ) => {
+    if (!raw || typeof raw !== "object") return;
+    const basePage =
+      shop === "wholesale" ? `${SITE_ORIGIN}/yagawholesale` : `${SITE_ORIGIN}/yaga-hot-deals`;
+    for (const [key, b] of Object.entries(raw)) {
+      if (!b || b.status !== "active" || !b.hasImage || !b.title) continue;
+      const id = b.id || key;
+      const category = String(b.category || "Special Offer").trim();
+      out.push({
+        id,
+        candidateKey: `${shop}:banner:${id}`,
+        kind: "banner",
+        shop,
+        title: String(b.title).trim(),
+        subtitle: [b.subtitle, b.ctaText].filter(Boolean).join(" · ") || undefined,
+        category,
+        imageUrl: buildMetaPosterImageUrl({ id, kind: "banner", shop, version: b.imageVersion }),
+        linkUrl: b.category
+          ? `${basePage}?category=${encodeURIComponent(b.category)}`
+          : basePage,
+      });
+    }
+  };
+
+  pushBanners(hotBanners, "hot_deals");
+  pushProducts(hotProducts, "hot_deals");
+  pushBanners(wholesaleBanners, "wholesale");
+  pushProducts(wholesaleProducts, "wholesale");
+
+  return out;
+}
+
+/**
+ * Selects the next unposted Reel candidate matching sourceMode,
+ * avoiding repeats until the eligible pool completes a full rotation.
+ */
+export function pickNextReelCandidate(
+  candidates: ReelCandidate[],
+  sourceMode: ReelSourceMode,
+  history: ReelHistoryEntry[]
+): ReelCandidate | null {
+  const filtered = candidates.filter((c) => {
+    if (sourceMode === "hot_deals") return c.shop === "hot_deals" && c.kind === "product";
+    if (sourceMode === "banners") return c.kind === "banner";
+    if (sourceMode === "wholesale") return c.shop === "wholesale";
+    return true;
+  });
+  if (filtered.length === 0) return null;
+
+  const recentKeys = new Set(
+    history.filter((h) => !h.dryRun).slice(0, filtered.length - 1).map((h) => h.candidateKey)
+  );
+  const fresh = filtered.filter((c) => !recentKeys.has(c.candidateKey));
+  return (fresh.length > 0 ? fresh : filtered)[0] || null;
+}
+
+export function buildFallbackReelCaption(candidate: ReelCandidate): string {
+  const priceText = candidate.price
+    ? candidate.mrp && candidate.mrp > candidate.price
+      ? `🔥 Offer Price: ₹${candidate.price} (MRP ₹${candidate.mrp})`
+      : `🔥 Special Price: ₹${candidate.price}`
+    : "🔥 Today's Featured YAGA Offer!";
+
+  return [
+    `✨ ${candidate.title}`,
+    `இன்றைய சிறப்பு சலுகை — YAGA'S MART!`,
+    priceText,
+    candidate.subtitle ? `📦 ${candidate.subtitle.slice(0, 120)}` : "",
+    `🛒 Order now: ${candidate.linkUrl}`,
+    `📲 WhatsApp Order: ${STORE_PHONE}`,
+    `#YagasMart #YagaGroup #DindigulShopping #TamilNaduDeals #DailyOffer #${candidate.category.replace(/[^a-zA-Z0-9]/g, "") || "HotDeals"}`,
+  ]
+    .filter(Boolean)
+    .join("\n");
+}
+
+export async function generateReelCaption(
+  candidate: ReelCandidate,
+  dryRun = false
+): Promise<string> {
+  const apiKey = process.env.GEMINI_API_KEY?.trim();
+  if (dryRun || !apiKey) {
+    return buildFallbackReelCaption(candidate);
+  }
+
+  try {
+    const prompt = [
+      "Write a crisp, high-converting Instagram/Facebook Reels caption in natural Tamil + English mix for YAGA'S MART (Sendurai, Dindigul).",
+      "Use strictly the exact facts provided below. Do not invent prices or stock counts.",
+      `Product/Banner Title: ${candidate.title}`,
+      `Category: ${candidate.category}`,
+      `Shop: ${candidate.shop === "wholesale" ? "YAGA Wholesale" : "YAGA'S MART Hot Deals"}`,
+      candidate.price ? `Offer Price: Rs.${candidate.price}` : "",
+      candidate.mrp && candidate.price && candidate.mrp > candidate.price
+        ? `MRP: Rs.${candidate.mrp}`
+        : "",
+      candidate.subtitle ? `Details: ${candidate.subtitle}` : "",
+      `Website Link: ${candidate.linkUrl}`,
+      `WhatsApp Order Number: ${STORE_PHONE}`,
+      "Include 4-6 relevant Tamil/India shopping hashtags at the end. Keep total under 700 characters.",
+    ]
+      .filter(Boolean)
+      .join("\n");
+
+    const res = await fetch(
+      `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash-lite:generateContent?key=${encodeURIComponent(
+        apiKey
+      )}`,
+      {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          contents: [{ role: "user", parts: [{ text: prompt }] }],
+          generationConfig: { temperature: 0.4, maxOutputTokens: 320 },
+        }),
+      }
+    );
+    if (!res.ok) return buildFallbackReelCaption(candidate);
+    const data = (await res.json()) as {
+      candidates?: Array<{ content?: { parts?: Array<{ text?: string }> } }>;
+    };
+    const text = data.candidates?.[0]?.content?.parts?.[0]?.text?.trim();
+    return text || buildFallbackReelCaption(candidate);
+  } catch {
+    return buildFallbackReelCaption(candidate);
+  }
+}
+
+export function getMetaSocialStatus() {
+  const cloudinary = getCloudinaryConfig();
+  const fbPageId = process.env.FB_PAGE_ID?.trim() || "";
+  const igUserId = process.env.IG_USER_ID?.trim() || "";
+  const socialToken = process.env.META_SOCIAL_TOKEN?.trim() || "";
+  const githubRepo = process.env.GITHUB_REPO?.trim() || "";
+  const githubToken = process.env.GITHUB_ACTIONS_TOKEN?.trim() || "";
+  return {
+    cloudinaryConfigured: Boolean(cloudinary),
+    cloudName: cloudinary?.cloudName || "",
+    hasAudioTrack: Boolean(cloudinary?.audioPublicId),
+    fbConfigured: Boolean(fbPageId && socialToken),
+    igConfigured: Boolean(igUserId && socialToken),
+    fbPageId,
+    igUserId,
+    whatsappConfigured: Boolean(process.env.WHATSAPP_TOKEN && process.env.WHATSAPP_PHONE_NUMBER_ID),
+    githubWorkerConfigured: Boolean(githubRepo && githubToken),
+    githubRepo,
+  };
+}
+
+/**
+ * Picks up to 5 cohesive Reel slides: the hero candidate plus up to 4 related
+ * items from the same category, shop, or remaining pool for a 3-Act story.
+ */
+export function pickShowcaseSlides(
+  hero: ReelCandidate,
+  candidates: ReelCandidate[],
+  sourceMode: ReelSourceMode
+): ReelCandidate[] {
+  const pool = candidates.filter((c) => {
+    if (c.candidateKey === hero.candidateKey) return false;
+    if (sourceMode === "hot_deals") return c.shop === "hot_deals" && c.kind === "product";
+    if (sourceMode === "banners") return c.kind === "banner";
+    if (sourceMode === "wholesale") return c.shop === "wholesale";
+    return true;
+  });
+
+  const heroCat = hero.category.toLowerCase();
+  const sameCategoryProducts = pool.filter(
+    (c) => c.category.toLowerCase() === heroCat && c.kind === "product"
+  );
+  const sameCategoryAny = pool.filter(
+    (c) => c.category.toLowerCase() === heroCat && c.kind !== "product"
+  );
+  const sameShop = pool.filter(
+    (c) => c.shop === hero.shop && c.category.toLowerCase() !== heroCat
+  );
+  const remaining = pool.filter((c) => c.shop !== hero.shop);
+
+  const unique: ReelCandidate[] = [hero];
+  const seen = new Set<string>([hero.candidateKey]);
+  for (const item of [...sameCategoryProducts, ...sameCategoryAny, ...sameShop, ...remaining]) {
+    if (seen.has(item.candidateKey)) continue;
+    seen.add(item.candidateKey);
+    unique.push(item);
+    if (unique.length >= 5) break;
+  }
+  return unique;
+}
+
+function buildActHudSvg(
+  hero: ReelCandidate,
+  showcase: ReelCandidate[],
+  actIndex: 0 | 1 | 2,
+  theme: ReelThemePalette
+): string {
+  const prices = showcase.map((s) => Number(s.price) || 0).filter((p) => p > 0);
+  const minPrice = prices.length ? Math.min(...prices) : 0;
+
+  let bestDiscount = 0;
+  for (const item of showcase) {
+    if (item.price && item.mrp && item.mrp > item.price) {
+      bestDiscount = Math.max(
+        bestDiscount,
+        Math.round(((item.mrp - item.price) / item.mrp) * 100)
+      );
+    }
+  }
+
+  const badgeText =
+    hero.shop === "wholesale"
+      ? "WHOLESALE · FLASH DEAL"
+      : "S MART · FLASH OFFER";
+
+  const focusItem =
+    actIndex === 1 ? showcase[1] || showcase[0] || hero : hero;
+
+  const focusPriceLine =
+    focusItem.price && focusItem.mrp && focusItem.mrp > focusItem.price
+      ? `Offer Rs.${focusItem.price}  (MRP Rs.${focusItem.mrp})`
+      : focusItem.price
+      ? `Special Price Rs.${focusItem.price}`
+      : minPrice > 0
+      ? `Deals Starting Just Rs.${minPrice}`
+      : `${hero.category} · Limited Offer`;
+
+  if (actIndex === 0) {
+    return buildStudioReelFrameSvg({
+      badgeText,
+      headline: hero.title,
+      subheadline: `${hero.category} · Fast Dispatch · Sendurai`,
+      kickerText: "TODAY'S TOP PICK · DON'T MISS",
+      priceLabel: "FEATURED DEAL PRICE",
+      priceLine: focusPriceLine,
+      discountBadge: bestDiscount >= 5 ? `UP TO ${bestDiscount}% OFF` : "HOT DEAL",
+      ctaLine: "Order WhatsApp: +91 97876 08569",
+      footerLine: "yagagroup.vercel.app · Cash on Delivery",
+      theme,
+    });
+  }
+
+  if (actIndex === 1) {
+    return buildStudioReelFrameSvg({
+      badgeText,
+      headline: focusItem.title,
+      subheadline: `${showcase.length} Top Picks · ${focusItem.category} Deals`,
+      kickerText: "TRENDING COLLECTION · BEST VALUE",
+      priceLabel: "SPECIAL OFFER PRICE",
+      priceLine: focusPriceLine,
+      discountBadge: bestDiscount >= 5 ? `SAVE ${bestDiscount}% NOW` : "LIMITED STOCK",
+      ctaLine: "DM or WhatsApp: +91 97876 08569",
+      footerLine: "Fast Home Delivery · Sendurai & All TN",
+      theme,
+    });
+  }
+
+  const finalePriceLine =
+    minPrice > 0
+      ? `Deals Starting Just Rs.${minPrice} Only`
+      : focusPriceLine;
+
+  return buildStudioReelFrameSvg({
+    badgeText,
+    headline: `${hero.title} & More`,
+    subheadline: `Order Fast on WhatsApp · Limited Stock`,
+    kickerText: "FINAL CALL · ORDER ON WHATSAPP",
+    priceLabel: "MEGA OFFER · CASH ON DELIVERY",
+    priceLine: finalePriceLine,
+    discountBadge: bestDiscount >= 5 ? `UP TO ${bestDiscount}% OFF` : "ORDER TODAY",
+    ctaLine: "WhatsApp Order: +91 97876 08569",
+    footerLine: "yagagroup.vercel.app · Reply 'HI' on WhatsApp",
+    theme,
+  });
+}
+
+export async function prepareDailyReel(
+  options: { dryRun?: boolean; forceRefresh?: boolean; renderVideo?: boolean } = {}
+): Promise<{
+  ok: boolean;
+  prepared?: PreparedReel;
+  videoRendered?: boolean;
+  reason?: string;
+}> {
+  const dryRun = Boolean(options.dryRun);
+  const renderVideo = Boolean(options.renderVideo);
+  if (!dryRun && !options.forceRefresh) {
+    const existing = await getPreparedReel();
+    if (existing) {
+      return { ok: true, prepared: existing, videoRendered: true };
+    }
+  }
+
+  const [settings, history, candidates, songs] = await Promise.all([
+    getReelsSettings(),
+    listReelHistory(),
+    listReelCandidates(),
+    listReelSongs(),
+  ]);
+  const candidate = pickNextReelCandidate(candidates, settings.sourceMode, history);
+  if (!candidate) {
+    return {
+      ok: false,
+      reason: `No active products/banners with images found for mode "${settings.sourceMode}".`,
+    };
+  }
+
+  const skill: SelectedVideoSkill = selectVideoEditingSkill({
+    title: candidate.title,
+    category: candidate.category,
+    shop: candidate.shop,
+    kind: candidate.kind,
+    price: candidate.price,
+    mrp: candidate.mrp,
+    skillOverride: settings.skillPreset || "auto",
+    logoOverride: settings.logoVariant || "auto",
+  });
+  const pickedSong = pickNextReelSong(songs, settings, history);
+
+  const targetSec = Math.min(45, Math.max(30, Number(settings.durationSec) || 31));
+  const cutDurationSec = Math.max(2.05, Number((targetSec / 15).toFixed(2)));
+  const totalSec = Number((cutDurationSec * 15).toFixed(1));
+  const theme = selectReelThemePalette(
+    settings.themePreset && settings.themePreset !== "auto_rotate"
+      ? settings.themePreset
+      : skill.themeDefault
+  );
+  const voiceEnabled = settings.voiceEnabled !== false;
+  const voiceName = settings.voiceName || "Kore";
+
+  const cloudinary = getCloudinaryConfig();
+  const skipCloudinary = (dryRun && !renderVideo) || !cloudinary;
+  const showcase = pickShowcaseSlides(candidate, candidates, settings.sourceMode);
+  const cloudName = cloudinary?.cloudName || "demo";
+  const stamp = Date.now().toString(36);
+  const cutTimesSec = Array.from({ length: 15 }, (_, i) => Number((i * cutDurationSec).toFixed(2)));
+
+  const skipAiAudio = dryRun && !renderVideo;
+
+  // Phase A: Generate caption + voice script + upload 5 zoom cards + 3 Act HUD SVGs in parallel
+  const [caption, voiceScript, hudUploads, cardUploads] = await Promise.all([
+    generateReelCaption(candidate, skipAiAudio),
+    voiceEnabled
+      ? generatePromoVoiceScript(
+          {
+            title: candidate.title,
+            category: candidate.category,
+            price: candidate.price,
+            mrp: candidate.mrp,
+            shop: candidate.shop,
+          },
+          showcase.slice(1).map((item) => ({
+            title: item.title,
+            category: item.category,
+            price: item.price,
+            mrp: item.mrp,
+            shop: item.shop,
+          })),
+          skipAiAudio
+        )
+      : Promise.resolve(""),
+    Promise.all(
+      ([0, 1, 2] as const).map(async (actIndex) => {
+        const svg = buildActHudSvg(candidate, showcase, actIndex, theme);
+        const uri = `data:image/svg+xml;base64,${Buffer.from(svg, "utf8").toString("base64")}`;
+        const hudId = `hud_${theme.id}_act${actIndex}_${candidate.shop}_${candidate.id}_${stamp}`;
+        return uploadImageToCloudinary(uri, hudId, {
+          folder: "yaga-reels",
+          dryRun: skipCloudinary,
+          config: cloudinary,
+        });
+      })
+    ),
+    Promise.all(
+      showcase.map(async (item) => {
+        const rawId = `${item.shop}_${item.kind}_${item.id}`;
+        const cardId = `card_${item.shop}_${item.kind}_${item.id}`;
+        const imgRes = await uploadImageToCloudinary(item.imageUrl, rawId, {
+          folder: "yaga-reels",
+          dryRun: skipCloudinary,
+          config: cloudinary,
+        });
+        if (!imgRes.ok || !imgRes.publicId) {
+          return { imgRes, cardRes: null };
+        }
+        const zoomCardUrl = buildCleanZoomCardUrl(cloudName, imgRes.publicId);
+        const cardRes = await uploadImageToCloudinary(zoomCardUrl, cardId, {
+          folder: "yaga-reels",
+          dryRun: skipCloudinary,
+          config: cloudinary,
+        });
+        return { imgRes, cardRes };
+      })
+    ),
+  ]);
+
+  const firstFailed = cardUploads.find((s) => !s.imgRes.ok || !s.imgRes.publicId);
+  if (firstFailed) {
+    return {
+      ok: false,
+      reason: firstFailed.imgRes.reason || "Cloudinary poster upload failed",
+    };
+  }
+
+  const cardPublicIds = cardUploads.map(({ imgRes, cardRes }) =>
+    cardRes?.ok && cardRes.publicId
+      ? cardRes.publicId
+      : (imgRes.publicId as string)
+  );
+
+  // Synthesize Gemini TTS voice PCM (if enabled & rendering live/dry-run preview), then upload mixed WAV + 3 segments in parallel
+  const voicePcm =
+    voiceEnabled && voiceScript && !skipCloudinary
+      ? await synthesizeGeminiVoicePcm(voiceScript, voiceName, skipAiAudio)
+      : null;
+
+  const customSongId =
+    pickedSong?.publicId ||
+    (settings.audioPreset === "custom" ? settings.customAudioPublicId : undefined);
+  let audioPublicId =
+    customSongId || resolveReelAudioId(settings, cloudinary?.audioPublicId);
+  const backingSongPublicId = customSongId && voicePcm ? customSongId : undefined;
+  const shouldMixAudio =
+    !skipCloudinary &&
+    (Boolean(voicePcm) || (!customSongId && settings.audioPreset !== "custom"));
+
+  const [audioUpload, segmentUploads] = await Promise.all([
+    shouldMixAudio
+      ? (() => {
+          const mixed = mixMasterReelAudioWav({
+            durationSec: totalSec,
+            style: settings.audioPreset && settings.audioPreset !== "custom" ? settings.audioPreset : skill.sfxStyle,
+            voicePcm,
+            cutTimesSec,
+            voiceOnly: Boolean(backingSongPublicId),
+          });
+          return uploadAudioToCloudinary(mixed.wavDataUri, `reel_mix_${stamp}`, {
+            folder: "yaga-audio",
+            dryRun: skipCloudinary,
+            config: cloudinary,
+          });
+        })()
+      : Promise.resolve({ ok: true, skipped: true, publicId: audioPublicId }),
+    Promise.all(
+      ([0, 1, 2] as const).map(async (actIndex) => {
+        const segUrl = buildSegmentClipUrl({
+          cloudName,
+          cardPublicIds,
+          actHudPublicId: hudUploads[actIndex]?.ok ? hudUploads[actIndex].publicId : undefined,
+          actIndex,
+          cutDurationSec,
+        });
+        const segId = `seg_${actIndex}_${candidate.shop}_${candidate.id}_${stamp}`;
+        return uploadVideoToCloudinary(segUrl, segId, {
+          folder: "yaga-reels-seg",
+          dryRun: skipCloudinary,
+          config: cloudinary,
+        });
+      })
+    ),
+  ]);
+
+  if (audioUpload.ok && audioUpload.publicId) {
+    audioPublicId = audioUpload.publicId;
+  }
+
+  const failedSegment = segmentUploads.find((seg) => !seg.ok || !seg.publicId);
+  if (failedSegment) {
+    return {
+      ok: false,
+      reason: failedSegment.reason || "Cloudinary segment render failed",
+    };
+  }
+
+  const segmentPublicIds = segmentUploads.map((seg) => seg.publicId as string);
+  const stitchedPreviewUrl = buildStitchedMasterVideoUrl({
+    cloudName,
+    segmentPublicIds,
+    audioPublicId,
+    backingSongPublicId,
+    totalDurationSec: totalSec,
+    introClipId: process.env.CLOUDINARY_INTRO_CLIP_ID?.trim() || undefined,
+  });
+
+  const prepared: PreparedReel = {
+    candidate,
+    caption,
+    videoUrl: stitchedPreviewUrl,
+    cloudinaryPublicId: cardPublicIds[0],
+    segmentPublicIds,
+    audioPublicId,
+    backingSongPublicId,
+    songPublicId: pickedSong?.publicId,
+    songTitle: pickedSong?.title,
+    durationSec: totalSec,
+    themeId: theme.id,
+    skillId: skill.id,
+    skillName: skill.name,
+    logoVariant: skill.logoVariantResolved,
+    renderEngine: "cloudinary",
+    voiceScript: voiceScript || undefined,
+    voiceEnabled: Boolean(voicePcm || (skipCloudinary && voiceEnabled)),
+    stitched: false,
+    preparedAt: Date.now(),
+  };
+
+  if (!dryRun) {
+    await savePreparedReel(prepared);
+  }
+
+  return { ok: true, prepared, videoRendered: !skipCloudinary };
+}
+
+/**
+ * Stitches the 3 prepared 10.5s segments + mixed WAV audio track into a static
+ * 30s+ master MP4 stored on Cloudinary for instant zero-timeout Meta delivery.
+ */
+export async function stitchDailyReel(
+  options: { dryRun?: boolean; renderVideo?: boolean; preparedOverride?: PreparedReel } = {}
+): Promise<{
+  ok: boolean;
+  prepared?: PreparedReel;
+  stitchedNow?: boolean;
+  reason?: string;
+}> {
+  const dryRun = Boolean(options.dryRun);
+  const renderVideo = Boolean(options.renderVideo);
+  const basePrepared = options.preparedOverride || (await getPreparedReel());
+  if (!basePrepared) {
+    return {
+      ok: false,
+      reason: "No prepared 3-Act segments found. Run Prepare Reel first.",
+    };
+  }
+
+  if (basePrepared.stitched && basePrepared.videoUrl) {
+    return { ok: true, prepared: basePrepared, stitchedNow: false };
+  }
+
+  const cloudinary = getCloudinaryConfig();
+  const skipCloudinary = (dryRun && !renderVideo) || !cloudinary;
+  const cloudName = cloudinary?.cloudName || "demo";
+  const segments = basePrepared.segmentPublicIds || [];
+
+  const transformUrl =
+    segments.length > 0
+      ? buildStitchedMasterVideoUrl({
+          cloudName,
+          segmentPublicIds: segments,
+          audioPublicId: basePrepared.audioPublicId,
+          backingSongPublicId: basePrepared.backingSongPublicId,
+          totalDurationSec: basePrepared.durationSec || 31.5,
+          introClipId: process.env.CLOUDINARY_INTRO_CLIP_ID?.trim() || undefined,
+        })
+      : basePrepared.videoUrl;
+
+  const masterId = `master_${basePrepared.candidate.shop}_${basePrepared.candidate.id}_${Date.now().toString(
+    36
+  )}`;
+  const uploadRes = await uploadVideoToCloudinary(transformUrl, masterId, {
+    folder: "yaga-reels-master",
+    dryRun: skipCloudinary,
+    config: cloudinary,
+  });
+
+  if (!uploadRes.ok) {
+    return {
+      ok: false,
+      reason: uploadRes.reason || "Failed to stitch 30s master MP4",
+    };
+  }
+
+  const finalized: PreparedReel = {
+    ...basePrepared,
+    videoUrl:
+      !skipCloudinary && uploadRes.secureUrl ? uploadRes.secureUrl : transformUrl,
+    cloudinaryPublicId: uploadRes.publicId || basePrepared.cloudinaryPublicId,
+    stitched: true,
+    preparedAt: Date.now(),
+  };
+
+  if (!dryRun) {
+    await savePreparedReel(finalized);
+  }
+
+  return { ok: true, prepared: finalized, stitchedNow: !skipCloudinary };
+}
+
+/**
+ * Checks and completes any pending Instagram REELS container that stayed
+ * IN_PROGRESS during the 6:00 AM publish window.
+ */
+export async function finalizePendingInstagramReel(
+  options: { dryRun?: boolean; containerIdOverride?: string } = {}
+): Promise<{
+  ok: boolean;
+  skipped?: boolean;
+  containerId?: string;
+  instagram?: MetaSocialPublishResult;
+  reason?: string;
+}> {
+  const dryRun = Boolean(options.dryRun);
+  const pending = options.containerIdOverride
+    ? ({
+        containerId: options.containerIdOverride.trim(),
+        historyId: "",
+        candidateKey: "",
+        title: "Manual Container",
+        createdAt: Date.now(),
+      } satisfies PendingInstagramReel)
+    : await getPendingInstagramReel();
+
+  if (!pending) {
+    return {
+      ok: true,
+      skipped: true,
+      reason: "No pending Instagram container to finalize.",
+    };
+  }
+
+  const igUserId = process.env.IG_USER_ID?.trim() || "";
+  const socialToken = process.env.META_SOCIAL_TOKEN?.trim() || "";
+
+  const igRes = await finalizeInstagramReelContainer({
+    igUserId,
+    accessToken: socialToken,
+    containerId: pending.containerId,
+    dryRun,
+  });
+
+  if (!dryRun && igRes.ok) {
+    await savePendingInstagramReel(null);
+    if (pending.historyId) {
+      const history = await listReelHistory();
+      const existing = history.find((item) => item.id === pending.historyId);
+      if (existing) {
+        await saveReelHistoryEntry({
+          ...existing,
+          instagram: igRes,
+        });
+      }
+    }
+  } else if (!dryRun && igRes.statusCode === "ERROR") {
+    await savePendingInstagramReel(null);
+  }
+
+  return {
+    ok: igRes.ok || Boolean(igRes.skipped),
+    containerId: pending.containerId,
+    instagram: igRes,
+    ...(igRes.ok ? {} : { reason: igRes.reason }),
+  };
+}
+
+async function sendReelViaWhatsApp(
+  prepared: PreparedReel,
+  settings: ReelsSettings,
+  dryRun: boolean
+): Promise<{ mode: ReelWhatsAppMode; sentCount: number; results: WhatsAppSendResult[] }> {
+  const mode = settings.whatsappMode;
+  if (mode === "none") {
+    return { mode, sentCount: 0, results: [] };
+  }
+
+  const recipients = new Set<string>();
+  const cleanOwner = normalizeWhatsAppPhone(settings.ownerPhone || "");
+  if (cleanOwner.length >= 10) {
+    recipients.add(cleanOwner);
+  }
+
+  if (mode === "active_24h") {
+    const [remoteChats, localChats] = await Promise.all([
+      rtdbGet<Record<string, { profile?: { waId?: string; phone?: string; optedOut?: boolean; lastInboundAt?: number } }>>(
+        "whatsapp/chats"
+      ),
+      listLocalChats(),
+    ]);
+    const now = Date.now();
+    const consider = (p?: { waId?: string; phone?: string; optedOut?: boolean; lastInboundAt?: number }) => {
+      if (!p || p.optedOut) return;
+      const lastIn = Number(p.lastInboundAt) || 0;
+      if (now - lastIn < DAY_MS) {
+        const phone = (p.phone || p.waId || "").replace(/\D/g, "");
+        if (phone.length >= 10) recipients.add(phone);
+      }
+    };
+    for (const c of localChats) consider(c.profile);
+    if (remoteChats && typeof remoteChats === "object") {
+      for (const c of Object.values(remoteChats)) consider(c?.profile);
+    }
+  }
+
+  const results: WhatsAppSendResult[] = [];
+  let sentCount = 0;
+
+  for (const phone of recipients) {
+    const isOwner = phone === cleanOwner;
+    const ownerHeader = isOwner
+      ? `🎬 Today's 6AM Reel Ready! Forward to WhatsApp Status & Channel:\n\n`
+      : "";
+    const msgCaption = `${ownerHeader}${prepared.caption}`.slice(0, 1024);
+    const res = await sendWhatsAppVideo(phone, prepared.videoUrl, msgCaption, dryRun);
+    if (res.ok && !res.skipped) sentCount += 1;
+    results.push(res);
+
+    if (isOwner && res.ok && !res.skipped) {
+      await sendWhatsAppText(
+        phone,
+        `📋 Copy caption for Status / Channel:\n\n${prepared.caption}`,
+        dryRun
+      );
+    }
+  }
+
+  return { mode, sentCount, results };
+}
+
+export async function runDailyReelsPipeline(
+  options: {
+    stage?: "prepare" | "stitch" | "publish" | "ig-finalize" | "all";
+    dryRun?: boolean;
+    renderVideo?: boolean;
+    trigger?: "cron" | "manual";
+  } = {}
+) {
+  const stage = options.stage || "all";
+  const dryRun = Boolean(options.dryRun);
+  const renderVideo = Boolean(options.renderVideo);
+  const trigger = options.trigger || "cron";
+  const settings = await getReelsSettings();
+
+  if (trigger === "cron" && !settings.enabled && !dryRun) {
+    return {
+      ok: true,
+      skipped: true,
+      reason: "Daily Reels Auto-Post is paused in admin settings.",
+    };
+  }
+
+  if (stage === "ig-finalize") {
+    const fin = await finalizePendingInstagramReel({ dryRun });
+    return {
+      ...fin,
+      stage: "ig-finalize",
+      dryRun,
+    };
+  }
+
+  if (stage === "stitch") {
+    const stitchRes = await stitchDailyReel({ dryRun, renderVideo });
+    if (!stitchRes.ok || !stitchRes.prepared) {
+      return {
+        ok: false,
+        stage: "stitch",
+        reason: stitchRes.reason || "Failed to stitch master MP4",
+      };
+    }
+    return {
+      ok: true,
+      stage: "stitch",
+      dryRun,
+      stitchedNow: stitchRes.stitchedNow,
+      prepared: stitchRes.prepared,
+    };
+  }
+
+  const prep = await prepareDailyReel({
+    dryRun,
+    renderVideo,
+    forceRefresh: stage === "prepare" || (stage === "all" && trigger === "manual"),
+  });
+  if (!prep.ok || !prep.prepared) {
+    return {
+      ok: false,
+      stage,
+      reason: prep.reason || "Failed to prepare daily reel",
+    };
+  }
+
+  if (stage === "prepare") {
+    return {
+      ok: true,
+      stage: "prepare",
+      dryRun,
+      prepared: prep.prepared,
+    };
+  }
+
+  // Ensure 3 segments + audio are stitched into static master MP4 before publishing
+  const stitchRes = await stitchDailyReel({
+    dryRun,
+    renderVideo,
+    preparedOverride: prep.prepared,
+  });
+  if (!stitchRes.ok || !stitchRes.prepared) {
+    return {
+      ok: false,
+      stage,
+      reason: stitchRes.reason || "Failed to stitch 30s master reel before publishing",
+    };
+  }
+
+  const prepared = stitchRes.prepared;
+  const igUserId = process.env.IG_USER_ID?.trim() || "";
+  const fbPageId = process.env.FB_PAGE_ID?.trim() || "";
+  const socialToken = process.env.META_SOCIAL_TOKEN?.trim() || "";
+
+  const [instagram, facebook, whatsapp] = await Promise.all([
+    settings.postToInstagram
+      ? publishInstagramReel({
+          igUserId,
+          accessToken: socialToken,
+          videoUrl: prepared.videoUrl,
+          caption: prepared.caption,
+          dryRun,
+        })
+      : Promise.resolve<MetaSocialPublishResult>({
+          ok: true,
+          skipped: true,
+          reason: "Instagram disabled in settings",
+        }),
+    settings.postToFacebook
+      ? publishFacebookReel({
+          fbPageId,
+          accessToken: socialToken,
+          videoUrl: prepared.videoUrl,
+          description: prepared.caption,
+          dryRun,
+        })
+      : Promise.resolve<MetaSocialPublishResult>({
+          ok: true,
+          skipped: true,
+          reason: "Facebook disabled in settings",
+        }),
+    sendReelViaWhatsApp(prepared, settings, dryRun),
+  ]);
+
+  const entry: ReelHistoryEntry = {
+    id: `reel_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+    candidateKey: prepared.candidate.candidateKey,
+    title: prepared.candidate.title,
+    kind: prepared.candidate.kind,
+    shop: prepared.candidate.shop,
+    category: prepared.candidate.category,
+    videoUrl: prepared.videoUrl,
+    caption: prepared.caption,
+    durationSec: prepared.durationSec,
+    themeId: prepared.themeId,
+    skillId: prepared.skillId,
+    songPublicId: prepared.songPublicId,
+    songTitle: prepared.songTitle,
+    renderEngine: prepared.renderEngine,
+    voiceEnabled: prepared.voiceEnabled,
+    dryRun,
+    createdAt: Date.now(),
+    instagram,
+    facebook,
+    whatsapp: {
+      mode: whatsapp.mode,
+      sentCount: whatsapp.sentCount,
+      results: whatsapp.results,
+    },
+  };
+
+  if (!dryRun) {
+    const writes: Array<Promise<unknown>> = [
+      saveReelHistoryEntry(entry),
+      savePreparedReel(null),
+    ];
+    if (
+      instagram &&
+      !instagram.ok &&
+      instagram.containerId &&
+      (instagram.pendingContainer || /IN_PROGRESS/i.test(instagram.reason || ""))
+    ) {
+      writes.push(
+        savePendingInstagramReel({
+          containerId: instagram.containerId,
+          historyId: entry.id,
+          candidateKey: entry.candidateKey,
+          title: entry.title,
+          createdAt: entry.createdAt,
+        })
+      );
+    }
+    await Promise.all(writes);
+  }
+
+  return {
+    ok: true,
+    stage,
+    dryRun,
+    entry,
+  };
+}
+
+export interface StudioRenderJob {
+  candidate: ReelCandidate;
+  showcase: ReelCandidate[];
+  caption: string;
+  skill: SelectedVideoSkill;
+  theme: ReelThemePalette;
+  song: ReelSongClip | null;
+  settings: ReelsSettings;
+  durationSec: number;
+  voiceScript: string;
+  voiceEnabled: boolean;
+  voicePcmBase64?: string;
+}
+
+/**
+ * Builds the complete Motion Studio render manifest used by the Path A
+ * Chrome + FFmpeg worker (GitHub Actions / local studio CLI).
+ */
+export async function buildStudioRenderJob(
+  options: { dryRun?: boolean; includeVoicePcm?: boolean } = {}
+): Promise<{ ok: boolean; job?: StudioRenderJob; reason?: string }> {
+  const [settings, history, candidates, songs] = await Promise.all([
+    getReelsSettings(),
+    listReelHistory(),
+    listReelCandidates(),
+    listReelSongs(),
+  ]);
+  const candidate = pickNextReelCandidate(candidates, settings.sourceMode, history);
+  if (!candidate) {
+    return {
+      ok: false,
+      reason: `No active products/banners with images found for mode "${settings.sourceMode}".`,
+    };
+  }
+
+  const showcase = pickShowcaseSlides(candidate, candidates, settings.sourceMode);
+  const skill = selectVideoEditingSkill({
+    title: candidate.title,
+    category: candidate.category,
+    shop: candidate.shop,
+    kind: candidate.kind,
+    price: candidate.price,
+    mrp: candidate.mrp,
+    skillOverride: settings.skillPreset || "auto",
+    logoOverride: settings.logoVariant || "auto",
+  });
+  const theme = selectReelThemePalette(
+    settings.themePreset && settings.themePreset !== "auto_rotate"
+      ? settings.themePreset
+      : skill.themeDefault
+  );
+  const song = pickNextReelSong(songs, settings, history);
+  const durationSec = Math.min(45, Math.max(30, Number(settings.durationSec) || 31));
+  const voiceEnabled = settings.voiceEnabled !== false;
+  const dryRun = Boolean(options.dryRun);
+
+  const [caption, voiceScript] = await Promise.all([
+    generateReelCaption(candidate, dryRun),
+    voiceEnabled
+      ? generatePromoVoiceScript(
+          {
+            title: candidate.title,
+            category: candidate.category,
+            price: candidate.price,
+            mrp: candidate.mrp,
+            shop: candidate.shop,
+          },
+          showcase.slice(1).map((item) => ({
+            title: item.title,
+            category: item.category,
+            price: item.price,
+            mrp: item.mrp,
+            shop: item.shop,
+          })),
+          dryRun
+        )
+      : Promise.resolve(""),
+  ]);
+
+  let voicePcmBase64: string | undefined;
+  if (voiceEnabled && voiceScript && options.includeVoicePcm !== false && !dryRun) {
+    const pcm = await synthesizeGeminiVoicePcm(
+      voiceScript,
+      settings.voiceName || "Kore",
+      false
+    );
+    if (pcm) voicePcmBase64 = pcm.toString("base64");
+  }
+
+  return {
+    ok: true,
+    job: {
+      candidate,
+      showcase,
+      caption,
+      skill,
+      theme,
+      song,
+      settings,
+      durationSec,
+      voiceScript,
+      voiceEnabled: voiceEnabled && Boolean(voicePcmBase64 || dryRun),
+      voicePcmBase64,
+    },
+  };
+}
+
+/**
+ * Dispatches the Path A GitHub Actions Motion Studio workflow when GITHUB_REPO
+ * and GITHUB_ACTIONS_TOKEN are configured.
+ */
+export async function dispatchGitHubRenderWorkflow(options: {
+  mode?: "prepare" | "dry_run" | "publish";
+  workflowFile?: string;
+} = {}): Promise<{ ok: boolean; dispatched?: boolean; reason?: string; actionsUrl?: string }> {
+  const repo = process.env.GITHUB_REPO?.trim() || "";
+  const token = process.env.GITHUB_ACTIONS_TOKEN?.trim() || "";
+  if (!repo || !token) {
+    return {
+      ok: false,
+      dispatched: false,
+      reason: "GITHUB_REPO or GITHUB_ACTIONS_TOKEN not configured on Vercel.",
+    };
+  }
+  const workflow = options.workflowFile || "daily-reels-render.yml";
+  const branch = process.env.GITHUB_BRANCH?.trim() || "main";
+  const mode = options.mode || "prepare";
+
+  try {
+    const res = await fetch(
+      `https://api.github.com/repos/${repo}/actions/workflows/${workflow}/dispatches`,
+      {
+        method: "POST",
+        headers: {
+          Accept: "application/vnd.github+json",
+          Authorization: `Bearer ${token}`,
+          "User-Agent": "YagaGroup-Platform",
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify({
+          ref: branch,
+          inputs: { mode },
+        }),
+      }
+    );
+    if (!res.ok) {
+      const txt = await res.text().catch(() => "");
+      return {
+        ok: false,
+        dispatched: false,
+        reason: `GitHub Actions dispatch failed (${res.status}): ${txt.slice(0, 180)}`,
+      };
+    }
+    return {
+      ok: true,
+      dispatched: true,
+      actionsUrl: `https://github.com/${repo}/actions/workflows/${workflow}`,
+    };
+  } catch (err) {
+    return {
+      ok: false,
+      dispatched: false,
+      reason: err instanceof Error ? err.message : "GitHub dispatch request failed",
+    };
+  }
+}
