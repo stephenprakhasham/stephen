@@ -552,8 +552,7 @@
     flex-direction: column;
     align-items: center;
     justify-content: center;
-    background: radial-gradient(circle at 50% 45%, rgba(20,10,32,0.52), rgba(5,3,9,0.78) 78%);
-    backdrop-filter: blur(8px);
+    background: radial-gradient(circle at 50% 45%, rgba(20,10,32,0.72), rgba(5,3,9,0.88) 78%);
   }
   #introLogoTitle {
     margin-top: 22px;
@@ -743,6 +742,24 @@
   let PARTICLES = [];
   let BPM = 128;
   let lastPhraseKey = "";
+  let FX_CTX = null;
+  let BOKEH_SPRITE = null;
+  let FLARE_SPRITE = null;
+
+  function buildGlowSprite(size, innerColor, outerColor) {
+    const c = document.createElement("canvas");
+    c.width = size;
+    c.height = size;
+    const x = c.getContext("2d");
+    const r = size / 2;
+    const g = x.createRadialGradient(r, r, 0, r, r, r);
+    g.addColorStop(0, innerColor);
+    if (outerColor) g.addColorStop(0.45, outerColor);
+    g.addColorStop(1, "transparent");
+    x.fillStyle = g;
+    x.fillRect(0, 0, size, size);
+    return c;
+  }
 
   function setImg(el, src) {
     if (el && src && el.dataset.src !== src) {
@@ -754,13 +771,16 @@
     if (el && el.textContent !== txt) el.textContent = txt;
   }
 
-  function initParticles(style) {
+  function initParticles(style, highlight, accent) {
+    FX_CTX = document.getElementById("fxCanvas").getContext("2d");
+    BOKEH_SPRITE = buildGlowSprite(64, highlight || "#fde047", null);
+    FLARE_SPRITE = buildGlowSprite(400, (highlight || "#fde047") + "44", (accent || "#ff7900") + "18");
     PARTICLES = [];
-    for (let i = 0; i < 84; i++) {
+    for (let i = 0; i < 64; i++) {
       PARTICLES.push({
         x: (i * 197.3) % 1080,
         y: (i * 313.7) % 1920,
-        r: style === "gold_bokeh" ? 8 + (i % 20) : 2.8 + (i % 7),
+        r: style === "gold_bokeh" ? 8 + (i % 18) : 2.8 + (i % 7),
         vy: style === "ember_spark" ? -78 - (i % 90) : -46 - (i % 65),
         vx: ((i % 7) - 3) * 14,
         alpha: 0.2 + ((i % 10) * 0.055),
@@ -821,82 +841,58 @@
       (sk.discountPct && sk.discountPct >= 5) ? `FLAT ${sk.discountPct}% OFF` : "COD AVAILABLE"
     );
 
-    initParticles(sk.lightLeakStyle || "gold_bokeh");
+    initParticles(sk.lightLeakStyle || "gold_bokeh", th.highlight || "#fde047", th.accent || "#ff7900");
     return CUT_TIMES;
   };
 
   function renderVfxCanvas(t, dtCut, style, highlight, accent, cameraMotion) {
-    const ctx = document.getElementById("fxCanvas").getContext("2d");
+    const ctx = FX_CTX || document.getElementById("fxCanvas").getContext("2d");
     ctx.clearRect(0, 0, 1080, 1920);
 
-    // 1. Bokeh / Sparks / Dust
+    // 1. Pre-rendered Sprite Bokeh / Sparks (0 gradient allocations per frame)
+    const isOrb = style === "gold_bokeh" || style === "ember_spark";
     for (const p of PARTICLES) {
       const px = ((p.x + p.vx * t) % 1080 + 1080) % 1080;
       const py = ((p.y + p.vy * t) % 1920 + 1920) % 1920;
-      ctx.save();
       ctx.globalAlpha = p.alpha * (0.65 + 0.35 * Math.sin(t * 2.8 + p.x));
-      if (style === "gold_bokeh" || style === "ember_spark") {
-        const g = ctx.createRadialGradient(px, py, 0, px, py, p.r * 2.4);
-        g.addColorStop(0, highlight);
-        g.addColorStop(1, "transparent");
-        ctx.fillStyle = g;
-        ctx.beginPath();
-        ctx.arc(px, py, p.r * 2.4, 0, Math.PI * 2);
-        ctx.fill();
+      if (isOrb && BOKEH_SPRITE) {
+        const d = p.r * 4.4;
+        ctx.drawImage(BOKEH_SPRITE, px - d * 0.5, py - d * 0.5, d, d);
       } else {
         ctx.fillStyle = accent;
         ctx.fillRect(px, py, p.r, p.r * 2.6);
       }
-      ctx.restore();
     }
+    ctx.globalAlpha = 1;
 
     // 2. Skill-specific studio FX
     if (cameraMotion === "whip_snap_zoom" && t >= 0.95 && dtCut < 0.28) {
-      // Anime/Viral Radial Speed Lines on Whip Cut
       const k = 1 - dtCut / 0.28;
-      ctx.save();
       ctx.strokeStyle = highlight;
-      ctx.globalAlpha = 0.38 * k;
+      ctx.globalAlpha = 0.36 * k;
       ctx.lineWidth = 3;
-      for (let i = 0; i < 24; i++) {
-        const a = (i / 24) * Math.PI * 2 + Math.floor(t * 2) * 0.2;
-        ctx.beginPath();
+      ctx.beginPath();
+      for (let i = 0; i < 20; i++) {
+        const a = (i / 20) * Math.PI * 2 + Math.floor(t * 2) * 0.2;
         ctx.moveTo(540 + Math.cos(a) * 320, 910 + Math.sin(a) * 320);
         ctx.lineTo(540 + Math.cos(a) * 760, 910 + Math.sin(a) * 760);
-        ctx.stroke();
       }
-      ctx.restore();
+      ctx.stroke();
+      ctx.globalAlpha = 1;
     } else if (cameraMotion === "macro_pan_crop") {
-      // Sweeping Cyan Cyber Scanner Beam
       const scanY = 470 + ((t * 240) % 860);
-      const sg = ctx.createLinearGradient(0, scanY - 30, 0, scanY + 30);
-      sg.addColorStop(0, "transparent");
-      sg.addColorStop(0.5, highlight + "55");
-      sg.addColorStop(1, "transparent");
-      ctx.fillStyle = sg;
-      ctx.fillRect(64, scanY - 30, 952, 60);
-    } else if (cameraMotion === "drone_orbital_glide") {
-      // Warm Golden Volumetric Lens Flare Orb drifting slowly
+      ctx.fillStyle = highlight + "33";
+      ctx.fillRect(64, scanY - 12, 952, 24);
+    } else if (cameraMotion === "drone_orbital_glide" && FLARE_SPRITE) {
       const lx = 540 + Math.sin(t * 0.7) * 320;
       const ly = 580 + Math.cos(t * 0.5) * 220;
-      const fg = ctx.createRadialGradient(lx, ly, 10, lx, ly, 360);
-      fg.addColorStop(0, highlight + "44");
-      fg.addColorStop(0.45, accent + "18");
-      fg.addColorStop(1, "transparent");
-      ctx.fillStyle = fg;
-      ctx.beginPath();
-      ctx.arc(lx, ly, 360, 0, Math.PI * 2);
-      ctx.fill();
+      ctx.drawImage(FLARE_SPRITE, lx - 320, ly - 320, 640, 640);
     }
 
-    // 3. Sweeping studio light leak bar
+    // 3. Fast studio light sweep band
     const sweepX = ((t * 320) % 1850) - 380;
-    const lg = ctx.createLinearGradient(sweepX, 0, sweepX + 380, 1920);
-    lg.addColorStop(0, "transparent");
-    lg.addColorStop(0.5, accent + "24");
-    lg.addColorStop(1, "transparent");
-    ctx.fillStyle = lg;
-    ctx.fillRect(0, 0, 1080, 1920);
+    ctx.fillStyle = accent + "14";
+    ctx.fillRect(sweepX, 0, 260, 1920);
   }
 
   function updateKineticCaption(phrase, activeWordIdx) {
