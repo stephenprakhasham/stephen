@@ -410,7 +410,7 @@ async function saveReelHistoryEntry(entry: ReelHistoryEntry): Promise<void> {
   ]);
 }
 
-async function getPreparedReel(): Promise<PreparedReel | null> {
+export async function getPreparedReel(): Promise<PreparedReel | null> {
   const [local, remote] = await Promise.all([
     readLocalReelsState(),
     rtdbGet<PreparedReel>("marketing/reelsPrepared"),

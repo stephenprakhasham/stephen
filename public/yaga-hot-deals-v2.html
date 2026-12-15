@@ -3694,7 +3694,7 @@ function renderReelSongPlaylist(songs, pinnedId){
   });
 }
 
-function renderReelsPreview(candidate, caption, lastMp4, voiceScript, predictedSkill, nextSong){
+function renderReelsPreview(candidate, caption, lastMp4, voiceScript, predictedSkill, nextSong, prepared){
   const box = $("reelsNextPreview"); if(!box) return;
   if(!candidate){
     box.innerHTML = '<p style="margin:0;color:#6f6b70">No active products or banners with images matched the selected source.</p>';
@@ -3706,12 +3706,16 @@ function renderReelsPreview(candidate, caption, lastMp4, voiceScript, predictedS
   const skillHtml = predictedSkill
     ? `<div style="margin-bottom:8px;padding:7px 10px;border-radius:8px;background:#eef2ff;border:1px solid #c7d2fe;font-size:12px;color:#3730a3"><b>🎬 Director Skill:</b> ${esc(predictedSkill.name)} (${esc(predictedSkill.selectionReason || "")})${nextSong ? " · <b>🎵 Song:</b> " + esc(nextSong.title) : ""}</div>`
     : "";
+  const preparedBadge = prepared && prepared.videoUrl
+    ? `<div style="margin-bottom:8px;padding:8px 10px;border-radius:8px;background:#dcfce7;border:1px solid #86efac;font-size:12px;color:#14532d"><b>✅ Prepared MP4 Ready for 6:00 AM IST:</b> ${esc(prepared.skillName || prepared.skillId || "Cinema V3")}${prepared.songTitle ? " · 🎵 " + esc(prepared.songTitle) : ""} · Voice: ${prepared.voiceEnabled ? "ON" : "OFF"}</div>`
+    : "";
   box.innerHTML =
     `<div style="display:flex;gap:12px;align-items:center;margin-bottom:10px">` +
       `<img src="${esc(candidate.imageUrl)}" alt="${esc(candidate.title)}" style="width:82px;height:82px;object-fit:cover;border-radius:10px;border:1px solid #e6ddd2">` +
       `<div><div style="font-weight:800;color:#1a1a2e">${esc(candidate.title)}</div>` +
       `<div style="font-size:12px;color:#6f6b70">${candidate.shop==="wholesale"?"Wholesale":"Hot Deals"} · ${esc(candidate.kind)} · ${esc(candidate.category)}</div>${priceLine}</div>` +
     `</div>` +
+    preparedBadge +
     skillHtml +
     (voiceScript ? `<div style="margin-bottom:8px;padding:8px 10px;border-radius:8px;background:#f0fdf4;border:1px solid #bbf7d0;font-size:12px;color:#166534"><b>🎙️ AI Voiceover Script:</b> ${esc(voiceScript)}</div>` : "") +
     (lastMp4 ? `<div style="margin-bottom:8px"><video src="${esc(lastMp4)}" controls playsinline style="width:100%;max-height:320px;border-radius:10px;background:#000"></video><div style="margin-top:4px"><a href="${esc(lastMp4)}" target="_blank" rel="noopener" style="color:#2563eb;font-weight:700;font-size:12.5px">▶ Open Generated 30s+ MP4 in New Tab</a></div></div>` : "") +
@@ -3802,7 +3806,12 @@ async function refreshReelsAdmin(){
       }
     }
     renderReelSongPlaylist(data.songs || [], data.settings?.pinnedSongId);
-    renderReelsPreview(data.nextCandidate, data.nextCaptionPreview, "", "", data.predictedSkill, data.nextSong);
+    const prep = data.prepared || null;
+    const previewCandidate = (prep && prep.candidate) || data.nextCandidate;
+    const previewCaption = (prep && prep.caption) || data.nextCaptionPreview;
+    const previewVideo = (prep && prep.videoUrl) || (data.history && data.history[0] && data.history[0].videoUrl) || "";
+    const previewVoice = (prep && prep.voiceScript) || "";
+    renderReelsPreview(previewCandidate, previewCaption, previewVideo, previewVoice, data.predictedSkill, data.nextSong, prep);
     renderReelsHistory(data.history || []);
   }catch(err){
     showReelsNotice("Network error while loading Reels Auto-Post.");

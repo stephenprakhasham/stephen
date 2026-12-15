@@ -19,6 +19,7 @@ import {
   dispatchGitHubRenderWorkflow,
   getMetaSocialStatus,
   getPendingInstagramReel,
+  getPreparedReel,
   getReelsSettings,
   listReelCandidates,
   listReelHistory,
@@ -54,12 +55,13 @@ export async function GET(req: Request) {
     return unauthorizedOrError(err);
   }
 
-  const [settings, history, candidates, pendingIg, songs] = await Promise.all([
+  const [settings, history, candidates, pendingIg, songs, prepared] = await Promise.all([
     getReelsSettings(),
     listReelHistory(),
     listReelCandidates(),
     getPendingInstagramReel(),
     listReelSongs(),
+    getPreparedReel(),
   ]);
   const nextCandidate = pickNextReelCandidate(candidates, settings.sourceMode, history);
   const predictedSkill = nextCandidate
@@ -87,6 +89,7 @@ export async function GET(req: Request) {
     skills: listVideoEditingSkills(),
     songs,
     nextSong,
+    prepared,
     pendingIg,
     history,
   });
