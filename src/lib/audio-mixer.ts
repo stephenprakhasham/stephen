@@ -1,5 +1,3 @@
-import { MsEdgeTTS, OUTPUT_FORMAT } from "msedge-tts";
-
 export type ReelAudioStyle = "tamil_kuthu" | "flash_sfx" | "pop_groove" | "custom";
 export type GeminiVoiceName = "Kore" | "Puck" | "Aoede" | "Fenrir";
 export type TamilNeuralVoiceName = "ta-IN-PallaviNeural" | "ta-IN-ValluvarNeural";
@@ -295,11 +293,13 @@ export async function synthesizeEdgeNeuralTamilMp3(
   const safeVoice: TamilNeuralVoiceName =
     voice === "ta-IN-ValluvarNeural" ? "ta-IN-ValluvarNeural" : "ta-IN-PallaviNeural";
 
-  let tts: MsEdgeTTS | null = null;
+  let closeTts = () => {};
   try {
-    tts = new MsEdgeTTS();
+    const { MsEdgeTTS, OUTPUT_FORMAT } = await import("msedge-tts");
+    const instance = new MsEdgeTTS();
+    closeTts = () => instance.close();
     await Promise.race([
-      tts.setMetadata(safeVoice, OUTPUT_FORMAT.AUDIO_24KHZ_48KBITRATE_MONO_MP3),
+      instance.setMetadata(safeVoice, OUTPUT_FORMAT.AUDIO_24KHZ_48KBITRATE_MONO_MP3),
       new Promise<never>((_, reject) =>
         setTimeout(() => reject(new Error("Edge TTS metadata timeout")), timeoutMs)
       ),
@@ -313,7 +313,7 @@ export async function synthesizeEdgeNeuralTamilMp3(
         done = true;
         clearTimeout(timer);
         try {
-          tts?.close();
+          closeTts();
         } catch {
           // ignore close errors
         }
@@ -321,7 +321,7 @@ export async function synthesizeEdgeNeuralTamilMp3(
       };
 
       const timer = setTimeout(() => finish(null), timeoutMs);
-      const { audioStream } = tts!.toStream(spoken, { rate: safeRate });
+      const { audioStream } = instance.toStream(spoken, { rate: safeRate });
       audioStream.on("data", (c: Buffer) => {
         if (Buffer.isBuffer(c) && c.length > 0) chunks.push(c);
       });
@@ -337,7 +337,7 @@ export async function synthesizeEdgeNeuralTamilMp3(
       err instanceof Error ? err.message : String(err)
     );
     try {
-      tts?.close();
+      closeTts();
     } catch {
       // ignore
     }
