@@ -327,7 +327,7 @@ async function main() {
   job.showcase = hydratedItems;
   job.candidate = { ...job.candidate, dataUrl: hydratedItems[0]?.dataUrl || job.candidate.imageUrl };
 
-  const fps = 30;
+  const fps = 24;
   const durationSec = Number(job.durationSec) || 31.5;
   const totalFrames = Math.round(durationSec * fps);
 
@@ -432,10 +432,13 @@ async function main() {
       }, t);
       const { data: jpgB64 } = await cdp.send("Page.captureScreenshot", {
         format: "jpeg",
-        quality: 85,
+        quality: 82,
         optimizeForSpeed: true,
         fromSurface: true,
       });
+      if (f > 0 && f % 144 === 0) {
+        console.log(`[studio] Progress: ${f}/${totalFrames} frames (${Math.round((f / totalFrames) * 100)}%)`);
+      }
       const jpg = Buffer.from(jpgB64, "base64");
       if (frameCheckpoints.has(f)) {
         const png = await page.screenshot({ type: "png" });
