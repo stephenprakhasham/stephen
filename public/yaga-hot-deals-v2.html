@@ -4021,6 +4021,8 @@ if($("reelFinalizeIgBtn")){
         if(Array.isArray(data.history)) renderReelsHistory(data.history);
       }else{
         showReelsNotice(data.reason || (data.instagram && data.instagram.reason) || "Instagram finalize did not complete yet.");
+        if(!data.pendingIg) $("reelFinalizeIgBtn").classList.add("hidden");
+        if(Array.isArray(data.history)) renderReelsHistory(data.history);
       }
     }finally{
       setReelsBusy(false);

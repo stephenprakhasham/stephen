@@ -139,13 +139,20 @@ async function pollAndPublishInstagramContainer(opts: {
   );
   const publishData = (await publishRes.json().catch(() => ({}))) as {
     id?: string;
-    error?: { message?: string };
+    error?: { message?: string; code?: number; error_subcode?: number; error_user_msg?: string };
   };
   if (!publishRes.ok || !publishData.id) {
+    const errSub = publishData.error?.error_subcode;
+    const errCode = publishData.error?.code;
+    const isFatalPublish = errSub === 2207085 || errCode === -1;
+    const reason = isFatalPublish
+      ? "Instagram media_publish rejected (Meta 2207085 Fatal): assign this Instagram account's linked Facebook Page to your System User in Meta Business Suite → Connected Assets."
+      : publishData.error?.message || `IG media_publish failed (${publishRes.status})`;
     return {
       ok: false,
+      ...(isFatalPublish ? { statusCode: "ERROR" } : {}),
       containerId,
-      reason: publishData.error?.message || `IG media_publish failed (${publishRes.status})`,
+      reason,
       raw: publishData,
     };
   }

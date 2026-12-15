@@ -1284,6 +1284,16 @@ export async function finalizePendingInstagramReel(
     }
   } else if (!dryRun && igRes.statusCode === "ERROR") {
     await savePendingInstagramReel(null);
+    if (pending.historyId) {
+      const history = await listReelHistory();
+      const existing = history.find((item) => item.id === pending.historyId);
+      if (existing) {
+        await saveReelHistoryEntry({
+          ...existing,
+          instagram: igRes,
+        });
+      }
+    }
   }
 
   return {
