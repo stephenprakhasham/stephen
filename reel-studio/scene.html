@@ -27,13 +27,12 @@
   }
   #bgBlurWrap {
     position: absolute;
-    inset: -160px;
+    inset: -120px;
     overflow: hidden;
-    filter: blur(48px) saturate(1.65) brightness(0.44);
     transform-origin: center center;
     will-change: transform;
   }
-  #bgBlurImg { width: 100%; height: 100%; object-fit: cover; }
+  #bgBlurCanvas { width: 100%; height: 100%; display: block; object-fit: cover; }
   #bgShade {
     position: absolute;
     inset: 0;
@@ -588,7 +587,7 @@
 </head>
 <body>
 <div id="stage">
-  <div id="bgBlurWrap"><img id="bgBlurImg" alt="" /></div>
+  <div id="bgBlurWrap"><canvas id="bgBlurCanvas" width="270" height="480"></canvas></div>
   <div id="bgShade"></div>
   <canvas id="fxCanvas" width="1080" height="1920"></canvas>
 
@@ -745,6 +744,37 @@
   let FX_CTX = null;
   let BOKEH_SPRITE = null;
   let FLARE_SPRITE = null;
+  let LAST_BLUR_SRC = "";
+  const BLUR_CACHE = new Map();
+
+  function updateBlurredBg(src) {
+    if (!src || src === LAST_BLUR_SRC) return;
+    const canvas = document.getElementById("bgBlurCanvas");
+    if (!canvas) return;
+    const ctx = canvas.getContext("2d");
+    if (BLUR_CACHE.has(src)) {
+      LAST_BLUR_SRC = src;
+      ctx.drawImage(BLUR_CACHE.get(src), 0, 0);
+      return;
+    }
+    const drawBlurred = (img) => {
+      const off = document.createElement("canvas");
+      off.width = 270;
+      off.height = 480;
+      const octx = off.getContext("2d");
+      octx.filter = "blur(14px) saturate(1.65) brightness(0.44)";
+      octx.drawImage(img, 0, 0, 270, 480);
+      BLUR_CACHE.set(src, off);
+      LAST_BLUR_SRC = src;
+      ctx.drawImage(off, 0, 0);
+    };
+    const img = document.createElement("img");
+    img.onload = () => drawBlurred(img);
+    img.src = src;
+    if (img.complete && img.naturalWidth) {
+      drawBlurred(img);
+    }
+  }
 
   function buildGlowSprite(size, innerColor, outerColor) {
     const c = document.createElement("canvas");
@@ -989,7 +1019,7 @@
 
     const activeItem = t < 0.95 ? hero : items[cutIdx % items.length];
     const prevItem = items[(Math.max(0, cutIdx - 1)) % items.length];
-    setImg(document.getElementById("bgBlurImg"), activeItem.dataUrl);
+    updateBlurredBg(activeItem.dataUrl);
 
     if (showBento) {
       outCard.style.display = "none";
