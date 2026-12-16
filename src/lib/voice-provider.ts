@@ -85,9 +85,9 @@ export function buildTamilGreetingPrompt(input: {
   const summary = (input.productSummary || "உங்கள் பொருட்கள்").trim();
   const total = formatApprovedInr(input.approvedOrderTotal);
   return (
-    `வணக்கம் ${name}! யாகா ஹாட் டீல்ஸ்ல இருந்து பேசுறோம். ` +
-    `உங்க ஆர்டர்: ${summary}, மொத்தம் ${total}. ` +
-    `இந்த ஆர்டரை Confirm பண்ணலாமா? ஆமாம் சொல்லுங்க, இல்லனா COD பத்தி கேளுங்க.`
+    `வணக்கம் ${name}! யாகா ஹாட் டீல்ஸ்ல இருந்து பேசுறோங்க. ` +
+    `நீங்க ஆர்டர் பண்ணியிருக்க ${summary}, மொத்த தொகை ${total}. ` +
+    `இந்த ஆர்டரை கன்ஃபார்ம் பண்ணலாமா? ஆமாம் சொல்லுங்க, இல்லனா கேஷ் ஆன் டெலிவரி பத்தி கேளுங்க.`
   );
 }
 

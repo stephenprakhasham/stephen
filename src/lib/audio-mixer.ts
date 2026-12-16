@@ -1,3 +1,5 @@
+import crypto from "node:crypto";
+
 export type ReelAudioStyle = "tamil_kuthu" | "flash_sfx" | "pop_groove" | "custom";
 export type GeminiVoiceName = "Kore" | "Puck" | "Aoede" | "Fenrir";
 export type ReelVoiceName = GeminiVoiceName | "tamil_female" | "tamil_male";
@@ -314,9 +316,183 @@ function prepareNativeTamilNeuralText(raw: string): string {
     .replace(/₹\s*([\d,]+)/g, (_, n) => `${n.replace(/,/g, "")} ரூபாய் `)
     .replace(/[×x]\s*1\b/gi, " ஒரு பீஸ் ")
     .replace(/[×x]\s*(\d+)/gi, " $1 பீஸ் ")
+    .replace(/YAGA\s+HOT\s+DEALS[- ]?லிருந்து/gi, "யாகா ஹாட் டீல்ஸ்ல இருந்து ")
+    .replace(/YAGA\s+HOT\s+DEALS/gi, "யாகா ஹாட் டீல்ஸ் ")
+    .replace(/Cash\s+on\s+Delivery\s*\(COD\)/gi, "கேஷ் ஆன் டெலிவரி")
+    .replace(/\bCOD\b/gi, "கேஷ் ஆன் டெலிவரி")
+    .replace(/\bUPI\b/gi, "யூ பி ஐ")
+    .replace(/\bGPay\b/gi, "ஜிபே")
+    .replace(/\bWhatsApp\b/gi, "வாட்ஸ்அப்")
+    .replace(/\bConfirm\b/gi, "கன்ஃபார்ம்")
+    .replace(/\bFree\s+Delivery\b/gi, "ஃப்ரீ டெலிவரி")
     .replace(/['"()•*]/g, " ")
     .replace(/\s+/g, " ")
     .trim();
+}
+
+let cachedGcpTtsToken: { accessToken: string; expiresAt: number } | null = null;
+
+interface ServiceAccountCreds {
+  client_email: string;
+  private_key: string;
+  token_uri?: string;
+}
+
+function loadGcpServiceAccountFromEnv(): ServiceAccountCreds | null {
+  const raw =
+    process.env.GOOGLE_CLOUD_TTS_SERVICE_ACCOUNT_JSON?.trim() ||
+    process.env.FIREBASE_SERVICE_ACCOUNT_JSON?.trim() ||
+    process.env.GCP_SERVICE_ACCOUNT_JSON?.trim() ||
+    "";
+  if (raw) {
+    try {
+      const jsonStr = raw.startsWith("{")
+        ? raw
+        : Buffer.from(raw, "base64").toString("utf8");
+      const parsed = JSON.parse(jsonStr) as Partial<ServiceAccountCreds>;
+      if (parsed.client_email && parsed.private_key) {
+        return {
+          client_email: parsed.client_email,
+          private_key: parsed.private_key.replace(/\\n/g, "\n"),
+          token_uri: parsed.token_uri || "https://oauth2.googleapis.com/token",
+        };
+      }
+    } catch {
+      console.warn("[audio-mixer] Invalid GCP Service Account JSON in env.");
+    }
+  }
+  const email = process.env.GOOGLE_SERVICE_ACCOUNT_EMAIL?.trim() || "";
+  const pk = process.env.GOOGLE_SERVICE_ACCOUNT_PRIVATE_KEY?.trim() || "";
+  if (email && pk) {
+    return {
+      client_email: email,
+      private_key: pk.replace(/\\n/g, "\n"),
+      token_uri: "https://oauth2.googleapis.com/token",
+    };
+  }
+  return null;
+}
+
+async function resolveGoogleCloudTtsBearer(): Promise<string | null> {
+  const direct = process.env.GOOGLE_CLOUD_TTS_ACCESS_TOKEN?.trim();
+  if (direct) return direct;
+
+  if (cachedGcpTtsToken && cachedGcpTtsToken.expiresAt - Date.now() > 60_000) {
+    return cachedGcpTtsToken.accessToken;
+  }
+
+  const creds = loadGcpServiceAccountFromEnv();
+  if (!creds) return null;
+
+  try {
+    const nowSec = Math.floor(Date.now() / 1000);
+    const header = Buffer.from(JSON.stringify({ alg: "RS256", typ: "JWT" })).toString("base64url");
+    const tokenUri = creds.token_uri || "https://oauth2.googleapis.com/token";
+    const claim = Buffer.from(
+      JSON.stringify({
+        iss: creds.client_email,
+        scope: "https://www.googleapis.com/auth/cloud-platform",
+        aud: tokenUri,
+        iat: nowSec,
+        exp: nowSec + 3600,
+      })
+    ).toString("base64url");
+    const signingInput = `${header}.${claim}`;
+    const signature = crypto
+      .createSign("RSA-SHA256")
+      .update(signingInput)
+      .sign(creds.private_key, "base64url");
+    const jwt = `${signingInput}.${signature}`;
+
+    const res = await fetch(tokenUri, {
+      method: "POST",
+      headers: { "Content-Type": "application/x-www-form-urlencoded" },
+      signal: AbortSignal.timeout(6000),
+      body: new URLSearchParams({
+        grant_type: "urn:ietf:params:oauth:grant-type:jwt-bearer",
+        assertion: jwt,
+      }),
+    });
+    if (!res.ok) {
+      console.warn(`[audio-mixer] GCP OAuth token HTTP ${res.status}`);
+      return null;
+    }
+    const data = (await res.json()) as { access_token?: string; expires_in?: number };
+    if (!data.access_token) return null;
+    cachedGcpTtsToken = {
+      accessToken: data.access_token,
+      expiresAt: Date.now() + (Number(data.expires_in) || 3500) * 1000,
+    };
+    return data.access_token;
+  } catch (err) {
+    console.warn(
+      "[audio-mixer] GCP Service Account token exchange failed:",
+      err instanceof Error ? err.message : String(err)
+    );
+    return null;
+  }
+}
+
+/**
+ * Synthesizes natural native Tamil Nadu MP3 speech using Google Cloud
+ * Text-to-Speech `Chirp 3: HD` (`ta-IN-Chirp3-HD-*`, 1M chars/month free tier).
+ */
+export async function synthesizeGoogleChirp3TamilMp3(
+  text: string,
+  options: { voiceName?: string; speakingRate?: number; timeoutMs?: number } = {}
+): Promise<Buffer | null> {
+  const spoken = prepareNativeTamilNeuralText(text);
+  if (!spoken) return null;
+
+  const bearer = await resolveGoogleCloudTtsBearer();
+  if (!bearer) return null;
+
+  const voiceName =
+    process.env.GOOGLE_CHIRP3_TAMIL_VOICE?.trim() ||
+    options.voiceName ||
+    "ta-IN-Chirp3-HD-Kore";
+  const envRate = Number(process.env.GOOGLE_CHIRP3_SPEAKING_RATE);
+  const speakingRate = Math.min(
+    2.0,
+    Math.max(0.75, Number.isFinite(envRate) && envRate > 0 ? envRate : options.speakingRate ?? 1.15)
+  );
+
+  try {
+    const res = await fetch("https://texttospeech.googleapis.com/v1/text:synthesize", {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        Authorization: `Bearer ${bearer}`,
+      },
+      signal: AbortSignal.timeout(options.timeoutMs ?? 8000),
+      body: JSON.stringify({
+        input: { text: spoken },
+        voice: {
+          languageCode: "ta-IN",
+          name: voiceName,
+        },
+        audioConfig: {
+          audioEncoding: "MP3",
+          speakingRate,
+        },
+      }),
+    });
+    if (!res.ok) {
+      const errTxt = await res.text().catch(() => "");
+      console.warn(`[audio-mixer] Google Chirp3 HD HTTP ${res.status}: ${errTxt.slice(0, 180)}`);
+      return null;
+    }
+    const data = (await res.json()) as { audioContent?: string };
+    if (!data.audioContent) return null;
+    const buf = Buffer.from(data.audioContent, "base64");
+    return buf.length > 0 ? buf : null;
+  } catch (err) {
+    console.warn(
+      "[audio-mixer] Google Chirp3 HD request failed:",
+      err instanceof Error ? err.message : String(err)
+    );
+    return null;
+  }
 }
 
 /**
@@ -326,13 +502,13 @@ function prepareNativeTamilNeuralText(raw: string): string {
 export async function synthesizeEdgeNeuralTamilMp3(
   text: string,
   voice: TamilNeuralVoiceName = "ta-IN-PallaviNeural",
-  rate = "+22%",
+  rate = "+28%",
   timeoutMs = 8500
 ): Promise<Buffer | null> {
   const spoken = prepareNativeTamilNeuralText(text);
   if (!spoken) return null;
 
-  const safeRate = /^[+-]?\d{1,2}%$/.test(rate) ? rate : "+22%";
+  const safeRate = /^[+-]?\d{1,2}%$/.test(rate) ? rate : "+28%";
   const safeVoice: TamilNeuralVoiceName =
     voice === "ta-IN-ValluvarNeural" ? "ta-IN-ValluvarNeural" : "ta-IN-PallaviNeural";
 
@@ -391,24 +567,37 @@ export async function synthesizeEdgeNeuralTamilMp3(
 /**
  * Generates fast conversational Tamil + Indian-English audio.
  * Priority:
- *  1. Native Tamil Neural TTS (`ta-IN-PallaviNeural` / `ta-IN-ValluvarNeural` at +22% speed)
- *  2. Optional Gemini studio TTS if `VOICE_USE_GEMINI_TTS === "true"`
- *  3. Bilingual `translate_tts` (`ta` + `en-IN`) fallback
+ *  1. Google Cloud `Chirp 3: HD` (`ta-IN-Chirp3-HD-*`, 1M chars/month free)
+ *  2. Native Tamil Neural TTS (`ta-IN-PallaviNeural` / `ta-IN-ValluvarNeural` at +28% speed)
+ *  3. Optional Gemini studio TTS if `VOICE_USE_GEMINI_TTS === "true"`
+ *  4. Bilingual `translate_tts` (`ta` + `en-IN`) fallback
  */
 export async function synthesizeFastTamilSpeechDataUri(
   text: string,
   options: { voice?: TamilNeuralVoiceName; rate?: string } = {}
 ): Promise<{
   audioUri: string | null;
-  engine: "edge_neural" | "gemini_tts" | "translate_tts" | "none";
+  engine: "google_chirp3_hd" | "edge_neural" | "gemini_tts" | "translate_tts" | "none";
 }> {
   const clean = String(text || "").trim();
   if (!clean) return { audioUri: null, engine: "none" };
 
+  const chirpVoice =
+    options.voice === "ta-IN-ValluvarNeural"
+      ? "ta-IN-Chirp3-HD-Charon"
+      : process.env.GOOGLE_CHIRP3_TAMIL_VOICE?.trim() || "ta-IN-Chirp3-HD-Kore";
+  const chirpBuf = await synthesizeGoogleChirp3TamilMp3(clean, { voiceName: chirpVoice });
+  if (chirpBuf) {
+    return {
+      audioUri: `data:audio/mpeg;base64,${chirpBuf.toString("base64")}`,
+      engine: "google_chirp3_hd",
+    };
+  }
+
   const neuralBuf = await synthesizeEdgeNeuralTamilMp3(
     clean,
     options.voice || "ta-IN-PallaviNeural",
-    options.rate || "+22%"
+    options.rate || "+28%"
   );
   if (neuralBuf) {
     return {
@@ -442,27 +631,34 @@ export async function synthesizeFastTamilSpeechDataUri(
 }
 
 /**
- * Generates native Tamil MP3 (`audio/mpeg`) speech bytes compatible with Meta
- * WhatsApp Cloud API `/media` uploads (Edge Neural Tamil first, bilingual GTTS fallback).
+ * Generates native Tamil MP3 (`audio/mpeg`) speech bytes + engine metadata compatible
+ * with Meta WhatsApp Cloud API `/media` uploads:
+ * Google Cloud Chirp 3 HD -> Edge Neural (+28%) -> cleaned GTTS fallback.
  */
-export async function synthesizeWhatsAppTamilMp3Buffer(
+export async function synthesizeWhatsAppTamilMp3WithEngine(
   text: string,
   options: { voice?: TamilNeuralVoiceName; rate?: string; skipNeural?: boolean } = {}
-): Promise<Buffer | null> {
+): Promise<{
+  buffer: Buffer | null;
+  engine: "google_chirp3_hd" | "edge_neural" | "translate_tts" | "none";
+}> {
   const clean = String(text || "").trim();
-  if (!clean) return null;
+  if (!clean) return { buffer: null, engine: "none" };
 
   if (!options.skipNeural) {
+    const chirp = await synthesizeGoogleChirp3TamilMp3(clean);
+    if (chirp) return { buffer: chirp, engine: "google_chirp3_hd" };
+
     const neural = await synthesizeEdgeNeuralTamilMp3(
       clean,
       options.voice || "ta-IN-PallaviNeural",
-      options.rate || "+22%"
+      options.rate || "+28%"
     );
-    if (neural) return neural;
+    if (neural) return { buffer: neural, engine: "edge_neural" };
   }
 
   const normalized = normalizeTamilSpeechText(clean);
-  if (!normalized) return null;
+  if (!normalized) return { buffer: null, engine: "none" };
 
   try {
     const segments = splitBilingualSpeechSegments(normalized);
@@ -478,14 +674,24 @@ export async function synthesizeWhatsAppTamilMp3Buffer(
       })
     );
     const valid = buffers.filter((b): b is NonNullable<typeof b> => Boolean(b));
-    return valid.length > 0 ? Buffer.concat(valid) : null;
+    return valid.length > 0
+      ? { buffer: Buffer.concat(valid), engine: "translate_tts" }
+      : { buffer: null, engine: "none" };
   } catch (err) {
     console.warn(
       "[audio-mixer] WhatsApp Tamil MP3 synthesis failed:",
       err instanceof Error ? err.message : String(err)
     );
-    return null;
+    return { buffer: null, engine: "none" };
   }
+}
+
+export async function synthesizeWhatsAppTamilMp3Buffer(
+  text: string,
+  options: { voice?: TamilNeuralVoiceName; rate?: string; skipNeural?: boolean } = {}
+): Promise<Buffer | null> {
+  const res = await synthesizeWhatsAppTamilMp3WithEngine(text, options);
+  return res.buffer;
 }
 
 export interface ReelVoiceoverResult {
