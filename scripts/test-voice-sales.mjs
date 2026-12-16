@@ -86,6 +86,8 @@ function createMemoryStore(initial = {}, opts = {}) {
   const tree = structuredClone(initial);
   const waSent = [];
   const waAudioSent = [];
+  const waButtonsSent = [];
+  const waTemplatesSent = [];
 
   function splitPath(p) {
     return p.replace(/^\/+/, "").split("/").filter(Boolean);
@@ -123,6 +125,8 @@ function createMemoryStore(initial = {}, opts = {}) {
     tree,
     waSent,
     waAudioSent,
+    waButtonsSent,
+    waTemplatesSent,
     port: {
       async get(p) {
         return getAt(p);
@@ -140,6 +144,14 @@ function createMemoryStore(initial = {}, opts = {}) {
           throw new Error("Simulated Meta 500 error");
         }
         waSent.push({ to, body, dryRun });
+        return { ok: true, skipped: Boolean(dryRun), reason: dryRun ? "dryRun" : undefined };
+      },
+      async sendWhatsAppButtons(to, bodyText, buttons, dryRun) {
+        waButtonsSent.push({ to, bodyText, buttons, dryRun });
+        return { ok: true, skipped: Boolean(dryRun), reason: dryRun ? "dryRun" : undefined };
+      },
+      async sendWhatsAppTemplate(to, templateName, languageCode, bodyParams, dryRun) {
+        waTemplatesSent.push({ to, templateName, languageCode, bodyParams, dryRun });
         return { ok: true, skipped: Boolean(dryRun), reason: dryRun ? "dryRun" : undefined };
       },
       async sendWhatsAppAudio(to, audioBuffer, dryRun) {
@@ -389,6 +401,7 @@ async function runTests() {
       config: {
         enabled: false,
         provider: "mock",
+        outreachMode: "direct_call",
         dailyCallLimit: 1,
       },
     },
@@ -875,6 +888,7 @@ async function runTests() {
       config: {
         enabled: true,
         provider: "bolna",
+        outreachMode: "direct_call",
         callingHoursIst: { start: 9, end: 20 },
         maxAttempts: 2,
         retryDelayMinutes: 30,
@@ -1027,6 +1041,7 @@ async function runTests() {
       config: {
         enabled: true,
         provider: "bolna",
+        outreachMode: "direct_call",
         callingHoursIst: { start: 9, end: 20 },
         maxAttempts: 2,
         dailyCallLimit: 10,
@@ -1130,6 +1145,7 @@ async function runTests() {
   );
 
   mockWalletAmount = 5;
+  await sales.saveVoiceConfig({ outreachMode: "direct_call" });
   provider.clearBolnaWalletCacheForTests();
   const lowCreditLead = await sales.enqueueLeadForVoiceCall(
     { leadId: "lead-low-bal", name: "Test", phone: "7406624874", consent: true },
@@ -1141,7 +1157,183 @@ async function runTests() {
     JSON.stringify(lowCreditLead)
   );
 
+  console.log("\n[14] WhatsApp-Voice-First gate, willingness auto-call & Phase 1 CRM Follow-Ups");
+  let bolnaDialCount = 0;
+  mockWalletAmount = 450;
+  process.env.BOLNA_AGENT_ID = "stub_agent_1";
+  provider.clearBolnaWalletCacheForTests();
+  globalThis.fetch = async (url) => {
+    const target = String(url);
+    if (target.endsWith("/me")) {
+      return { ok: true, status: 200, json: async () => ({ wallet: mockWalletAmount }) };
+    }
+    if (target.endsWith("/call")) {
+      bolnaDialCount += 1;
+      return { ok: true, status: 200, json: async () => ({ execution_id: `bolna_promo_${bolnaDialCount}` }) };
+    }
+    return { ok: false, status: 404, json: async () => ({}) };
+  };
+
+  const mem9 = createMemoryStore({
+    voice: {
+      config: {
+        enabled: true,
+        provider: "bolna",
+        outreachMode: "whatsapp_first",
+        highValueAutoCallMinInr: 2000,
+        waInitTemplateName: "yaga_voice_intro_v1",
+        slaHours: 2,
+        callingHoursIst: { start: 9, end: 20 },
+        dailyCallLimit: 25,
+        whatsappDryRun: false,
+      },
+    },
+    whatsapp: {
+      chats: {
+        "919876543221": {
+          profile: {
+            waId: "919876543221",
+            name: "Kavitha",
+            lastInboundAt: dayIst - 3600_000,
+            lastMessage: "Price details please",
+          },
+          messages: {
+            m1: { direction: "in", text: "Price details please", timestamp: dayIst - 3600_000 },
+          },
+        },
+      },
+    },
+    orders: {
+      "ord-small-retail": {
+        id: "ord-small-retail",
+        customerName: "Suresh",
+        customerPhone: "9876543222",
+        items: [{ name: "Neon Lighter", price: 399, qty: 1 }],
+        total: 399,
+        status: "new",
+        callConsent: { granted: true },
+        createdAt: dayIst - 3 * 3600_000,
+      },
+    },
+    team: {
+      t1: { name: "Priya", role: "Telecaller", status: "active" },
+    },
+  });
+  sales.setVoiceStorageForTests(mem9.port);
+
+  // 14a: Lead WITH open <24h WA chat -> sends Tamil Voice Note #1 immediately & does NOT dial Bolna cold
+  const waLead = await sales.enqueueLeadForVoiceCall(
+    {
+      leadId: "lead-wa-open-1",
+      name: "Kavitha",
+      phone: "9876543221",
+      page: "wholesale",
+      interest: "Wholesale Gift Set 25 pcs",
+      consent: true,
+    },
+    { nowMs: dayIst, tryInstantDispatch: true }
+  );
+  check(
+    "Open <24h WA lead receives Tamil voice recording first and skips cold Bolna call",
+    waLead.instantDispatched === false &&
+      waLead.item?.status === "awaiting_wa_response" &&
+      waLead.waOutreachSent === true &&
+      mem9.waAudioSent.length === 1 &&
+      mem9.waButtonsSent.length === 1 &&
+      bolnaDialCount === 0,
+    JSON.stringify({ waLead, audio: mem9.waAudioSent.length, bolnaDialCount })
+  );
+
+  // 14b: Cold Website Order (NO <24h WA chat) -> sends Meta Utility Template, still 0 Bolna calls
+  const tplOrder = await sales.enqueueOrderForVoiceCall("ord-small-retail", {
+    nowMs: dayIst,
+    dispatchWhatsAppFirst: true,
+  });
+  check(
+    "Cold website order outside 24h window sends Utility Template & holds Bolna dial",
+    tplOrder.item?.status === "awaiting_wa_template" &&
+      mem9.waTemplatesSent.length === 1 &&
+      mem9.waTemplatesSent[0].templateName === "yaga_voice_intro_v1" &&
+      bolnaDialCount === 0,
+    JSON.stringify({ status: tplOrder.item?.status, templates: mem9.waTemplatesSent.length, bolnaDialCount })
+  );
+
+  // 14c: Customer replies "just checking" -> keeps nurturing at ₹0, 0 Bolna calls
+  const coldReply = await sales.handleWhatsAppEngagementForCustomer({
+    waId: "919876543221",
+    customerText: "just checking options",
+    nowMs: dayIst + 60_000,
+  });
+  check(
+    "Browsing reply stays in WA without triggering paid Bolna call",
+    coldReply.handled === false && coldReply.decision === "keep_nurturing" && bolnaDialCount === 0,
+    JSON.stringify(coldReply)
+  );
+
+  // 14d: Retail < ₹2,000 confirms cleanly on WA -> confirmed at ₹0 without Bolna call
+  const zeroCostConfirm = await sales.handleWhatsAppEngagementForCustomer({
+    waId: "919876543222",
+    customerText: "ஆமாம் confirm பண்ணுங்க",
+    interactiveId: "vo_confirm",
+    dryRun: false,
+    nowMs: dayIst + 120_000,
+  });
+  check(
+    "Small retail confirm (< ₹2000) closes at ₹0 on WhatsApp without burning Bolna call",
+    zeroCostConfirm.handled === true &&
+      zeroCostConfirm.decision === "close_zero_cost" &&
+      zeroCostConfirm.zeroCostConfirmed === true &&
+      mem9.tree.orders["ord-small-retail"]?.status === "confirmed" &&
+      bolnaDialCount === 0,
+    JSON.stringify({ zeroCostConfirm, bolnaDialCount })
+  );
+
+  // 14e: Warm lead shows closing willingness ("final price & bulk rate?") -> auto-promotes & dials Bolna!
+  const hotReply = await sales.handleWhatsAppEngagementForCustomer({
+    waId: "919876543221",
+    customerText: "Final price and bulk wholesale rate என்ன வரும்?",
+    nowMs: dayIst + 180_000,
+  });
+  check(
+    "Warm wholesale willingness triggers automatic Bolna mobile call",
+    hotReply.handled === true &&
+      hotReply.decision === "promote_to_call" &&
+      hotReply.callDispatched === true &&
+      bolnaDialCount === 1,
+    JSON.stringify({ hotReply, bolnaDialCount })
+  );
+
+  // 14f: Phase 1 Follow-Up metadata save + Customer 360 Timeline aggregation + SLA Overdue surfacing
+  await sales.updateFollowUpMeta({
+    phone: "919876543221",
+    queueId: "lead_lead-wa-open-1",
+    leadId: "lead-wa-open-1",
+    assignedTo: "Priya",
+    nextFollowUpAt: dayIst - 60_000,
+    staffNote: "Customer wants 25 gift sets quote at 5 PM",
+    nowMs: dayIst + 240_000,
+  });
+  const snap9 = await sales.getVoiceAdminSnapshot(dayIst + 300_000);
+  const c360 = await sales.getCustomer360Timeline("9876543221");
+  const kavithaFu = snap9.followUps.find((f) => f.phone === "919876543221");
+  check(
+    "Phase 1 CRM Follow-Up metadata, SLA overdue detection & Customer 360 timeline work end-to-end",
+    Boolean(
+      kavithaFu &&
+        kavithaFu.assignedTo === "Priya" &&
+        kavithaFu.slaOverdue === true &&
+        kavithaFu.bucket === "sla_overdue" &&
+        c360 &&
+        c360.leadsCount === 1 &&
+        c360.waMessagesCount >= 1 &&
+        c360.voiceCallsCount >= 1 &&
+        c360.timeline.some((e) => e.channel === "staff_note")
+    ),
+    JSON.stringify({ kavithaFu, c360Counts: c360 && { leads: c360.leadsCount, wa: c360.waMessagesCount, calls: c360.voiceCallsCount } })
+  );
+
   delete process.env.BOLNA_API_KEY;
+  delete process.env.BOLNA_AGENT_ID;
   delete process.env.VOICE_CALLS_ENABLED;
   provider.clearBolnaWalletCacheForTests();
   globalThis.fetch = origFetch8;

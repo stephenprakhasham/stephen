@@ -43,8 +43,10 @@ import {
 } from "@/lib/whatsapp-knowledge";
 
 import {
+  clearWhatsAppVoiceSession,
   findLatestNewOrderIdForPhone,
   getActiveWhatsAppVoiceSession,
+  handleWhatsAppEngagementForCustomer,
   handleWhatsAppVoiceOrderReply,
   startWhatsAppVoiceOrderSession,
   type HotDealsOrder,
@@ -1741,23 +1743,26 @@ export async function handleIncomingWhatsAppMessage(
       if (inOrderVoiceMode) {
         await markWhatsAppRead(msg.id, dryRun).catch(() => {});
         const heard = parsed?.transcript?.trim() || "";
-        if (shouldLog) {
-          await upsertLeadAndLog(msg, "in", heard ? `[Voice Order] ${heard}` : "[Voice Order]", "customer");
-        }
-        const voiceReply = await handleWhatsAppVoiceOrderReply({
-          waId,
-          customerText: heard,
-          dryRun,
-        });
-        if (voiceReply.handled) {
-          if (shouldLog && voiceReply.replyText) {
-            await upsertLeadAndLog(msg, "out", voiceReply.replyText, "bot", "whatsapp_voice_order");
+        const wantsMobileCall = /(call\s*me|please\s*call|கால்\s*பண்ணு|கூப்பிடு)/i.test(heard);
+        if (!wantsMobileCall) {
+          if (shouldLog) {
+            await upsertLeadAndLog(msg, "in", heard ? `[Voice Order] ${heard}` : "[Voice Order]", "customer");
           }
-          return {
-            action: voiceReply.finalized ? "whatsapp_voice_order_final" : "whatsapp_voice_order_turn",
-            replyText: voiceReply.replyText,
-            sendResults: [...sendResults, ...voiceReply.sendResults],
-          };
+          const voiceReply = await handleWhatsAppVoiceOrderReply({
+            waId,
+            customerText: heard,
+            dryRun,
+          });
+          if (voiceReply.handled) {
+            if (shouldLog && voiceReply.replyText) {
+              await upsertLeadAndLog(msg, "out", voiceReply.replyText, "bot", "whatsapp_voice_order");
+            }
+            return {
+              action: voiceReply.finalized ? "whatsapp_voice_order_final" : "whatsapp_voice_order_turn",
+              replyText: voiceReply.replyText,
+              sendResults: [...sendResults, ...voiceReply.sendResults],
+            };
+          }
         }
       }
 
@@ -1885,7 +1890,11 @@ export async function handleIncomingWhatsAppMessage(
     }
   }
 
-  if (activeVoiceSession?.active && !isOptOutCommand(cmd)) {
+  if (
+    activeVoiceSession?.active &&
+    !isOptOutCommand(cmd) &&
+    !/^vo_(call_me|confirm|details|hear_voice)$/i.test(msg.interactiveId || "")
+  ) {
     await markWhatsAppRead(msg.id, dryRun).catch(() => {});
     if (shouldLog) await upsertLeadAndLog(msg, "in", text, "customer");
     const voiceReply = await handleWhatsAppVoiceOrderReply({
@@ -1952,6 +1961,46 @@ export async function handleIncomingWhatsAppMessage(
     if (shouldLog) await setBotPaused(waId, false);
   } else if (await isBotPaused(waId)) {
     return { action: "bot_paused_for_human", botPaused: true, sendResults };
+  }
+
+  // 4.5 Priority #1 WhatsApp-Voice -> Willingness-to-Close Auto-Call Gate
+  const explicitStaffAsk =
+    cmd === "menu_agent" || /\b(agent|human|staff|manager)\b/i.test(cmd);
+  if (!explicitStaffAsk) {
+    const waEngage = await handleWhatsAppEngagementForCustomer({
+      waId,
+      customerText: text,
+      interactiveId: msg.interactiveId,
+      dryRun,
+    }).catch(() => null);
+    if (waEngage?.handled) {
+      if (waEngage.decision === "promote_to_call" || waEngage.decision === "close_zero_cost") {
+        await clearWhatsAppVoiceSession(waId).catch(() => {});
+      }
+      const replyText = waEngage.replyText || c.optOut;
+      if (waEngage.decision !== "send_voice_intro" && replyText) {
+        sendResults.push(await sendWhatsAppText(waId, replyText, dryRun));
+      }
+      if (shouldLog && replyText) {
+        await upsertLeadAndLog(
+          msg,
+          "out",
+          replyText,
+          "bot",
+          waEngage.decision || "wa_voice_engagement"
+        );
+      }
+      return {
+        action:
+          waEngage.decision === "promote_to_call"
+            ? "whatsapp_willingness_autocall"
+            : waEngage.decision === "close_zero_cost"
+              ? "whatsapp_zero_cost_confirm"
+              : "whatsapp_voice_intro_sent",
+        replyText,
+        sendResults,
+      };
+    }
   }
 
   // 5. Human handoff

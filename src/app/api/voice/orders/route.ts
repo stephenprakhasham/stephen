@@ -26,9 +26,11 @@ export async function POST(req: Request) {
     return NextResponse.json({ ok: false, error: "Invalid orderId." }, { status: 400 });
   }
 
-  const result = await enqueueOrderForVoiceCall(orderId);
+  const result = await enqueueOrderForVoiceCall(orderId, {
+    dispatchWhatsAppFirst: true,
+  });
   let instantDispatched = false;
-  if (result.ok && result.item && !result.duplicate) {
+  if (result.ok && result.item && !result.duplicate && result.item.status === "queued") {
     const instant = await tryInstantVoiceDispatchForQueueItem(result.item).catch(() => ({
       ok: false,
     }));
@@ -41,6 +43,7 @@ export async function POST(req: Request) {
       ok: result.ok,
       queued: Boolean(result.queued),
       duplicate: Boolean(result.duplicate),
+      waOutreachSent: Boolean(result.waOutreachSent),
       instantDispatched,
       reason: result.reason,
       queueStatus: result.item?.status,
