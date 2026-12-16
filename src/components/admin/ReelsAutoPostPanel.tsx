@@ -116,6 +116,11 @@ export function ReelsAutoPostPanel() {
   const [voicePreviewAudio, setVoicePreviewAudio] = useState("");
   const [songs, setSongs] = useState<ReelSongClip[]>([]);
   const [predictedSkillName, setPredictedSkillName] = useState("");
+  const [prepared, setPrepared] = useState<{
+    candidate?: { title?: string };
+    renderEngine?: string;
+    stitched?: boolean;
+  } | null>(null);
   const [pendingIg, setPendingIg] = useState<PendingInstagramReel | null>(null);
 
   const loadData = useCallback(async () => {
@@ -130,6 +135,7 @@ export function ReelsAutoPostPanel() {
         setNextCaption(data.nextCaptionPreview || "");
         setSongs(Array.isArray(data.songs) ? data.songs : []);
         setPredictedSkillName(data.predictedSkill?.name || "");
+        setPrepared(data.prepared || null);
         setPendingIg(data.pendingIg || null);
         setHistory(data.history || []);
       } else {
@@ -327,63 +333,80 @@ export function ReelsAutoPostPanel() {
         return;
       }
 
-      setNotice("Step 3/3: Publishing 30s+ Reel to Instagram, Facebook & WhatsApp...");
-      const res = await fetch("/api/admin/social/reels", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ action: "publish_prepared", dryRun: false, renderVideo: true }),
-      });
-      const data = await res.json();
-      if (data.ok && data.entry) {
-        setLastPreviewUrl(data.entry.videoUrl || "");
-        let latestPending = data.pendingIg || null;
-        let latestIg = data.entry.instagram;
-        let latestHistory = Array.isArray(data.history) ? data.history : null;
-
-        // If Meta left container IN_PROGRESS right after Step 3/3, auto-finalize in background rounds
-        if (!latestIg?.ok && latestPending?.containerId) {
-          for (let retry = 1; retry <= 3; retry += 1) {
-            setNotice(
-              `Step 3/3: Instagram is finishing video processing — auto-publishing (${retry}/3)...`
-            );
-            await new Promise((r) => setTimeout(r, 6000));
-            const finRes = await fetch("/api/admin/social/reels", {
-              method: "POST",
-              headers: { "Content-Type": "application/json" },
-              body: JSON.stringify({ action: "finalize_ig" }),
-            });
-            const finData = await finRes.json().catch(() => ({}));
-            if (Array.isArray(finData.history)) latestHistory = finData.history;
-            latestPending = finData.pendingIg || null;
-            if (finRes.ok && finData.ok && finData.instagram?.ok) {
-              latestIg = finData.instagram;
-              latestPending = null;
-              break;
-            }
-            if (finData.instagram?.statusCode === "ERROR" || !latestPending) {
-              if (finData.instagram) latestIg = finData.instagram;
-              break;
-            }
-          }
-        }
-
-        setPendingIg(latestPending);
-        if (latestHistory) {
-          setHistory(latestHistory);
-          setPage(1);
-        }
-        setNotice(
-          `30s+ Reel triggered for "${data.entry.title}"! IG: ${
-            latestIg?.ok ? "OK" : latestIg?.reason || "Pending"
-          } · FB: ${
-            data.entry.facebook?.ok ? "OK" : data.entry.facebook?.reason || "Failed"
-          } · WA sent: ${data.entry.whatsapp?.sentCount ?? 0}`
-        );
-      } else {
-        setNotice(data.reason || data.error || "Reel publish failed.");
-      }
+      await publishPreparedWithAutoFinalize("Step 3/3: Publishing 30s+ Reel to Instagram, Facebook & WhatsApp...");
     } catch {
       setNotice("Network error while running daily Reel.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function publishPreparedWithAutoFinalize(initialMessage: string) {
+    setNotice(initialMessage);
+    const res = await fetch("/api/admin/social/reels", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ action: "publish_prepared", dryRun: false, renderVideo: true }),
+    });
+    const data = await res.json();
+    if (data.ok && data.entry) {
+      setPrepared(null);
+      setLastPreviewUrl(data.entry.videoUrl || "");
+      let latestPending = data.pendingIg || null;
+      let latestIg = data.entry.instagram;
+      let latestHistory = Array.isArray(data.history) ? data.history : null;
+
+      if (!latestIg?.ok && latestPending?.containerId) {
+        for (let retry = 1; retry <= 3; retry += 1) {
+          setNotice(
+            `Instagram is finishing video processing — auto-publishing (${retry}/3)...`
+          );
+          await new Promise((r) => setTimeout(r, 6000));
+          const finRes = await fetch("/api/admin/social/reels", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ action: "finalize_ig" }),
+          });
+          const finData = await finRes.json().catch(() => ({}));
+          if (Array.isArray(finData.history)) latestHistory = finData.history;
+          latestPending = finData.pendingIg || null;
+          if (finRes.ok && finData.ok && finData.instagram?.ok) {
+            latestIg = finData.instagram;
+            latestPending = null;
+            break;
+          }
+          if (finData.instagram?.statusCode === "ERROR" || !latestPending) {
+            if (finData.instagram) latestIg = finData.instagram;
+            break;
+          }
+        }
+      }
+
+      setPendingIg(latestPending);
+      if (latestHistory) {
+        setHistory(latestHistory);
+        setPage(1);
+      }
+      setNotice(
+        `30s+ Reel triggered for "${data.entry.title}"! IG: ${
+          latestIg?.ok ? "OK" : latestIg?.reason || "Pending"
+        } · FB: ${
+          data.entry.facebook?.ok ? "OK" : data.entry.facebook?.reason || "Failed"
+        } · WA sent: ${data.entry.whatsapp?.sentCount ?? 0}`
+      );
+    } else {
+      setNotice(data.reason || data.error || "Reel publish failed.");
+    }
+  }
+
+  async function triggerPublishPreparedOnly() {
+    setBusy(true);
+    try {
+      await publishPreparedWithAutoFinalize(
+        `Publishing staged ${prepared?.renderEngine === "path_a_worker" ? "Cinema V3 Pro" : "30s"} Reel to Instagram, Facebook & WhatsApp...`
+      );
+    } catch {
+      setNotice("Network error while publishing prepared Reel.");
     } finally {
       setBusy(false);
     }
@@ -846,6 +869,17 @@ export function ReelsAutoPostPanel() {
               >
                 Generate &amp; Post 30s Reel Now
               </button>
+              {prepared?.stitched && (
+                <button
+                  type="button"
+                  className="btn"
+                  disabled={busy}
+                  onClick={triggerPublishPreparedOnly}
+                  style={{ background: "#2563eb", borderColor: "#2563eb" }}
+                >
+                  Post Ready {prepared.renderEngine === "path_a_worker" ? "Cinema V3" : "Prepared"} Reel
+                </button>
+              )}
               {pendingIg && (
                 <button
                   type="button"

@@ -578,13 +578,17 @@ export function buildStitchedMasterVideoUrl(opts: StitchMasterReelOptions): stri
   }
 
   const audioDur = Math.min(48, Math.max(30, Math.round((opts.totalDurationSec ?? 31.5) * 10) / 10));
-  if (opts.backingSongPublicId && opts.backingSongPublicId !== opts.audioPublicId) {
+  const hasVoiceMix = Boolean(opts.backingSongPublicId && opts.backingSongPublicId !== opts.audioPublicId);
+  if (hasVoiceMix && opts.backingSongPublicId) {
     const cleanBacking = toCloudinaryLayerId(opts.backingSongPublicId);
-    chain.push(`l_video:${cleanBacking}/e_volume:28/fl_layer_apply,so_0,du_${audioDur}`);
+    // Cloudinary e_volume is a signed delta (-100..400): -82 cuts the song by 82% (~18% bed) behind voiceover
+    chain.push(`l_video:${cleanBacking}/e_volume:-82/fl_layer_apply,so_0,du_${audioDur}`);
   }
   if (opts.audioPublicId) {
     const cleanAudio = toCloudinaryLayerId(opts.audioPublicId);
-    chain.push(`l_video:${cleanAudio}/e_volume:100/fl_layer_apply,so_0,du_${audioDur}`);
+    chain.push(
+      `l_video:${cleanAudio}/${hasVoiceMix ? "e_volume:55" : "e_volume:0"}/fl_layer_apply,so_0,du_${audioDur}`
+    );
   }
 
   chain.push("f_mp4,vc_h264,ac_aac");
