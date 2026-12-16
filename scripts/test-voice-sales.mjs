@@ -56,6 +56,7 @@ async function prepareModules() {
     "whatsapp-knowledge.ts",
     "whatsapp-bot.ts",
     "voice-provider.ts",
+    "voice-knowledge.ts",
     "voice-sales.ts",
   ];
 
@@ -76,6 +77,7 @@ async function prepareModules() {
   const load = (name) => import(pathToFileURL(path.join(MODULE_DIR, name)).href);
   return {
     provider: await load("voice-provider.ts"),
+    knowledge: await load("voice-knowledge.ts"),
     sales: await load("voice-sales.ts"),
   };
 }
@@ -152,7 +154,7 @@ function createMemoryStore(initial = {}, opts = {}) {
 }
 
 async function runTests() {
-  const { provider, sales } = await prepareModules();
+  const { provider, knowledge, sales } = await prepareModules();
 
   console.log("\n[1] Phone normalisation & IST calling window");
   checkEqual("10-digit Indian mobile", sales.normalizeIndianPhone("9876543210"), "919876543210");
@@ -493,11 +495,13 @@ async function runTests() {
     nowMs: dayIst,
   });
   check(
-    "Bolna trial dispatches E.164 +91 call & maps execution_id",
+    "Bolna trial dispatches E.164 +91 call, address, channel & maps execution_id",
     Boolean(
       bolnaDispatch.ok &&
         bolnaDispatch.providerCallId === "bolna_exec_991" &&
         capturedCalls[0]?.body.includes("+917406624874") &&
+        capturedCalls[0]?.body.includes("customer_address") &&
+        capturedCalls[0]?.body.includes("order_channel") &&
         mem4.tree.voice.calls["bolna_exec_991"]?.orderId === "ord-wa-voice-1"
     ),
     JSON.stringify(bolnaDispatch)
@@ -533,6 +537,614 @@ async function runTests() {
   delete process.env.EXOTEL_CALLER_ID;
   delete process.env.EXOTEL_FLOW_URL;
   globalThis.fetch = origFetch;
+
+  console.log("\n[10] Live voice catalog lookup, sales prompt & master dossier");
+  const salesPrompt = knowledge.buildYagaSalesSystemPrompt();
+  check(
+    "Sales prompt includes Sendurai trust anchor, L.A.E.C. closing, buyer persona & all 3 live tools",
+    salesPrompt.includes("Sendurai") &&
+      salesPrompt.includes("lookup_yaga_catalog") &&
+      salesPrompt.includes("send_whatsapp_product_live") &&
+      salesPrompt.includes("update_or_confirm_order") &&
+      salesPrompt.includes("check_order_status") &&
+      salesPrompt.includes("{customer_phone}") &&
+      salesPrompt.includes("{customer_address}") &&
+      salesPrompt.includes("{customer_history}") &&
+      salesPrompt.includes("{delivery_eta}") &&
+      salesPrompt.includes("{order_channel}") &&
+      salesPrompt.includes("L.A.E.C.") &&
+      salesPrompt.includes("{customer_name}") &&
+      salesPrompt.includes("{order_total}")
+  );
+
+  const mockCatalog = {
+    loadedAt: Date.now(),
+    hotDeals: [
+      {
+        id: "hd-earbuds-1",
+        source: "hot_deals",
+        division: "hot_deals",
+        name: "CMF Neckband Pro",
+        category: "Earbuds",
+        description: "50dB ANC fast charge Bluetooth neckband",
+        price: 399,
+        mrp: 999,
+        hasImage: true,
+        imageVersion: "7",
+        url: "https://yagagroup.vercel.app/yaga-hot-deals?category=Earbuds",
+      },
+      {
+        id: "hd-charger-2",
+        source: "hot_deals",
+        division: "hot_deals",
+        name: "Treams 20W Fast Charger",
+        category: "Chargers",
+        description: "Type-C PD fast adapter",
+        price: 599,
+        mrp: 899,
+        url: "https://yagagroup.vercel.app/yaga-hot-deals?category=Chargers",
+      },
+    ],
+    wholesale: [
+      {
+        id: "ws-cable-1",
+        source: "wholesale",
+        division: "wholesale",
+        name: "Treams Fast Cable Pack",
+        category: "Cables",
+        price: 75,
+        moq: 20,
+        url: "https://yagagroup.vercel.app/yagawholesale?category=Cables",
+      },
+    ],
+    supabaseCatalog: [],
+    allProducts: [],
+    hotDealsCategories: [
+      { name: "Earbuds", count: 1 },
+      { name: "Chargers", count: 1 },
+    ],
+    wholesaleCategories: [{ name: "Cables", count: 1 }],
+  };
+  mockCatalog.allProducts = [...mockCatalog.hotDeals, ...mockCatalog.wholesale];
+
+  const stubRules = [
+    { id: "r1", text: "Push Audio Kit Rs.1,199 upsell for free delivery.", active: true, updatedAt: Date.now() },
+  ];
+
+  const productHit = await knowledge.answerVoiceCatalogToolQuery(
+    { query: "CMF Neckband price enna?" },
+    { loadKnowledge: async () => mockCatalog, loadRules: async () => stubRules }
+  );
+  check(
+    "Catalog tool returns exact CMF Neckband price, savings, free-delivery upsell & owner rules",
+    Boolean(
+      productHit.exactMatch &&
+        productHit.products[0]?.name === "CMF Neckband Pro" &&
+        productHit.products[0]?.priceInr === 399 &&
+        productHit.products[0]?.savingsInr === 600 &&
+        productHit.upsellHint.includes("₹100+") &&
+        productHit.ownerRules.length === 1
+    ),
+    JSON.stringify(productHit)
+  );
+
+  const companyHit = await knowledge.answerVoiceCatalogToolQuery(
+    { query: "Yaga store address enga irukku?" },
+    { loadKnowledge: async () => mockCatalog, loadRules: async () => stubRules }
+  );
+  check(
+    "Catalog tool detects company topic & returns Sendurai showroom facts",
+    companyHit.topic === "company" && companyHit.companyFacts.includes("Sendurai"),
+    JSON.stringify(companyHit)
+  );
+
+  const missingHit = await knowledge.answerVoiceCatalogToolQuery(
+    { query: "iPhone 17 Ultra Gold" },
+    { loadKnowledge: async () => mockCatalog, loadRules: async () => stubRules }
+  );
+  check(
+    "Catalog tool refuses to fabricate unmatched products",
+    !missingHit.exactMatch && missingHit.voiceAnswerHint.includes("DO NOT invent"),
+    JSON.stringify(missingHit)
+  );
+
+  const dossier = knowledge.buildYagaMasterKnowledgeDocument(mockCatalog, stubRules);
+  check(
+    "Master dossier includes all divisions, FAQs, bundles, digital packages & active items",
+    dossier.includes("YAGA DIGITAL NEXUS") &&
+      dossier.includes("Cash on Delivery") &&
+      dossier.includes("CMF Neckband Pro") &&
+      dossier.includes("Audio Kit")
+  );
+
+  console.log("\n[11] Phase 3 live WhatsApp product beam & live order add/confirm");
+  const beamedImages = [];
+  const beamedTexts = [];
+  const beamImgRes = await knowledge.sendVoiceProductToWhatsAppLive(
+    { phone: "7406624874", productQuery: "CMF Neckband" },
+    {
+      loadKnowledge: async () => mockCatalog,
+      sendImage: async (to, imageUrl, caption) => {
+        beamedImages.push({ to, imageUrl, caption });
+        return { ok: true, skipped: false };
+      },
+      sendText: async (to, body) => {
+        beamedTexts.push({ to, body });
+        return { ok: true, skipped: false };
+      },
+    }
+  );
+  check(
+    "Live WhatsApp product beam sends /api/meta/image photo & MRP savings caption",
+    Boolean(
+      beamImgRes.ok &&
+        beamImgRes.sent &&
+        beamImgRes.sentType === "image" &&
+        beamedImages[0]?.to === "917406624874" &&
+        beamedImages[0]?.imageUrl.includes("/api/meta/image/hd-earbuds-1?v=7") &&
+        beamedImages[0]?.caption.includes("Save ₹600")
+    ),
+    JSON.stringify(beamImgRes)
+  );
+
+  const bundleResolved = await knowledge.resolveVoiceCatalogItemForAction("Audio Kit", {
+    loadKnowledge: async () => mockCatalog,
+  });
+  check(
+    "Action catalog resolver resolves Audio Kit bundle at Rs.1199",
+    bundleResolved?.priceInr === 1199 && bundleResolved?.savingsInr === 500,
+    JSON.stringify(bundleResolved)
+  );
+
+  const mem5 = createMemoryStore({
+    orders: {
+      "ord-combo-up-1": {
+        id: "ord-combo-up-1",
+        customerName: "Prakhasham",
+        customerPhone: "7406624874",
+        status: "new",
+        total: 399,
+        items: [{ name: "CMF Neckband Pro", qty: 1, price: 399 }],
+      },
+    },
+  });
+  sales.setVoiceStorageForTests(mem5.port);
+
+  const rejectMissingProd = await sales.applyVoiceOrderAddOrConfirm({
+    action: "add_item",
+    orderId: "ord-combo-up-1",
+  });
+  check(
+    "Order tool rejects add_item without backend-verified catalog item",
+    !rejectMissingProd.ok && rejectMissingProd.reason === "verified_catalog_product_required"
+  );
+
+  const addConfirmRes = await sales.applyVoiceOrderAddOrConfirm({
+    action: "add_and_confirm",
+    orderId: "ord-combo-up-1",
+    customerPhone: "7406624874",
+    product: { id: "hd-charger-2", name: "Treams 20W Fast Charger", priceInr: 599 },
+    quantity: 1,
+    sendWhatsApp: true,
+    whatsappDryRun: false,
+    nowMs: dayIst,
+  });
+  check(
+    "Order tool appends verified item, updates total to 998, unlocks Free Shipping, confirms & sends WA",
+    Boolean(
+      addConfirmRes.ok &&
+        addConfirmRes.orderStatus === "confirmed" &&
+        addConfirmRes.totalInr === 998 &&
+        addConfirmRes.freeShippingUnlocked === true &&
+        addConfirmRes.whatsappSent === true &&
+        mem5.tree.orders["ord-combo-up-1"]?.status === "confirmed" &&
+        mem5.tree.orders["ord-combo-up-1"]?.confirmedBy === "ai_voice" &&
+        mem5.tree.orders["ord-combo-up-1"]?.items?.length === 2
+    ),
+    JSON.stringify(addConfirmRes)
+  );
+
+  console.log("\n[12] Delivery ETA, buying guides, VIP memory & check_order_status tool");
+  checkEqual(
+    "Sendurai pincode gets 1-2 day express ETA",
+    knowledge.estimateIndiaDeliveryEta("Sendurai 624403").etaWindow,
+    "1–2 working days"
+  );
+  checkEqual(
+    "Chennai pincode gets 1-3 day TN ETA",
+    knowledge.estimateIndiaDeliveryEta("Chennai 600001").etaWindow,
+    "1–3 working days"
+  );
+  checkEqual(
+    "Bengaluru pincode gets 2-4 day South India ETA",
+    knowledge.estimateIndiaDeliveryEta("Bengaluru 560001").etaWindow,
+    "2–4 working days"
+  );
+  checkEqual(
+    "Mumbai pincode gets 4-6 day Pan-India ETA",
+    knowledge.estimateIndiaDeliveryEta("Mumbai 400001").etaWindow,
+    "4–6 working days"
+  );
+
+  const specCheck = await knowledge.answerVoiceCatalogToolQuery(
+    { query: "CMF Neckband bluetooth charging specs", pincodeOrAddress: "Chennai 600001" },
+    { loadKnowledge: async () => mockCatalog, loadRules: async () => stubRules }
+  );
+  check(
+    "Catalog tool returns audio buying guide, TN delivery ETA & controlled negotiation tip",
+    Boolean(
+      specCheck.buyingGuide?.title.includes("Audio") &&
+        specCheck.deliveryEta?.etaWindow === "1–3 working days" &&
+        specCheck.negotiationTip.includes("Rs.60")
+    ),
+    JSON.stringify(specCheck)
+  );
+
+  const mem6 = createMemoryStore({
+    orders: {
+      "ord-hist-old-1": {
+        id: "ord-hist-old-1",
+        customerName: "Prakhasham",
+        customerPhone: "7406624874",
+        customerAddress: "Sendurai 624403",
+        status: "delivered",
+        total: 499,
+        createdAt: dayIst - 86_400_000 * 5,
+        items: [{ name: "Power Bank", qty: 1, price: 499 }],
+      },
+      "ord-hist-old-2": {
+        id: "ord-hist-old-2",
+        customerName: "Prakhasham",
+        customerPhone: "7406624874",
+        customerAddress: "Sendurai 624403",
+        status: "confirmed",
+        total: 399,
+        createdAt: dayIst - 86_400_000 * 2,
+        items: [{ name: "CMF Neckband Pro", qty: 1, price: 399 }],
+      },
+      "ord-hist-curr-3": {
+        id: "ord-hist-curr-3",
+        customerName: "Prakhasham",
+        customerPhone: "7406624874",
+        customerAddress: "Sendurai 624403",
+        status: "new",
+        total: 1199,
+        createdAt: dayIst,
+        items: [{ name: "Audio Kit", qty: 1, price: 1199 }],
+      },
+    },
+    whatsapp: {
+      chats: {
+        "917406624874": {
+          profile: { lastCategory: "Earbuds" },
+        },
+      },
+    },
+  });
+  sales.setVoiceStorageForTests(mem6.port);
+
+  const vipMem = await sales.buildCustomerVoiceMemory({
+    phone: "7406624874",
+    currentOrderId: "ord-hist-curr-3",
+    address: "Sendurai 624403",
+  });
+  check(
+    "Customer voice memory recognizes VIP repeat buyer, WhatsApp interest & express ETA",
+    Boolean(
+      vipMem.previousOrdersCount === 2 &&
+        vipMem.historySummary.includes("VIP repeat buyer") &&
+        vipMem.historySummary.includes("Earbuds") &&
+        vipMem.deliveryEtaSummary.includes("1–2 working days")
+    ),
+    JSON.stringify(vipMem)
+  );
+
+  const orderLookup = await sales.lookupCustomerOrdersForVoice({ phone: "7406624874" });
+  check(
+    "Order status lookup returns newest-first matching orders with Tamil status",
+    Boolean(
+      orderLookup.ok &&
+        orderLookup.foundCount === 3 &&
+        orderLookup.orders[0]?.orderId === "ord-hist-curr-3" &&
+        orderLookup.orders[1]?.statusTamil.includes("Confirmed")
+    ),
+    JSON.stringify(orderLookup)
+  );
+
+  console.log("\n[13] End-to-end automated Lead Intake, Instant Bolna Call, Night Queue & Lead Webhook Sync");
+  const wholesaleGreeting = provider.buildTamilGreetingPrompt({
+    customerName: "Arun",
+    productSummary: "Wholesale Bulk Charger Enquiry",
+    approvedOrderTotal: 0,
+    leadType: "wholesale_qualify",
+    shopName: "Arun Mobiles",
+  });
+  check(
+    "Wholesale greeting adapts cleanly with shop name & bulk query",
+    wholesaleGreeting.includes("Arun Mobiles") && wholesaleGreeting.includes("மொத்த விலை"),
+    wholesaleGreeting
+  );
+  checkEqual(
+    "inferVoiceLeadType detects digital enquiry",
+    sales.inferVoiceLeadType({ division: "digital", productSummary: "Company Website" }),
+    "digital_qualify"
+  );
+
+  const mem7 = createMemoryStore({
+    voice: {
+      config: {
+        enabled: true,
+        provider: "bolna",
+        callingHoursIst: { start: 9, end: 20 },
+        maxAttempts: 2,
+        retryDelayMinutes: 30,
+        dailyCallLimit: 10,
+        autoWhatsAppOnConfirm: true,
+        whatsappDryRun: false,
+      },
+    },
+    leads: {
+      "lead-ws-101": {
+        leadId: "lead-ws-101",
+        page: "wholesale",
+        division: "wholesale",
+        name: "Arun Kumar",
+        mobile: "7406624874",
+        address: "Madurai 625001",
+        shopName: "Arun Mobiles",
+        source: "instagram",
+        consent: true,
+        status: "new",
+        createdAt: dayIst,
+      },
+    },
+  });
+  sales.setVoiceStorageForTests(mem7.port);
+
+  const leadCallsCaptured = [];
+  const origFetch7 = globalThis.fetch;
+  provider.clearBolnaWalletCacheForTests();
+  globalThis.fetch = async (url, init) => {
+    const target = String(url);
+    if (target.endsWith("/me")) {
+      return { ok: true, status: 200, json: async () => ({ wallet: 500 }) };
+    }
+    if (target.includes("api.bolna.ai/call")) {
+      leadCallsCaptured.push({ url: target, body: String(init?.body || "") });
+      return { ok: true, status: 200, json: async () => ({ execution_id: "bolna_lead_exec_777" }) };
+    }
+    return { ok: false, status: 404, json: async () => ({}) };
+  };
+  process.env.VOICE_CALLS_ENABLED = "true";
+  process.env.BOLNA_API_KEY = "stub_bolna_key";
+  process.env.BOLNA_AGENT_ID = "stub_agent_1";
+  process.env.OWNER_WHATSAPP_PHONE = "917406624874";
+
+  const instantLeadRes = await sales.enqueueLeadForVoiceCall(
+    { leadId: "lead-ws-101" },
+    { nowMs: dayIst, tryInstantDispatch: true }
+  );
+  check(
+    "Wholesale lead instantly triggers Bolna call inside IST window with lead_type=wholesale_qualify",
+    Boolean(
+      instantLeadRes.ok &&
+        instantLeadRes.instantDispatched === true &&
+        instantLeadRes.providerCallId === "bolna_lead_exec_777" &&
+        leadCallsCaptured[0]?.body.includes("wholesale_qualify") &&
+        leadCallsCaptured[0]?.body.includes("Arun Mobiles") &&
+        mem7.tree.voice.calls["bolna_lead_exec_777"]?.orderId === "lead_lead-ws-101"
+    ),
+    JSON.stringify(instantLeadRes)
+  );
+
+  const dupLeadRes = await sales.enqueueLeadForVoiceCall(
+    { leadId: "lead-ws-101" },
+    { nowMs: dayIst, tryInstantDispatch: true }
+  );
+  check(
+    "Duplicate lead intake is idempotent & does not double-dial",
+    dupLeadRes.duplicate === true && dupLeadRes.instantDispatched === false && leadCallsCaptured.length === 1
+  );
+
+  const nightLeadRes = await sales.enqueueLeadForVoiceCall(
+    {
+      leadId: "lead-night-202",
+      name: "Karthik",
+      phone: "9876543210",
+      address: "Chennai 600001",
+      division: "digital",
+      productSummary: "Company Website Rs.6,999",
+      consent: true,
+    },
+    { nowMs: nightIst, tryInstantDispatch: true }
+  );
+  check(
+    "Night lead after 8 PM IST skips instant dial & schedules cleanly for 9:00 AM IST",
+    Boolean(
+      nightLeadRes.ok &&
+        nightLeadRes.queued &&
+        nightLeadRes.instantDispatched === false &&
+        nightLeadRes.reason === "scheduled_for_ist_window" &&
+        mem7.tree.leads["lead-night-202"]?.voiceQueueId === "lead_lead-night-202"
+    ),
+    JSON.stringify(nightLeadRes)
+  );
+
+  const leadWebhookConfirm = await sales.applyCallOutcome({
+    orderId: "lead_lead-ws-101",
+    callId: "vc_lead_test_1",
+    eventId: "ev_lead_confirm_1",
+    provider: "bolna",
+    providerCallId: "bolna_lead_exec_777",
+    outcome: "confirmed",
+    summary: "Buyer confirmed 20 pcs Treams chargers bulk COD",
+    customerIntent: "lead_converted",
+    mode: "webhook",
+    nowMs: dayIst + 60000,
+    whatsappDryRun: false,
+  });
+  check(
+    "Lead webhook outcome updates leads/{leadId} to converted & alerts owner on WhatsApp",
+    Boolean(
+      leadWebhookConfirm.ok &&
+        leadWebhookConfirm.newOrderStatus === "converted" &&
+        mem7.tree.leads["lead-ws-101"]?.status === "converted" &&
+        mem7.waSent.some((m) => m.to === "917406624874" && m.body.includes("Lead Converted"))
+    ),
+    JSON.stringify({ leadWebhookConfirm, waSent: mem7.waSent, lead: mem7.tree.leads["lead-ws-101"] })
+  );
+
+  delete process.env.VOICE_CALLS_ENABLED;
+  delete process.env.BOLNA_API_KEY;
+  delete process.env.BOLNA_AGENT_ID;
+  delete process.env.OWNER_WHATSAPP_PHONE;
+  globalThis.fetch = origFetch7;
+
+  console.log("\n[14] Live Bolna wallet balance, webhook cost capture, low-credit guard & stale call reconciler");
+  checkEqual(
+    "extractProviderCallCost parses Bolna total_cost cleanly",
+    provider.extractProviderCallCost({ total_cost: 8.25 }),
+    8.25
+  );
+  const parsedTurns = provider.parseBolnaTranscriptText("assistant: வணக்கம்\nuser: ஆமாம் confirm பண்ணுங்க");
+  check(
+    "parseBolnaTranscriptText separates assistant vs customer turns",
+    parsedTurns.length === 2 && parsedTurns[0].speaker === "agent" && parsedTurns[1].speaker === "customer",
+    JSON.stringify(parsedTurns)
+  );
+  const safeAgentPromptTranscript = provider.inferOutcomeFromProviderPayload("bolna", {
+    status: "completed",
+    transcript: "assistant: ஆமாம் சொல்லுங்க, இல்லனா COD கேளுங்க.\nuser: அப்புறம் பாப்போம்",
+  });
+  check(
+    "inferOutcomeFromProviderPayload ignores agent's own ஆமாம் prompt & classifies only user line",
+    safeAgentPromptTranscript?.outcome !== "confirmed",
+    JSON.stringify(safeAgentPromptTranscript)
+  );
+
+  const mem8 = createMemoryStore({
+    voice: {
+      config: {
+        enabled: true,
+        provider: "bolna",
+        callingHoursIst: { start: 9, end: 20 },
+        maxAttempts: 2,
+        dailyCallLimit: 10,
+      },
+      queue: {
+        "ord-stale-1": {
+          orderId: "ord-stale-1",
+          idempotencyKey: "voice_order_confirm_ord-stale-1",
+          customerName: "Surya",
+          customerPhone: "917406624874",
+          phoneMasked: "+91 ******4874",
+          productSummary: "Earbuds x 1",
+          approvedOrderTotal: 399,
+          orderStatusAtQueue: "new",
+          status: "calling",
+          eligibilityReason: "eligible",
+          consentStatus: "granted",
+          attempts: 1,
+          maxAttempts: 2,
+          scheduledAt: dayIst - 300_000,
+          lastCallId: "vc_stale_1",
+          createdAt: dayIst - 300_000,
+          updatedAt: dayIst - 300_000,
+        },
+      },
+      logs: {
+        vc_stale_1: {
+          callId: "vc_stale_1",
+          queueId: "ord-stale-1",
+          orderId: "ord-stale-1",
+          provider: "bolna",
+          providerCallId: "bolna_exec_stale_1",
+          phoneMasked: "+91 ******4874",
+          customerName: "Surya",
+          mode: "instant_lead",
+          status: "initiated",
+          durationSeconds: 0,
+          summary: "Initiated",
+          humanHandoffRequired: false,
+          transcript: [],
+          costAmount: 0,
+          costCurrency: "CREDITS",
+          istDateKey: sales.computeIstTimeParts(dayIst).dateKey,
+          createdAt: dayIst - 300_000,
+          endedAt: dayIst - 300_000,
+        },
+      },
+    },
+    orders: {
+      "ord-stale-1": {
+        id: "ord-stale-1",
+        customerName: "Surya",
+        customerPhone: "7406624874",
+        status: "new",
+        total: 399,
+        items: [{ name: "Earbuds", qty: 1, price: 399 }],
+        callConsent: { granted: true },
+      },
+    },
+  });
+  sales.setVoiceStorageForTests(mem8.port);
+  provider.clearBolnaWalletCacheForTests();
+
+  const origFetch8 = globalThis.fetch;
+  let mockWalletAmount = 500;
+  globalThis.fetch = async (url) => {
+    const target = String(url);
+    if (target.endsWith("/me")) {
+      return { ok: true, status: 200, json: async () => ({ wallet: mockWalletAmount }) };
+    }
+    if (target.includes("/executions/bolna_exec_stale_1")) {
+      return {
+        ok: true,
+        status: 200,
+        json: async () => ({
+          status: "completed",
+          conversation_duration: 64,
+          total_cost: 6.5,
+          transcript: "assistant: வணக்கம்!\nuser: ஆமாம் confirm பண்ணுங்க சார்",
+        }),
+      };
+    }
+    return { ok: false, status: 404, json: async () => ({}) };
+  };
+  process.env.BOLNA_API_KEY = "stub_bolna_key";
+  process.env.VOICE_CALLS_ENABLED = "true";
+
+  const rec = await sales.reconcileStaleVoiceCalls({ staleAfterMs: 60_000, nowMs: dayIst });
+  const snap8 = await sales.getVoiceAdminSnapshot(dayIst, { refreshWallet: true });
+  check(
+    "Stale call reconciler recovers missed webhook, saves 6.5 credits & confirms order",
+    Boolean(
+      rec.reconciled === 1 &&
+        mem8.tree.orders["ord-stale-1"]?.status === "confirmed" &&
+        mem8.tree.voice.logs.vc_stale_1?.costAmount === 6.5 &&
+        snap8.walletStatus?.walletCredits === 500 &&
+        snap8.stats.creditsUsedToday === 6.5 &&
+        snap8.stats.creditsUsedTotal === 6.5
+    ),
+    JSON.stringify({ rec, stats: snap8.stats, wallet: snap8.walletStatus, log: mem8.tree.voice.logs.vc_stale_1 })
+  );
+
+  mockWalletAmount = 5;
+  provider.clearBolnaWalletCacheForTests();
+  const lowCreditLead = await sales.enqueueLeadForVoiceCall(
+    { leadId: "lead-low-bal", name: "Test", phone: "7406624874", consent: true },
+    { nowMs: dayIst, tryInstantDispatch: true }
+  );
+  check(
+    "Low-credit guard safely pauses instant dispatch when Bolna wallet < 10 credits",
+    lowCreditLead.instantDispatched === false && lowCreditLead.instantReason === "bolna_low_credits",
+    JSON.stringify(lowCreditLead)
+  );
+
+  delete process.env.BOLNA_API_KEY;
+  delete process.env.VOICE_CALLS_ENABLED;
+  provider.clearBolnaWalletCacheForTests();
+  globalThis.fetch = origFetch8;
 
   sales.setVoiceStorageForTests(null);
   await fs.rm(TMP_DIR, { recursive: true, force: true });

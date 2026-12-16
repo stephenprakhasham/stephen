@@ -1693,7 +1693,8 @@ if (window.self === window.top) {
             <div id="voiceStatusBadges" style="display:flex;flex-wrap:wrap;gap:8px;font-size:12px">Loading voice agent status…</div>
             <div style="display:flex;gap:8px;flex-wrap:wrap">
               <button type="button" id="voiceSyncBtn" class="btn-secondary" style="padding:7px 11px;font-size:12px">🔄 Sync New Orders</button>
-              <button type="button" id="voiceProcessBtn" class="btn-secondary" style="padding:7px 11px;font-size:12px">⚡ Run Due Queue (Mock)</button>
+              <button type="button" id="voiceReconcileBtn" class="btn-secondary" style="padding:7px 11px;font-size:12px">📡 Reconcile &amp; Wallet</button>
+              <button type="button" id="voiceProcessBtn" class="btn-secondary" style="padding:7px 11px;font-size:12px">⚡ Run Due Queue</button>
               <button type="button" id="voiceRefreshBtn" class="btn-secondary" style="padding:7px 11px;font-size:12px">↻ Refresh</button>
             </div>
           </div>
@@ -1704,6 +1705,8 @@ if (window.self === window.top) {
           <div class="admin-stat"><small>Human Follow-Up</small><b id="vHandoffN">0</b></div>
           <div class="admin-stat"><small>No Consent / Opt-Out</small><b id="vBlockedN">0</b></div>
           <div class="admin-stat"><small>Calls Today / Cap</small><b id="vCallsTodayN">0 / 25</b></div>
+          <div class="admin-stat"><small>Bolna Credits Left</small><b id="vWalletCreditsN">—</b></div>
+          <div class="admin-stat"><small>Credits Today / Total</small><b id="vSpendCreditsN">0 / 0</b></div>
         </div>
         <div class="reel-grid">
           <form id="voiceConfigForm" class="reel-card">
@@ -2298,6 +2301,7 @@ async function translateProduct(p){
     const rec={leadId:crypto.randomUUID(),page:isWholesale?"wholesale":"hot-deals",name:$("leadName").value.trim(),mobile:$("leadMobile").value.trim(),address:$("leadAddress").value.trim(),shopName:isWholesale?$("leadShop").value.trim():"",district:isWholesale?$("leadDistrict").value.trim():"",division:isWholesale?"wholesale":"retail",source:src,attribution:utm,consent:true,status:"new",assignedTo,escalateTo,createdAt:Date.now()};
     try{
       await set(ref(db,"leads/"+rec.leadId),rec);
+      fetch("/api/voice/leads",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({leadId:rec.leadId,page:rec.page,division:rec.division,source:rec.source}),keepalive:true}).catch(()=>{});
     }catch(e){console.warn("Lead save failed:",e.code||e.message)}
     fbqTrack("Lead",{content_name:isWholesale?"Wholesale Dealer Verification":"Hot Deals Lead",value:0,currency:"INR"},{phone:rec.mobile});
     localStorage.removeItem("ym_lead_otp");
@@ -4321,6 +4325,18 @@ function renderVoiceSnapshot(data){
   if($("vHandoffN")) $("vHandoffN").textContent=st.humanFollowUpCount||0;
   if($("vBlockedN")) $("vBlockedN").textContent=st.blockedOrNoCallCount||0;
   if($("vCallsTodayN")) $("vCallsTodayN").textContent=`${st.callsToday||0} / ${st.dailyCallLimit||25}`;
+  const ws=data.walletStatus||{};
+  if($("vWalletCreditsN")){
+    $("vWalletCreditsN").textContent=ws.ok && ws.walletCredits!==null
+      ? (ws.lowBalance ? `⚠️ ${ws.walletCredits} cr` : `${ws.walletCredits} cr`)
+      : (ws.configured ? "Unavailable" : "Not linked");
+  }
+  if($("vSpendCreditsN")){
+    $("vSpendCreditsN").textContent=`${st.creditsUsedToday||0} / ${st.creditsUsedTotal||0} cr`;
+  }
+  if(ws.ok && ws.lowBalance){
+    showVoiceNotice(`Low Bolna wallet balance (${ws.walletCredits} credits left). Auto-dialing pauses below ${ws.lowBalanceThreshold||10} credits — add funds on platform.bolna.ai.`,"warn");
+  }
 
   if($("voiceStatusBadges")){
     const tr=data.telephonyReadiness||{};
@@ -4332,12 +4348,16 @@ function renderVoiceSnapshot(data){
       ? `${cfg.provider.toUpperCase()} Trial Active`
       : `${cfg.provider} (Set keys + VOICE_CALLS_ENABLED=true)`;
     const winLabel = st.inCallingWindowIst ? `Inside IST Window (${st.istHour}:00 IST)` : `Outside IST Window (${st.istHour}:00 IST — Queued for 9 AM)`;
+    const walletPill = ws.ok && ws.walletCredits!==null
+      ? `<span class="voice-mini-pill ${ws.lowBalance?"is-no_call":"is-confirmed"}">💳 ${ws.walletCredits} Bolna Credits${st.avgCostPerCall?` (avg ${st.avgCostPerCall} cr/call)`:""}</span>`
+      : "";
     $("voiceStatusBadges").innerHTML = [
       `<span class="voice-mini-pill ${cfg.enabled?"is-confirmed":"is-no_call"}">${cfg.enabled?"🟢 Auto-Queue ON":"⏸️ Auto-Queue PAUSED (Safe)"}</span>`,
       `<span class="voice-mini-pill ${isLiveProv && tr.voiceCallsEnabled && provReady ? "is-confirmed" : "is-queued"}">${esc(modeLabel)}</span>`,
       `<span class="voice-mini-pill ${st.inCallingWindowIst?"is-confirmed":"is-retry_eligible"}">${esc(winLabel)}</span>`,
-      `<span class="voice-mini-pill ${tr.voiceCallsEnabled?"is-confirmed":"is-queued"}">${tr.voiceCallsEnabled?"📞 Telephony Live":"🔒 Calling Locked (₹0)"}</span>`
-    ].join("");
+      `<span class="voice-mini-pill ${tr.voiceCallsEnabled?"is-confirmed":"is-queued"}">${tr.voiceCallsEnabled?"📞 Telephony Live":"🔒 Calling Locked (₹0)"}</span>`,
+      walletPill
+    ].filter(Boolean).join("");
   }
 
   if($("voiceEnabled")) $("voiceEnabled").checked=!!cfg.enabled;
@@ -4422,10 +4442,11 @@ function renderVoiceLogsList(){
     const ts=new Date(l.createdAt||Date.now()).toLocaleString("en-IN",{dateStyle:"medium",timeStyle:"short"});
     const turns=(l.transcript||[]).map(t=>`<div class="voice-msg is-${esc(t.speaker)}"><b>${t.speaker==="agent"?"🤖 YAGA AI":t.speaker==="customer"?"🧑 Customer":"⚙️ System"}:</b> ${esc(t.text)}</div>`).join("");
     const waBadge=l.whatsappResult?(l.whatsappResult.skipped?"WA Dry-Run Logged":l.whatsappResult.ok?"WA Sent":"WA Failed"):"";
+    const costLabel=Number(l.costAmount)>0 ? (l.costCurrency==="CREDITS" ? `${l.costAmount} cr` : `₹${l.costAmount}`) : "₹0";
     return `<div class="reel-history-row" style="display:grid;gap:8px">
       <div style="display:flex;justify-content:space-between;gap:8px;flex-wrap:wrap;align-items:center">
         <div><b>#${esc((l.orderId||"").slice(0,8))} · ${esc(l.customerName||"Customer")}</b> <small>(${esc(l.phoneMasked)})</small> · <span class="voice-mini-pill is-${esc(l.outcome||"queued")}">${esc(String(l.outcome||l.status).replace(/_/g," "))}</span></div>
-        <small style="color:#64748b">${esc(l.provider)} · ${esc(l.mode)} · ${l.durationSeconds||0}s · ₹0${waBadge?" · "+esc(waBadge):""} · ${esc(ts)}</small>
+        <small style="color:#64748b">${esc(l.provider)} · ${esc(l.mode)} · ${l.durationSeconds||0}s · ${esc(costLabel)}${waBadge?" · "+esc(waBadge):""} · ${esc(ts)}</small>
       </div>
       <div style="font-size:12.5px;color:#334155">${esc(l.summary||"")}</div>
       ${turns?`<details style="font-size:12px"><summary style="cursor:pointer;font-weight:700;color:#1565c0">View Tamil Transcript (${(l.transcript||[]).length} turns)</summary><div style="display:grid;gap:6px;margin-top:8px">${turns}</div></details>`:""}
@@ -4476,10 +4497,10 @@ async function voicePost(payload,successMsg){
   }
 }
 
-async function refreshVoiceAdmin(){
+async function refreshVoiceAdmin(refreshWallet=false){
   if(!isAdmin) return;
   try{
-    const res=await fetch("/api/voice/admin",{credentials:"include",cache:"no-store",headers:await waAuthHeaders()});
+    const res=await fetch(`/api/voice/admin${refreshWallet?"?refreshWallet=1":""}`,{credentials:"include",cache:"no-store",headers:await waAuthHeaders()});
     const data=await res.json().catch(()=>({}));
     if(!res.ok || !data.ok){
       showVoiceNotice(data.error || "Sign in with Admin account to manage AI Voice Sales.","warn");
@@ -4510,8 +4531,9 @@ if($("voiceConfigForm")){
   };
 }
 if($("voiceSyncBtn")) $("voiceSyncBtn").onclick=()=>voicePost({action:"sync_new_orders"},"Synced new consented orders into queue.");
-if($("voiceProcessBtn")) $("voiceProcessBtn").onclick=()=>voicePost({action:"process_due",forceIgnoreKillSwitch:true,dryRunWhatsApp:true},"Processed due queued items in ₹0 Mock Mode.");
-if($("voiceRefreshBtn")) $("voiceRefreshBtn").onclick=refreshVoiceAdmin;
+if($("voiceReconcileBtn")) $("voiceReconcileBtn").onclick=()=>voicePost({action:"reconcile_calls",staleAfterMs:10000},"Reconciled pending Bolna calls & refreshed wallet credits.");
+if($("voiceProcessBtn")) $("voiceProcessBtn").onclick=()=>voicePost({action:"process_due",forceIgnoreKillSwitch:true,dryRunWhatsApp:true},"Processed due queued items cleanly.");
+if($("voiceRefreshBtn")) $("voiceRefreshBtn").onclick=()=>refreshVoiceAdmin(true);
 if($("voiceQueueFilter")) $("voiceQueueFilter").onchange=()=>{voiceQueuePage=1;renderVoiceQueueList()};
 
 document.querySelectorAll("[data-voice-sim]").forEach(btn=>btn.onclick=async()=>{

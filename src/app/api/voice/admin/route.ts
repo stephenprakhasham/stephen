@@ -14,6 +14,7 @@ import {
   markHumanFollowUpResolved,
   processLiveTamilTurn,
   processVoiceQueue,
+  reconcileStaleVoiceCalls,
   saveVoiceConfig,
   simulateMockCallForOrder,
   startWhatsAppVoiceOrderSession,
@@ -38,7 +39,9 @@ export async function GET(req: Request) {
     return authErrorResponse(err);
   }
 
-  const snapshot = await getVoiceAdminSnapshot();
+  const url = new URL(req.url);
+  const refreshWallet = url.searchParams.get("refreshWallet") === "1";
+  const snapshot = await getVoiceAdminSnapshot(Date.now(), { refreshWallet });
   return NextResponse.json({ ok: true, ...snapshot });
 }
 
@@ -76,6 +79,7 @@ type VoiceAdminBody =
   | { action: "call_mobile_live"; orderId: string; phone?: string; provider?: "bolna" | "exotel" }
   | { action: "retry_queue"; orderId: string }
   | { action: "resolve_handoff"; orderId: string; note?: string }
+  | { action: "reconcile_calls"; staleAfterMs?: number }
   | { action: "process_due"; forceIgnoreKillSwitch?: boolean; dryRunWhatsApp?: boolean };
 
 export async function POST(req: Request) {
@@ -209,6 +213,14 @@ export async function POST(req: Request) {
     const ok = await markHumanFollowUpResolved(body.orderId, body.note || "Resolved in admin");
     const snapshot = await getVoiceAdminSnapshot();
     return NextResponse.json({ ok, ...snapshot }, { status: ok ? 200 : 400 });
+  }
+
+  if (body.action === "reconcile_calls") {
+    const reconciled = await reconcileStaleVoiceCalls({
+      staleAfterMs: typeof body.staleAfterMs === "number" ? body.staleAfterMs : 30_000,
+    });
+    const snapshot = await getVoiceAdminSnapshot(Date.now(), { refreshWallet: true });
+    return NextResponse.json({ ok: true, reconciled, ...snapshot });
   }
 
   if (body.action === "process_due") {

@@ -1,5 +1,9 @@
 import { NextResponse } from "next/server";
-import { enqueueOrderForVoiceCall, isValidOrderId } from "@/lib/voice-sales";
+import {
+  enqueueOrderForVoiceCall,
+  isValidOrderId,
+  tryInstantVoiceDispatchForQueueItem,
+} from "@/lib/voice-sales";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -23,6 +27,13 @@ export async function POST(req: Request) {
   }
 
   const result = await enqueueOrderForVoiceCall(orderId);
+  let instantDispatched = false;
+  if (result.ok && result.item && !result.duplicate) {
+    const instant = await tryInstantVoiceDispatchForQueueItem(result.item).catch(() => ({
+      ok: false,
+    }));
+    instantDispatched = Boolean(instant.ok);
+  }
   const status = result.ok ? 200 : result.reason === "order_not_found" ? 404 : 400;
 
   return NextResponse.json(
@@ -30,6 +41,7 @@ export async function POST(req: Request) {
       ok: result.ok,
       queued: Boolean(result.queued),
       duplicate: Boolean(result.duplicate),
+      instantDispatched,
       reason: result.reason,
       queueStatus: result.item?.status,
       scheduledAt: result.item?.scheduledAt,

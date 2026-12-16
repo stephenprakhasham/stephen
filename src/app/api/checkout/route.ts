@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { dbQuery } from "@/lib/supabase-db";
 import { writeAudit } from "@/lib/audit";
+import { enqueueLeadForVoiceCall } from "@/lib/voice-sales";
 
 const VALID = ["mobiles", "jewellery", "digital"];
 
@@ -140,6 +141,21 @@ export async function POST(req: Request) {
     divisionId: division,
     newValues: { order_number: order.order_number, total_amount: total, source: "website" },
   });
+
+  await enqueueLeadForVoiceCall(
+    {
+      leadId: `supa_${order.id}`,
+      name: body.customer_name,
+      phone: body.phone,
+      address: body.address ?? "",
+      division,
+      productSummary: lineItems.map((i) => `${i.description} × ${i.quantity}`).join(", "),
+      estimatedTotalInr: total,
+      source: "division_checkout",
+      consent: true,
+    },
+    { tryInstantDispatch: true }
+  ).catch(() => null);
 
   return NextResponse.json({ ok: true, order_number: order.order_number });
 }

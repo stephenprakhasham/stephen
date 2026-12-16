@@ -7,6 +7,15 @@
 
 export type VoiceProviderId = "mock" | "bolna" | "exotel" | "sarvam" | "vapi" | "retell";
 
+export type VoiceLeadType =
+  | "order_confirm"
+  | "hot_deals_enquiry"
+  | "wholesale_qualify"
+  | "digital_qualify"
+  | "mobiles_enquiry"
+  | "jewellery_enquiry"
+  | "whatsapp_enquiry";
+
 export type VoiceCallScenario =
   | "confirmed"
   | "busy"
@@ -23,6 +32,76 @@ export interface VoiceTranscriptEntry {
   occurredAt: number;
 }
 
+export interface IndiaDeliveryEta {
+  regionLabel: string;
+  etaWindow: string;
+  codAvailable: boolean;
+  freeDeliveryAboveInr: number;
+  note: string;
+}
+
+/**
+ * Estimates realistic Indian delivery window from city/district name or 6-digit pincode.
+ */
+export function estimateIndiaDeliveryEta(pincodeOrAddress?: string): IndiaDeliveryEta {
+  const raw = String(pincodeOrAddress || "").trim();
+  const pinMatch = raw.match(/\b([1-8]\d{5})\b/);
+  const pin = pinMatch ? pinMatch[1] : "";
+  const low = raw.toLowerCase();
+
+  if (
+    /^(624|625|620|621)/.test(pin) ||
+    /(sendurai|natham|dindigul|madurai|trichy|tiruchirappalli|karur|theni)/.test(low)
+  ) {
+    return {
+      regionLabel: "Dindigul / Central & South Tamil Nadu Local Express",
+      etaWindow: "1–2 working days",
+      codAvailable: true,
+      freeDeliveryAboveInr: 499,
+      note: "Fast express dispatch directly from our Sendurai (Dindigul) hub — reaches within 1–2 working days.",
+    };
+  }
+
+  if (
+    /^6[0-4]/.test(pin) ||
+    /(chennai|coimbatore|salem|erode|tiruppur|vellore|tirunelveli|tamil\s*nadu|puducherry|pondicherry)/.test(
+      low
+    )
+  ) {
+    return {
+      regionLabel: "Tamil Nadu & Puducherry",
+      etaWindow: "1–3 working days",
+      codAvailable: true,
+      freeDeliveryAboveInr: 499,
+      note: "Reaches most Tamil Nadu & Puducherry addresses within 1–3 working days.",
+    };
+  }
+
+  if (
+    /^5\d{5}/.test(pin) ||
+    /^6[7-9]\d{4}/.test(pin) ||
+    /(bengaluru|bangalore|karnataka|hyderabad|telangana|andhra|kerala|kochi|trivandrum)/.test(low)
+  ) {
+    return {
+      regionLabel: "South India (KA / KL / AP / TS)",
+      etaWindow: "2–4 working days",
+      codAvailable: true,
+      freeDeliveryAboveInr: 499,
+      note: "Express South India courier reaches within 2–4 working days with pan-India COD.",
+    };
+  }
+
+  return {
+    regionLabel: raw ? "Pan-India Courier" : "Tamil Nadu & Pan-India",
+    etaWindow: raw ? "4–6 working days" : "2–4 working days (1–2 days within TN)",
+    codAvailable: true,
+    freeDeliveryAboveInr: 499,
+    note: raw
+      ? "Pan-India courier typically delivers in 4–6 working days outside South India, with 100% COD."
+      : "Delivered in 1–3 days across Tamil Nadu and 3–6 working days across India.",
+  };
+}
+
 export interface VoiceCallRequest {
   callId: string;
   orderId: string;
@@ -31,6 +110,11 @@ export interface VoiceCallRequest {
   customerPhone: string;
   phoneMasked: string;
   customerAddress?: string;
+  customerHistorySummary?: string;
+  deliveryEtaSummary?: string;
+  leadType?: VoiceLeadType;
+  shopName?: string;
+  leadSource?: string;
   productSummary: string;
   approvedOrderTotal: number;
   currency: "INR";
@@ -80,9 +164,38 @@ export function buildTamilGreetingPrompt(input: {
   customerName: string;
   productSummary: string;
   approvedOrderTotal: number;
+  leadType?: VoiceLeadType;
+  shopName?: string;
 }): string {
   const name = (input.customerName || "").trim() || "சார்";
   const summary = (input.productSummary || "உங்கள் பொருட்கள்").trim();
+  const leadType = input.leadType || "order_confirm";
+
+  if (leadType === "wholesale_qualify") {
+    const biz = input.shopName?.trim() ? ` ${input.shopName.trim()} சார்பா` : "";
+    return (
+      `வணக்கம் ${name}! யாகா ஹோல்சேல்ல இருந்து பேசுறோங்க. ` +
+      `நீங்க${biz} ${summary} பத்தி மொத்த விலை கேட்டிருந்தீங்க. ` +
+      `உங்களுக்கு எத்தனை பீஸ் தேவைப்படுது, எந்த ஊர்-னு சொன்னா உடனே பெஸ்ட் ஹோல்சேல் ரேட் சொல்றேங்க.`
+    );
+  }
+
+  if (leadType === "digital_qualify") {
+    return (
+      `வணக்கம் ${name}! யாகா டிஜிட்டல் நெக்ஸஸ்ல இருந்து பேசுறோங்க. ` +
+      `நீங்க ${summary} பத்தி என்கொயரி போட்டிருந்தீங்க. ` +
+      `உங்க பிசினஸுக்கு வெப்சைட் வேணுமா, இல்லை AI ரீல்ஸ் மற்றும் ஆட்ஸ் வேணுமாங்க?`
+    );
+  }
+
+  if (leadType !== "order_confirm") {
+    return (
+      `வணக்கம் ${name}! யாகா குரூப்ல இருந்து பேசுறோங்க. ` +
+      `நீங்க ${summary} பத்தி என்கொயரி போட்டிருந்தீங்க. ` +
+      `அதோட ஆஃபர் விலையும் போட்டோவும் இப்போவே பார்க்கலாமாங்க, இல்லனா காம்போ ஆப்ஷன் சொல்லட்டுமா?`
+    );
+  }
+
   const total = formatApprovedInr(input.approvedOrderTotal);
   return (
     `வணக்கம் ${name}! யாகா ஹாட் டீல்ஸ்ல இருந்து பேசுறோங்க. ` +
@@ -466,6 +579,19 @@ class BolnaVoiceProvider implements VoiceProvider {
           order_ref: request.orderReference,
           call_id: request.callId,
           customer_name: request.customerName || "Customer",
+          customer_phone: recipient,
+          customer_address:
+            request.customerAddress?.trim() ||
+            "Delivery address recorded at checkout (ask customer to confirm pincode/street if needed)",
+          customer_history:
+            request.customerHistorySummary?.trim() || "New checkout customer",
+          delivery_eta:
+            request.deliveryEtaSummary?.trim() ||
+            estimateIndiaDeliveryEta(request.customerAddress).etaWindow,
+          lead_type: request.leadType || "order_confirm",
+          lead_source: request.leadSource || "website_checkout",
+          customer_shop_name: request.shopName || "",
+          order_channel: request.leadSource || "YAGA Hot Deals Website (yagagroup.vercel.app)",
           product_summary: request.productSummary,
           order_total: String(request.approvedOrderTotal),
           currency: request.currency,
@@ -474,6 +600,8 @@ class BolnaVoiceProvider implements VoiceProvider {
             customerName: request.customerName,
             productSummary: request.productSummary,
             approvedOrderTotal: request.approvedOrderTotal,
+            leadType: request.leadType,
+            shopName: request.shopName,
           }),
         },
       };
@@ -646,4 +774,307 @@ export function getVoiceProvider(providerId: VoiceProviderId = "mock"): VoicePro
   if (providerId === "bolna") return new BolnaVoiceProvider();
   if (providerId === "exotel") return new ExotelVoiceProvider();
   return new GuardedPaidProvider(providerId);
+}
+
+export interface BolnaWalletStatus {
+  configured: boolean;
+  ok: boolean;
+  walletCredits: number | null;
+  lowBalance: boolean;
+  lowBalanceThreshold: number;
+  fetchedAt: number;
+  error?: string;
+}
+
+const BOLNA_LOW_CREDITS_THRESHOLD = 10;
+const WALLET_CACHE_TTL_MS = 60_000;
+let cachedBolnaWallet: BolnaWalletStatus | null = null;
+
+export function clearBolnaWalletCacheForTests(): void {
+  cachedBolnaWallet = null;
+}
+
+/**
+ * Fetches live Bolna account credit balance (`GET https://api.bolna.ai/me`)
+ * with a 60s cache. Never leaks account email/credentials into UI payloads.
+ */
+export async function fetchBolnaWalletStatus(options?: {
+  forceRefresh?: boolean;
+  nowMs?: number;
+}): Promise<BolnaWalletStatus> {
+  const nowMs = options?.nowMs ?? Date.now();
+  const apiKey = process.env.BOLNA_API_KEY?.trim() || "";
+  if (!apiKey) {
+    return {
+      configured: false,
+      ok: false,
+      walletCredits: null,
+      lowBalance: false,
+      lowBalanceThreshold: BOLNA_LOW_CREDITS_THRESHOLD,
+      fetchedAt: nowMs,
+      error: "BOLNA_API_KEY not configured",
+    };
+  }
+
+  if (
+    !options?.forceRefresh &&
+    cachedBolnaWallet &&
+    nowMs - cachedBolnaWallet.fetchedAt < WALLET_CACHE_TTL_MS
+  ) {
+    return cachedBolnaWallet;
+  }
+
+  try {
+    const res = await fetch("https://api.bolna.ai/me", {
+      headers: { Authorization: `Bearer ${apiKey}` },
+      signal: AbortSignal.timeout(6000),
+      cache: "no-store",
+    });
+    const data = (await res.json().catch(() => ({}))) as { wallet?: unknown; message?: string };
+    const walletNum = Number(data.wallet);
+    if (!res.ok || !Number.isFinite(walletNum)) {
+      return {
+        configured: true,
+        ok: false,
+        walletCredits: null,
+        lowBalance: false,
+        lowBalanceThreshold: BOLNA_LOW_CREDITS_THRESHOLD,
+        fetchedAt: nowMs,
+        error: data.message || `HTTP ${res.status}`,
+      };
+    }
+
+    const result: BolnaWalletStatus = {
+      configured: true,
+      ok: true,
+      walletCredits: Math.round(walletNum * 100) / 100,
+      lowBalance: walletNum < BOLNA_LOW_CREDITS_THRESHOLD,
+      lowBalanceThreshold: BOLNA_LOW_CREDITS_THRESHOLD,
+      fetchedAt: nowMs,
+    };
+    cachedBolnaWallet = result;
+    return result;
+  } catch (err) {
+    return {
+      configured: true,
+      ok: false,
+      walletCredits: null,
+      lowBalance: false,
+      lowBalanceThreshold: BOLNA_LOW_CREDITS_THRESHOLD,
+      fetchedAt: nowMs,
+      error: err instanceof Error ? err.message : "Wallet fetch failed",
+    };
+  }
+}
+
+/** Parses Bolna line-based transcript string into structured VoiceTranscriptEntry turns. */
+export function parseBolnaTranscriptText(
+  rawTranscript: unknown,
+  baseTs = Date.now()
+): VoiceTranscriptEntry[] {
+  if (Array.isArray(rawTranscript)) {
+    return rawTranscript
+      .filter((t) => t && typeof t === "object" && typeof (t as { text?: unknown }).text === "string")
+      .map((t, idx) => {
+        const entry = t as { speaker?: string; role?: string; text: string; occurredAt?: number };
+        const role = String(entry.speaker || entry.role || "").toLowerCase();
+        const speaker: VoiceTurnSpeaker =
+          role === "user" || role === "customer"
+            ? "customer"
+            : role === "system"
+            ? "system"
+            : "agent";
+        return {
+          speaker,
+          text: entry.text.trim(),
+          occurredAt: Number(entry.occurredAt) || baseTs + idx * 3000,
+        };
+      });
+  }
+
+  const text = typeof rawTranscript === "string" ? rawTranscript.trim() : "";
+  if (!text) return [];
+
+  return text
+    .split(/\r?\n/)
+    .map((l) => l.trim())
+    .filter(Boolean)
+    .slice(0, 40)
+    .map((line, idx) => {
+      const m = line.match(/^(assistant|agent|user|customer|system)\s*:\s*(.+)$/i);
+      if (m) {
+        const who = m[1].toLowerCase();
+        const speaker: VoiceTurnSpeaker =
+          who === "user" || who === "customer"
+            ? "customer"
+            : who === "system"
+            ? "system"
+            : "agent";
+        return { speaker, text: m[2].trim(), occurredAt: baseTs + idx * 3000 };
+      }
+      return { speaker: "system", text: line, occurredAt: baseTs + idx * 3000 };
+    });
+}
+
+export function extractProviderCallCost(body: Record<string, unknown>): number {
+  const telephony = (body.telephony_data as Record<string, unknown> | undefined) || {};
+  const breakdown = (body.cost_breakdown as Record<string, unknown> | undefined) || {};
+  const raw =
+    body.total_cost ??
+    body.costAmount ??
+    body.cost ??
+    telephony.cost ??
+    breakdown.total ??
+    0;
+  const parsed = Number(raw);
+  return Number.isFinite(parsed) && parsed > 0 ? Math.round(parsed * 100) / 100 : 0;
+}
+
+export function inferOutcomeFromProviderPayload(
+  provider: VoiceProviderId,
+  body: Record<string, unknown>
+): { outcome: VoiceCallScenario | "failed"; summary: string; intent?: string } | null {
+  if (provider === "exotel") {
+    const digits = String(body.digits || body.Digits || "").replace(/["']/g, "").trim();
+    const status = String(body.Status || body.DialCallStatus || "").toLowerCase();
+    if (digits === "1") {
+      return { outcome: "confirmed", summary: "Customer pressed 1 on mobile call (Confirmed)", intent: "dtmf_1_confirm" };
+    }
+    if (digits === "2") {
+      return { outcome: "declined", summary: "Customer pressed 2 on mobile call (Cancel/Review)", intent: "dtmf_2_decline" };
+    }
+    if (digits === "9") {
+      return { outcome: "human_handoff", summary: "Customer pressed 9 to talk to human representative", intent: "dtmf_9_human" };
+    }
+    if (status === "busy") return { outcome: "busy", summary: "Exotel mobile line busy", intent: "busy" };
+    if (status === "no-answer" || status === "no_answer") {
+      return { outcome: "no_answer", summary: "Exotel mobile call not answered", intent: "no_answer" };
+    }
+    if (status === "failed" || status === "canceled") {
+      return { outcome: "failed", summary: `Exotel call ${status}`, intent: status };
+    }
+    if (status === "completed") {
+      return { outcome: "unclear", summary: "Exotel call ended without keypad confirmation", intent: "no_dtmf" };
+    }
+    return null;
+  }
+
+  if (provider === "bolna") {
+    const status = String(body.status || "").toLowerCase();
+    const extracted =
+      (body.extracted_data as Record<string, unknown> | undefined) ||
+      (body.extractedData as Record<string, unknown> | undefined);
+    const extractedOutcome = String(
+      extracted?.outcome || extracted?.order_status || extracted?.decision || ""
+    ).toLowerCase();
+    const transcriptStr = String(body.transcript || "");
+    const summaryStr = String(body.summary || "").trim();
+
+    if (/confirm/i.test(extractedOutcome)) {
+      return { outcome: "confirmed", summary: summaryStr || "Customer confirmed order via Bolna Tamil AI", intent: "bolna_confirmed" };
+    }
+    if (/declin|cancel|reject/i.test(extractedOutcome)) {
+      return { outcome: "declined", summary: summaryStr || "Customer declined via Bolna Tamil AI", intent: "bolna_declined" };
+    }
+    if (/human|handoff|agent/i.test(extractedOutcome)) {
+      return { outcome: "human_handoff", summary: summaryStr || "Customer asked for human agent", intent: "bolna_human" };
+    }
+    if (status === "busy") return { outcome: "busy", summary: "Customer mobile line busy (Bolna)", intent: "busy" };
+    if (status === "no-answer" || status === "no_answer") return { outcome: "no_answer", summary: "No answer (Bolna)", intent: "no_answer" };
+    if (status === "failed" || status === "call-disconnected" || status === "canceled" || status === "balance-low" || status === "error") {
+      return { outcome: "failed", summary: summaryStr || `Bolna status: ${status}`, intent: status };
+    }
+    if (transcriptStr) {
+      // Only inspect customer utterances if speaker-labeled so agent prompts don't false-match
+      const customerOnly = transcriptStr
+        .split(/\r?\n/)
+        .filter((l) => /^\s*(user|customer)\s*:/i.test(l))
+        .map((l) => l.replace(/^\s*(user|customer)\s*:\s*/i, ""))
+        .join(" ");
+      const classified = classifyTamilCustomerReply(customerOnly || transcriptStr, 2);
+      if (classified.outcome !== "clarify" && classified.outcome !== "question") {
+        return {
+          outcome: classified.outcome,
+          summary: summaryStr || `Bolna transcript classified (${classified.intent})`,
+          intent: classified.intent,
+        };
+      }
+      return {
+        outcome: "unclear",
+        summary: summaryStr || "Bolna call completed without clear final decision",
+        intent: classified.intent,
+      };
+    }
+    if (status === "completed" || status === "stopped") {
+      return { outcome: "unclear", summary: summaryStr || "Bolna call completed without transcript", intent: status };
+    }
+  }
+  return null;
+}
+
+const BOLNA_TERMINAL_STATUSES = new Set([
+  "completed",
+  "busy",
+  "no-answer",
+  "no_answer",
+  "failed",
+  "canceled",
+  "error",
+  "balance-low",
+  "stopped",
+  "call-disconnected",
+]);
+
+/** Fetches a specific Bolna call execution for dropped-webhook reconciliation & cost capture. */
+export async function fetchBolnaExecutionDetail(executionId: string): Promise<{
+  ok: boolean;
+  terminal: boolean;
+  status?: string;
+  durationSeconds: number;
+  totalCostCredits: number;
+  outcome?: VoiceCallScenario | "failed";
+  summary?: string;
+  intent?: string;
+  transcript: VoiceTranscriptEntry[];
+}> {
+  const apiKey = process.env.BOLNA_API_KEY?.trim() || "";
+  const cleanId = String(executionId || "").trim();
+  if (!apiKey || !cleanId) {
+    return { ok: false, terminal: false, durationSeconds: 0, totalCostCredits: 0, transcript: [] };
+  }
+
+  try {
+    const res = await fetch(`https://api.bolna.ai/executions/${encodeURIComponent(cleanId)}`, {
+      headers: { Authorization: `Bearer ${apiKey}` },
+      signal: AbortSignal.timeout(8000),
+      cache: "no-store",
+    });
+    if (!res.ok) {
+      return { ok: false, terminal: false, durationSeconds: 0, totalCostCredits: 0, transcript: [] };
+    }
+    const body = (await res.json().catch(() => ({}))) as Record<string, unknown>;
+    const rawStatus = String(body.status || "").toLowerCase();
+    const terminal = BOLNA_TERMINAL_STATUSES.has(rawStatus);
+    const durationSeconds = Math.max(
+      0,
+      Math.round(Number(body.conversation_duration ?? body.durationSeconds ?? 0) || 0)
+    );
+    const totalCostCredits = extractProviderCallCost(body);
+    const inferred = terminal ? inferOutcomeFromProviderPayload("bolna", body) : null;
+    const transcript = parseBolnaTranscriptText(body.transcript);
+
+    return {
+      ok: true,
+      terminal,
+      status: rawStatus,
+      durationSeconds,
+      totalCostCredits,
+      outcome: inferred?.outcome,
+      summary: inferred?.summary,
+      intent: inferred?.intent,
+      transcript,
+    };
+  } catch {
+    return { ok: false, terminal: false, durationSeconds: 0, totalCostCredits: 0, transcript: [] };
+  }
 }
