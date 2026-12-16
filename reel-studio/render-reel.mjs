@@ -461,45 +461,87 @@ async function main() {
     const stat = await fs.stat(outMp4);
     console.log(`[studio] Rendered MP4 cleanly in ${elapsed}s -> ${outMp4} (${stat.size} bytes)`);
 
+    // Create WhatsApp-compliant 720p Baseline AAC-mono non-fragmented MP4 (prevents 131053 mediaEngineStatus: 0)
+    const outWaMp4 = path.join(workDir, "wa_reel.mp4");
+    await runFfmpeg(ffmpegBin, [
+      "-y",
+      "-i",
+      outMp4,
+      "-vf",
+      "scale=720:1280",
+      "-c:v",
+      "libx264",
+      "-profile:v",
+      "baseline",
+      "-level",
+      "3.0",
+      "-pix_fmt",
+      "yuv420p",
+      "-c:a",
+      "aac",
+      "-ar",
+      "44100",
+      "-ac",
+      "1",
+      "-b:a",
+      "96k",
+      "-movflags",
+      "+faststart",
+      outWaMp4,
+    ]);
+    const waStat = await fs.stat(outWaMp4);
+    console.log(`[studio] Created WhatsApp Baseline MP4 (${waStat.size} bytes)`);
+
     const cfg = cloudinary.getCloudinaryConfig();
     if (!cfg) {
       console.log("[studio] Cloudinary env not configured; skipping upload.");
       return;
     }
 
-    // Upload finished studio MP4 to Cloudinary using multipart FormData
-    const timestamp = Math.floor(Date.now() / 1000);
-    const folder = "yaga-reels-master";
-    const publicId = `pro_${job.skill.id}_${job.candidate.id}_${Date.now().toString(36)}`;
-    const signature = cloudinary.signCloudinaryParams(
-      { folder, overwrite: true, public_id: publicId, timestamp },
-      cfg.apiSecret
-    );
-    const mp4Bytes = await fs.readFile(outMp4);
-    const form = new FormData();
-    form.append("file", new Blob([mp4Bytes], { type: "video/mp4" }), `${publicId}.mp4`);
-    form.append("api_key", cfg.apiKey);
-    form.append("timestamp", String(timestamp));
-    form.append("public_id", publicId);
-    form.append("folder", folder);
-    form.append("overwrite", "true");
-    form.append("signature", signature);
+    const uploadMp4 = async (filePath, publicId) => {
+      const timestamp = Math.floor(Date.now() / 1000);
+      const folder = "yaga-reels-master";
+      const signature = cloudinary.signCloudinaryParams(
+        { folder, overwrite: true, public_id: publicId, timestamp },
+        cfg.apiSecret
+      );
+      const mp4Bytes = await fs.readFile(filePath);
+      const form = new FormData();
+      form.append("file", new Blob([mp4Bytes], { type: "video/mp4" }), `${publicId}.mp4`);
+      form.append("api_key", cfg.apiKey);
+      form.append("timestamp", String(timestamp));
+      form.append("public_id", publicId);
+      form.append("folder", folder);
+      form.append("overwrite", "true");
+      form.append("signature", signature);
 
-    const upRes = await fetch(
-      `https://api.cloudinary.com/v1_1/${encodeURIComponent(cfg.cloudName)}/video/upload`,
-      { method: "POST", body: form }
-    );
-    const upData = await upRes.json();
-    if (!upRes.ok || !upData.secure_url) {
-      throw new Error(upData.error?.message || `Cloudinary MP4 upload failed (${upRes.status})`);
-    }
+      const upRes = await fetch(
+        `https://api.cloudinary.com/v1_1/${encodeURIComponent(cfg.cloudName)}/video/upload`,
+        { method: "POST", body: form }
+      );
+      const upData = await upRes.json();
+      if (!upRes.ok || !upData.secure_url) {
+        throw new Error(upData.error?.message || `Cloudinary MP4 upload failed (${upRes.status})`);
+      }
+      return upData;
+    };
+
+    const stamp = Date.now().toString(36);
+    const [upData, waUpData] = await Promise.all([
+      uploadMp4(outMp4, `pro_${job.skill.id}_${job.candidate.id}_${stamp}`),
+      uploadMp4(outWaMp4, `wa_${job.skill.id}_${job.candidate.id}_${stamp}`).catch(() => null),
+    ]);
     console.log(`[studio] Uploaded static Pro MP4: ${upData.secure_url}`);
+    if (waUpData?.secure_url) {
+      console.log(`[studio] Uploaded WhatsApp MP4: ${waUpData.secure_url}`);
+    }
 
     const { dataUrl: _drop, ...cleanCandidate } = job.candidate;
     const prepared = {
       candidate: cleanCandidate,
       caption: job.caption,
       videoUrl: upData.secure_url,
+      waVideoUrl: waUpData?.secure_url || undefined,
       cloudinaryPublicId: upData.public_id,
       audioPublicId: job.song?.publicId,
       songPublicId: job.song?.publicId,

@@ -207,7 +207,7 @@ export async function finalizeInstagramReelContainer(
       igUserId: input.igUserId,
       accessToken: input.accessToken,
       containerId: input.containerId,
-      maxPollAttempts: input.maxPollAttempts ?? 6,
+      maxPollAttempts: input.maxPollAttempts ?? 10,
       pollIntervalMs: input.pollIntervalMs ?? 3000,
     });
   } catch (err) {
