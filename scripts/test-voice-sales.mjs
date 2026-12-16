@@ -56,6 +56,7 @@ async function prepareModules() {
     "whatsapp-knowledge.ts",
     "whatsapp-bot.ts",
     "voice-provider.ts",
+    "voice-knowledge.ts",
     "voice-sales.ts",
   ];
 
@@ -76,6 +77,7 @@ async function prepareModules() {
   const load = (name) => import(pathToFileURL(path.join(MODULE_DIR, name)).href);
   return {
     provider: await load("voice-provider.ts"),
+    knowledge: await load("voice-knowledge.ts"),
     sales: await load("voice-sales.ts"),
   };
 }
@@ -152,7 +154,7 @@ function createMemoryStore(initial = {}, opts = {}) {
 }
 
 async function runTests() {
-  const { provider, sales } = await prepareModules();
+  const { provider, knowledge, sales } = await prepareModules();
 
   console.log("\n[1] Phone normalisation & IST calling window");
   checkEqual("10-digit Indian mobile", sales.normalizeIndianPhone("9876543210"), "919876543210");
@@ -533,6 +535,115 @@ async function runTests() {
   delete process.env.EXOTEL_CALLER_ID;
   delete process.env.EXOTEL_FLOW_URL;
   globalThis.fetch = origFetch;
+
+  console.log("\n[10] Live voice catalog lookup, sales prompt & master dossier");
+  const salesPrompt = knowledge.buildYagaSalesSystemPrompt();
+  check(
+    "Sales prompt includes Sendurai trust anchor, L.A.E.C. closing & lookup_yaga_catalog",
+    salesPrompt.includes("Sendurai") &&
+      salesPrompt.includes("lookup_yaga_catalog") &&
+      salesPrompt.includes("L.A.E.C.") &&
+      salesPrompt.includes("{customer_name}") &&
+      salesPrompt.includes("{order_total}")
+  );
+
+  const mockCatalog = {
+    loadedAt: Date.now(),
+    hotDeals: [
+      {
+        id: "hd-earbuds-1",
+        source: "hot_deals",
+        division: "hot_deals",
+        name: "CMF Neckband Pro",
+        category: "Earbuds",
+        description: "50dB ANC fast charge Bluetooth neckband",
+        price: 399,
+        mrp: 999,
+        url: "https://yagagroup.vercel.app/yaga-hot-deals?category=Earbuds",
+      },
+      {
+        id: "hd-charger-2",
+        source: "hot_deals",
+        division: "hot_deals",
+        name: "Treams 20W Fast Charger",
+        category: "Chargers",
+        description: "Type-C PD fast adapter",
+        price: 599,
+        mrp: 899,
+        url: "https://yagagroup.vercel.app/yaga-hot-deals?category=Chargers",
+      },
+    ],
+    wholesale: [
+      {
+        id: "ws-cable-1",
+        source: "wholesale",
+        division: "wholesale",
+        name: "Treams Fast Cable Pack",
+        category: "Cables",
+        price: 75,
+        moq: 20,
+        url: "https://yagagroup.vercel.app/yagawholesale?category=Cables",
+      },
+    ],
+    supabaseCatalog: [],
+    allProducts: [],
+    hotDealsCategories: [
+      { name: "Earbuds", count: 1 },
+      { name: "Chargers", count: 1 },
+    ],
+    wholesaleCategories: [{ name: "Cables", count: 1 }],
+  };
+  mockCatalog.allProducts = [...mockCatalog.hotDeals, ...mockCatalog.wholesale];
+
+  const stubRules = [
+    { id: "r1", text: "Push Audio Kit Rs.1,199 upsell for free delivery.", active: true, updatedAt: Date.now() },
+  ];
+
+  const productHit = await knowledge.answerVoiceCatalogToolQuery(
+    { query: "CMF Neckband price enna?" },
+    { loadKnowledge: async () => mockCatalog, loadRules: async () => stubRules }
+  );
+  check(
+    "Catalog tool returns exact CMF Neckband price, savings, free-delivery upsell & owner rules",
+    Boolean(
+      productHit.exactMatch &&
+        productHit.products[0]?.name === "CMF Neckband Pro" &&
+        productHit.products[0]?.priceInr === 399 &&
+        productHit.products[0]?.savingsInr === 600 &&
+        productHit.upsellHint.includes("₹100+") &&
+        productHit.ownerRules.length === 1
+    ),
+    JSON.stringify(productHit)
+  );
+
+  const companyHit = await knowledge.answerVoiceCatalogToolQuery(
+    { query: "Yaga store address enga irukku?" },
+    { loadKnowledge: async () => mockCatalog, loadRules: async () => stubRules }
+  );
+  check(
+    "Catalog tool detects company topic & returns Sendurai showroom facts",
+    companyHit.topic === "company" && companyHit.companyFacts.includes("Sendurai"),
+    JSON.stringify(companyHit)
+  );
+
+  const missingHit = await knowledge.answerVoiceCatalogToolQuery(
+    { query: "iPhone 17 Ultra Gold" },
+    { loadKnowledge: async () => mockCatalog, loadRules: async () => stubRules }
+  );
+  check(
+    "Catalog tool refuses to fabricate unmatched products",
+    !missingHit.exactMatch && missingHit.voiceAnswerHint.includes("DO NOT invent"),
+    JSON.stringify(missingHit)
+  );
+
+  const dossier = knowledge.buildYagaMasterKnowledgeDocument(mockCatalog, stubRules);
+  check(
+    "Master dossier includes all divisions, FAQs, bundles, digital packages & active items",
+    dossier.includes("YAGA DIGITAL NEXUS") &&
+      dossier.includes("Cash on Delivery") &&
+      dossier.includes("CMF Neckband Pro") &&
+      dossier.includes("Audio Kit")
+  );
 
   sales.setVoiceStorageForTests(null);
   await fs.rm(TMP_DIR, { recursive: true, force: true });
