@@ -1284,27 +1284,31 @@ export async function finalizePendingInstagramReel(
     dryRun,
   });
 
-  if (!dryRun && igRes.ok) {
+  if (!dryRun && (igRes.ok || igRes.statusCode === "ERROR")) {
     await savePendingInstagramReel(null);
     if (pending.historyId) {
       const history = await listReelHistory();
       const existing = history.find((item) => item.id === pending.historyId);
       if (existing) {
+        // Do not overwrite an already-published primary IG account's Live status if a secondary IG account fails.
+        const nextInstagram =
+          existing.instagram?.ok && !igRes.ok
+            ? {
+                ...existing.instagram,
+                raw: {
+                  primary: existing.instagram.raw,
+                  secondaryError: {
+                    igUserId,
+                    reason: igRes.reason,
+                    statusCode: igRes.statusCode,
+                    raw: igRes.raw,
+                  },
+                },
+              }
+            : igRes;
         await saveReelHistoryEntry({
           ...existing,
-          instagram: igRes,
-        });
-      }
-    }
-  } else if (!dryRun && igRes.statusCode === "ERROR") {
-    await savePendingInstagramReel(null);
-    if (pending.historyId) {
-      const history = await listReelHistory();
-      const existing = history.find((item) => item.id === pending.historyId);
-      if (existing) {
-        await saveReelHistoryEntry({
-          ...existing,
-          instagram: igRes,
+          instagram: nextInstagram,
         });
       }
     }
