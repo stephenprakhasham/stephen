@@ -2298,6 +2298,7 @@ async function translateProduct(p){
     const rec={leadId:crypto.randomUUID(),page:isWholesale?"wholesale":"hot-deals",name:$("leadName").value.trim(),mobile:$("leadMobile").value.trim(),address:$("leadAddress").value.trim(),shopName:isWholesale?$("leadShop").value.trim():"",district:isWholesale?$("leadDistrict").value.trim():"",division:isWholesale?"wholesale":"retail",source:src,attribution:utm,consent:true,status:"new",assignedTo,escalateTo,createdAt:Date.now()};
     try{
       await set(ref(db,"leads/"+rec.leadId),rec);
+      fetch("/api/voice/leads",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({leadId:rec.leadId,page:rec.page,division:rec.division,source:rec.source}),keepalive:true}).catch(()=>{});
     }catch(e){console.warn("Lead save failed:",e.code||e.message)}
     fbqTrack("Lead",{content_name:isWholesale?"Wholesale Dealer Verification":"Hot Deals Lead",value:0,currency:"INR"},{phone:rec.mobile});
     localStorage.removeItem("ym_lead_otp");

@@ -7,6 +7,15 @@
 
 export type VoiceProviderId = "mock" | "bolna" | "exotel" | "sarvam" | "vapi" | "retell";
 
+export type VoiceLeadType =
+  | "order_confirm"
+  | "hot_deals_enquiry"
+  | "wholesale_qualify"
+  | "digital_qualify"
+  | "mobiles_enquiry"
+  | "jewellery_enquiry"
+  | "whatsapp_enquiry";
+
 export type VoiceCallScenario =
   | "confirmed"
   | "busy"
@@ -103,6 +112,9 @@ export interface VoiceCallRequest {
   customerAddress?: string;
   customerHistorySummary?: string;
   deliveryEtaSummary?: string;
+  leadType?: VoiceLeadType;
+  shopName?: string;
+  leadSource?: string;
   productSummary: string;
   approvedOrderTotal: number;
   currency: "INR";
@@ -152,9 +164,38 @@ export function buildTamilGreetingPrompt(input: {
   customerName: string;
   productSummary: string;
   approvedOrderTotal: number;
+  leadType?: VoiceLeadType;
+  shopName?: string;
 }): string {
   const name = (input.customerName || "").trim() || "சார்";
   const summary = (input.productSummary || "உங்கள் பொருட்கள்").trim();
+  const leadType = input.leadType || "order_confirm";
+
+  if (leadType === "wholesale_qualify") {
+    const biz = input.shopName?.trim() ? ` ${input.shopName.trim()} சார்பா` : "";
+    return (
+      `வணக்கம் ${name}! யாகா ஹோல்சேல்ல இருந்து பேசுறோங்க. ` +
+      `நீங்க${biz} ${summary} பத்தி மொத்த விலை கேட்டிருந்தீங்க. ` +
+      `உங்களுக்கு எத்தனை பீஸ் தேவைப்படுது, எந்த ஊர்-னு சொன்னா உடனே பெஸ்ட் ஹோல்சேல் ரேட் சொல்றேங்க.`
+    );
+  }
+
+  if (leadType === "digital_qualify") {
+    return (
+      `வணக்கம் ${name}! யாகா டிஜிட்டல் நெக்ஸஸ்ல இருந்து பேசுறோங்க. ` +
+      `நீங்க ${summary} பத்தி என்கொயரி போட்டிருந்தீங்க. ` +
+      `உங்க பிசினஸுக்கு வெப்சைட் வேணுமா, இல்லை AI ரீல்ஸ் மற்றும் ஆட்ஸ் வேணுமாங்க?`
+    );
+  }
+
+  if (leadType !== "order_confirm") {
+    return (
+      `வணக்கம் ${name}! யாகா குரூப்ல இருந்து பேசுறோங்க. ` +
+      `நீங்க ${summary} பத்தி என்கொயரி போட்டிருந்தீங்க. ` +
+      `அதோட ஆஃபர் விலையும் போட்டோவும் இப்போவே பார்க்கலாமாங்க, இல்லனா காம்போ ஆப்ஷன் சொல்லட்டுமா?`
+    );
+  }
+
   const total = formatApprovedInr(input.approvedOrderTotal);
   return (
     `வணக்கம் ${name}! யாகா ஹாட் டீல்ஸ்ல இருந்து பேசுறோங்க. ` +
@@ -547,7 +588,10 @@ class BolnaVoiceProvider implements VoiceProvider {
           delivery_eta:
             request.deliveryEtaSummary?.trim() ||
             estimateIndiaDeliveryEta(request.customerAddress).etaWindow,
-          order_channel: "YAGA Hot Deals Website (yagagroup.vercel.app)",
+          lead_type: request.leadType || "order_confirm",
+          lead_source: request.leadSource || "website_checkout",
+          customer_shop_name: request.shopName || "",
+          order_channel: request.leadSource || "YAGA Hot Deals Website (yagagroup.vercel.app)",
           product_summary: request.productSummary,
           order_total: String(request.approvedOrderTotal),
           currency: request.currency,
@@ -556,6 +600,8 @@ class BolnaVoiceProvider implements VoiceProvider {
             customerName: request.customerName,
             productSummary: request.productSummary,
             approvedOrderTotal: request.approvedOrderTotal,
+            leadType: request.leadType,
+            shopName: request.shopName,
           }),
         },
       };

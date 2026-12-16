@@ -851,6 +851,151 @@ async function runTests() {
     JSON.stringify(orderLookup)
   );
 
+  console.log("\n[13] End-to-end automated Lead Intake, Instant Bolna Call, Night Queue & Lead Webhook Sync");
+  const wholesaleGreeting = provider.buildTamilGreetingPrompt({
+    customerName: "Arun",
+    productSummary: "Wholesale Bulk Charger Enquiry",
+    approvedOrderTotal: 0,
+    leadType: "wholesale_qualify",
+    shopName: "Arun Mobiles",
+  });
+  check(
+    "Wholesale greeting adapts cleanly with shop name & bulk query",
+    wholesaleGreeting.includes("Arun Mobiles") && wholesaleGreeting.includes("மொத்த விலை"),
+    wholesaleGreeting
+  );
+  checkEqual(
+    "inferVoiceLeadType detects digital enquiry",
+    sales.inferVoiceLeadType({ division: "digital", productSummary: "Company Website" }),
+    "digital_qualify"
+  );
+
+  const mem7 = createMemoryStore({
+    voice: {
+      config: {
+        enabled: true,
+        provider: "bolna",
+        callingHoursIst: { start: 9, end: 20 },
+        maxAttempts: 2,
+        retryDelayMinutes: 30,
+        dailyCallLimit: 10,
+        autoWhatsAppOnConfirm: true,
+        whatsappDryRun: false,
+      },
+    },
+    leads: {
+      "lead-ws-101": {
+        leadId: "lead-ws-101",
+        page: "wholesale",
+        division: "wholesale",
+        name: "Arun Kumar",
+        mobile: "7406624874",
+        address: "Madurai 625001",
+        shopName: "Arun Mobiles",
+        source: "instagram",
+        consent: true,
+        status: "new",
+        createdAt: dayIst,
+      },
+    },
+  });
+  sales.setVoiceStorageForTests(mem7.port);
+
+  const leadCallsCaptured = [];
+  const origFetch7 = globalThis.fetch;
+  globalThis.fetch = async (url, init) => {
+    const target = String(url);
+    leadCallsCaptured.push({ url: target, body: String(init?.body || "") });
+    if (target.includes("api.bolna.ai/call")) {
+      return { ok: true, status: 200, json: async () => ({ execution_id: "bolna_lead_exec_777" }) };
+    }
+    return { ok: false, status: 404, json: async () => ({}) };
+  };
+  process.env.VOICE_CALLS_ENABLED = "true";
+  process.env.BOLNA_API_KEY = "stub_bolna_key";
+  process.env.BOLNA_AGENT_ID = "stub_agent_1";
+  process.env.OWNER_WHATSAPP_PHONE = "917406624874";
+
+  const instantLeadRes = await sales.enqueueLeadForVoiceCall(
+    { leadId: "lead-ws-101" },
+    { nowMs: dayIst, tryInstantDispatch: true }
+  );
+  check(
+    "Wholesale lead instantly triggers Bolna call inside IST window with lead_type=wholesale_qualify",
+    Boolean(
+      instantLeadRes.ok &&
+        instantLeadRes.instantDispatched === true &&
+        instantLeadRes.providerCallId === "bolna_lead_exec_777" &&
+        leadCallsCaptured[0]?.body.includes("wholesale_qualify") &&
+        leadCallsCaptured[0]?.body.includes("Arun Mobiles") &&
+        mem7.tree.voice.calls["bolna_lead_exec_777"]?.orderId === "lead_lead-ws-101"
+    ),
+    JSON.stringify(instantLeadRes)
+  );
+
+  const dupLeadRes = await sales.enqueueLeadForVoiceCall(
+    { leadId: "lead-ws-101" },
+    { nowMs: dayIst, tryInstantDispatch: true }
+  );
+  check(
+    "Duplicate lead intake is idempotent & does not double-dial",
+    dupLeadRes.duplicate === true && dupLeadRes.instantDispatched === false && leadCallsCaptured.length === 1
+  );
+
+  const nightLeadRes = await sales.enqueueLeadForVoiceCall(
+    {
+      leadId: "lead-night-202",
+      name: "Karthik",
+      phone: "9876543210",
+      address: "Chennai 600001",
+      division: "digital",
+      productSummary: "Company Website Rs.6,999",
+      consent: true,
+    },
+    { nowMs: nightIst, tryInstantDispatch: true }
+  );
+  check(
+    "Night lead after 8 PM IST skips instant dial & schedules cleanly for 9:00 AM IST",
+    Boolean(
+      nightLeadRes.ok &&
+        nightLeadRes.queued &&
+        nightLeadRes.instantDispatched === false &&
+        nightLeadRes.reason === "scheduled_for_ist_window" &&
+        mem7.tree.leads["lead-night-202"]?.voiceQueueId === "lead_lead-night-202"
+    ),
+    JSON.stringify(nightLeadRes)
+  );
+
+  const leadWebhookConfirm = await sales.applyCallOutcome({
+    orderId: "lead_lead-ws-101",
+    callId: "vc_lead_test_1",
+    eventId: "ev_lead_confirm_1",
+    provider: "bolna",
+    providerCallId: "bolna_lead_exec_777",
+    outcome: "confirmed",
+    summary: "Buyer confirmed 20 pcs Treams chargers bulk COD",
+    customerIntent: "lead_converted",
+    mode: "webhook",
+    nowMs: dayIst + 60000,
+    whatsappDryRun: false,
+  });
+  check(
+    "Lead webhook outcome updates leads/{leadId} to converted & alerts owner on WhatsApp",
+    Boolean(
+      leadWebhookConfirm.ok &&
+        leadWebhookConfirm.newOrderStatus === "converted" &&
+        mem7.tree.leads["lead-ws-101"]?.status === "converted" &&
+        mem7.waSent.some((m) => m.to === "917406624874" && m.body.includes("Lead Converted"))
+    ),
+    JSON.stringify({ leadWebhookConfirm, waSent: mem7.waSent, lead: mem7.tree.leads["lead-ws-101"] })
+  );
+
+  delete process.env.VOICE_CALLS_ENABLED;
+  delete process.env.BOLNA_API_KEY;
+  delete process.env.BOLNA_AGENT_ID;
+  delete process.env.OWNER_WHATSAPP_PHONE;
+  globalThis.fetch = origFetch7;
+
   sales.setVoiceStorageForTests(null);
   await fs.rm(TMP_DIR, { recursive: true, force: true });
 

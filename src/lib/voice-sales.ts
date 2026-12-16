@@ -19,6 +19,7 @@ import {
   type TamilReplyClassification,
   type TamilReplyOrderContext,
   type VoiceCallScenario,
+  type VoiceLeadType,
   type VoiceProviderId,
   type VoiceTranscriptEntry,
 } from "@/lib/voice-provider";
@@ -68,6 +69,11 @@ export interface VoiceConfig {
 export interface VoiceQueueItem {
   orderId: string;
   idempotencyKey: string;
+  entityType?: "order" | "lead";
+  leadId?: string;
+  leadType?: VoiceLeadType;
+  shopName?: string;
+  leadSource?: string;
   customerName: string;
   customerPhone: string;
   phoneMasked: string;
@@ -102,7 +108,7 @@ export interface VoiceCallLog {
   providerCallId: string;
   phoneMasked: string;
   customerName: string;
-  mode: "simulator" | "live_mic" | "whatsapp_voice" | "queue_cron" | "webhook";
+  mode: "simulator" | "live_mic" | "whatsapp_voice" | "queue_cron" | "webhook" | "instant_lead";
   status: "initiated" | "completed" | "failed";
   outcome?: VoiceCallScenario;
   durationSeconds: number;
@@ -497,11 +503,23 @@ export async function applyCallOutcome(input: {
     activeStorage.get<VoiceQueueItem>(`voice/queue/${safeKey(input.orderId)}`),
   ]);
 
-  if (!order) {
+  const isLeadEntity = Boolean(existingQueue?.entityType === "lead" || (!order && existingQueue?.leadId));
+  const leadId = existingQueue?.leadId || (input.orderId.startsWith("lead_") ? input.orderId.slice(5) : "");
+  const leadRecord =
+    isLeadEntity && leadId
+      ? await activeStorage.get<Record<string, unknown>>(`leads/${safeKey(leadId)}`).catch(() => null)
+      : null;
+
+  if (!order && !existingQueue) {
     return { ok: false, reason: "order_not_found" };
   }
 
-  const normalizedPhone = normalizeIndianPhone(order.customerPhone);
+  const customerName = String(
+    order?.customerName || existingQueue?.customerName || leadRecord?.name || "Customer"
+  );
+  const rawPhone =
+    order?.customerPhone || existingQueue?.customerPhone || String(leadRecord?.mobile || "");
+  const normalizedPhone = normalizeIndianPhone(rawPhone);
   const currentAttempts = (existingQueue?.attempts || 0) + 1;
   const maxAttempts = existingQueue?.maxAttempts || config.maxAttempts;
   const retryAt = nowMs + config.retryDelayMinutes * 60 * 1000;
@@ -509,11 +527,11 @@ export async function applyCallOutcome(input: {
   let nextQueueStatus: VoiceQueueStatus = existingQueue?.status || "queued";
   let humanHandoff = false;
   let orderUpdated = false;
-  let newOrderStatus = String(order.status || "new");
+  let newOrderStatus = String(order?.status || existingQueue?.orderStatusAtQueue || "new");
   let whatsappResult: WhatsAppSendResult | undefined;
 
   if (input.outcome === "confirmed") {
-    if (newOrderStatus === "new") {
+    if (order && newOrderStatus === "new") {
       const patched = await activeStorage.patch(`orders/${input.orderId}`, {
         status: "confirmed",
         confirmedBy: "ai_voice",
@@ -524,12 +542,22 @@ export async function applyCallOutcome(input: {
         orderUpdated = true;
         newOrderStatus = "confirmed";
       }
+    } else if (isLeadEntity && leadId) {
+      await activeStorage.patch(`leads/${safeKey(leadId)}`, {
+        status: "converted",
+        aiOutcome: "confirmed",
+        aiSummary: input.summary,
+        lastCallId: input.callId,
+        updatedAt: nowMs,
+      });
+      orderUpdated = true;
+      newOrderStatus = "converted";
     }
     nextQueueStatus = "confirmed";
 
     const shouldSendWa =
       typeof input.sendWhatsApp === "boolean" ? input.sendWhatsApp : config.autoWhatsAppOnConfirm;
-    if (shouldSendWa && normalizedPhone) {
+    if (shouldSendWa && normalizedPhone && order) {
       const dryRun =
         typeof input.whatsappDryRun === "boolean" ? input.whatsappDryRun : config.whatsappDryRun;
       try {
@@ -571,6 +599,45 @@ export async function applyCallOutcome(input: {
     humanHandoff = nextQueueStatus === "failed";
   }
 
+  // Sync non-confirmed outcomes cleanly back to RTDB leads/{leadId}
+  if (isLeadEntity && leadId && input.outcome !== "confirmed") {
+    const leadStatusMap: Record<string, string> = {
+      human_handoff: "qualified_handoff",
+      declined: "not_interested",
+      busy: "callback_needed",
+      no_answer: "callback_needed",
+      unclear: "callback_needed",
+      failed: "callback_needed",
+    };
+    await activeStorage
+      .patch(`leads/${safeKey(leadId)}`, {
+        status: leadStatusMap[input.outcome] || "callback_needed",
+        aiOutcome: input.outcome,
+        aiIntent: input.customerIntent,
+        aiSummary: input.summary,
+        lastCallId: input.callId,
+        updatedAt: nowMs,
+      })
+      .catch(() => false);
+  }
+
+  // Notify owner on WhatsApp when a qualified/high-intent lead converts or requests human handoff
+  const ownerWaPhone = normalizeIndianPhone(process.env.OWNER_WHATSAPP_PHONE || "917406624874");
+  const dryRunAlert =
+    typeof input.whatsappDryRun === "boolean" ? input.whatsappDryRun : config.whatsappDryRun;
+  if (
+    ownerWaPhone &&
+    !dryRunAlert &&
+    (input.outcome === "human_handoff" || (isLeadEntity && input.outcome === "confirmed"))
+  ) {
+    const alertText =
+      `🔔 *YAGA AI Voice ${input.outcome === "confirmed" ? "Lead Converted" : "Hot Lead Handoff"}*\n` +
+      `• Customer: ${customerName} (${maskPhoneNumber(normalizedPhone || rawPhone)})\n` +
+      `• Topic: ${existingQueue?.productSummary || "Enquiry"}\n` +
+      `• Summary: ${input.summary.slice(0, 260)}`;
+    await activeStorage.sendWhatsAppText(ownerWaPhone, alertText, false).catch(() => null);
+  }
+
   const ist = computeIstTimeParts(nowMs);
   const callLog: VoiceCallLog = {
     callId: input.callId,
@@ -578,8 +645,8 @@ export async function applyCallOutcome(input: {
     orderId: input.orderId,
     provider: input.provider,
     providerCallId: input.providerCallId,
-    phoneMasked: maskPhoneNumber(normalizedPhone || order.customerPhone),
-    customerName: String(order.customerName || "Customer"),
+    phoneMasked: maskPhoneNumber(normalizedPhone || rawPhone),
+    customerName,
     mode: input.mode,
     status: input.outcome === "failed" ? "failed" : "completed",
     outcome: input.outcome === "failed" ? undefined : input.outcome,
@@ -599,18 +666,25 @@ export async function applyCallOutcome(input: {
   const updatedQueue: VoiceQueueItem = {
     orderId: input.orderId,
     idempotencyKey: existingQueue?.idempotencyKey || `voice_order_confirm_${input.orderId}`,
-    customerName: String(order.customerName || existingQueue?.customerName || "Customer"),
+    entityType: existingQueue?.entityType || (order ? "order" : "lead"),
+    leadId: existingQueue?.leadId,
+    leadType: existingQueue?.leadType,
+    shopName: existingQueue?.shopName,
+    leadSource: existingQueue?.leadSource,
+    customerName,
     customerPhone: normalizedPhone || existingQueue?.customerPhone || "",
-    phoneMasked: maskPhoneNumber(normalizedPhone || order.customerPhone),
-    customerAddress: order.customerAddress || existingQueue?.customerAddress,
-    productSummary: existingQueue?.productSummary || summarizeOrderItems(order),
-    approvedOrderTotal: existingQueue?.approvedOrderTotal ?? computeAuthoritativeOrderTotal(order),
+    phoneMasked: maskPhoneNumber(normalizedPhone || rawPhone),
+    customerAddress: order?.customerAddress || existingQueue?.customerAddress,
+    productSummary: existingQueue?.productSummary || (order ? summarizeOrderItems(order) : "YAGA Enquiry"),
+    approvedOrderTotal:
+      existingQueue?.approvedOrderTotal ?? (order ? computeAuthoritativeOrderTotal(order) : 0),
     orderStatusAtQueue: newOrderStatus,
     status: nextQueueStatus,
     eligibilityReason: existingQueue?.eligibilityReason || "eligible",
-    consentStatus: existingQueue?.consentStatus || (order.callConsent?.granted ? "granted" : "missing"),
-    consentVersion: existingQueue?.consentVersion || order.callConsent?.version,
-    consentedAt: existingQueue?.consentedAt || order.callConsent?.consentedAt,
+    consentStatus:
+      existingQueue?.consentStatus || (order?.callConsent?.granted ? "granted" : "missing"),
+    consentVersion: existingQueue?.consentVersion || order?.callConsent?.version,
+    consentedAt: existingQueue?.consentedAt || order?.callConsent?.consentedAt,
     attempts: currentAttempts,
     maxAttempts,
     scheduledAt:
@@ -792,17 +866,24 @@ export async function dispatchRealMobileVoiceCall(
     };
   }
 
-  const enqueue = await enqueueOrderForVoiceCall(orderId, {
-    nowMs: options.nowMs,
-    allowMissingConsentOverride: options.allowMissingConsentOverride ?? true,
-    allowExistingOrderStatus: true,
-    forceRequeue: true,
-  });
-  if (!enqueue.ok || !enqueue.item) {
-    return { ok: false, provider: chosenProvider, reason: enqueue.reason || "enqueue_failed" };
+  const existingQueue = await activeStorage.get<VoiceQueueItem>(
+    `voice/queue/${safeKey(orderId)}`
+  );
+  let qItem: VoiceQueueItem | undefined;
+  if (existingQueue?.entityType === "lead") {
+    qItem = existingQueue;
+  } else {
+    const enqueue = await enqueueOrderForVoiceCall(orderId, {
+      nowMs: options.nowMs,
+      allowMissingConsentOverride: options.allowMissingConsentOverride ?? true,
+      allowExistingOrderStatus: true,
+      forceRequeue: true,
+    });
+    if (!enqueue.ok || !enqueue.item) {
+      return { ok: false, provider: chosenProvider, reason: enqueue.reason || "enqueue_failed" };
+    }
+    qItem = enqueue.item;
   }
-
-  const qItem = enqueue.item;
   const targetPhone = normalizeIndianPhone(options.overridePhone || qItem.customerPhone);
   if (!targetPhone) {
     return { ok: false, provider: chosenProvider, reason: "invalid_phone" };
@@ -831,6 +912,9 @@ export async function dispatchRealMobileVoiceCall(
     customerAddress: qItem.customerAddress,
     customerHistorySummary: memory.historySummary,
     deliveryEtaSummary: memory.deliveryEtaSummary,
+    leadType: qItem.leadType,
+    shopName: qItem.shopName,
+    leadSource: qItem.leadSource,
     productSummary: qItem.productSummary,
     approvedOrderTotal: qItem.approvedOrderTotal,
     currency: "INR",
@@ -1953,5 +2037,264 @@ export async function lookupCustomerOrdersForVoice(input: {
     foundCount: matched.length,
     orders: top,
     voiceConfirmHint: `Found ${matched.length} order(s). Latest: ${latest.orderRef} (${latest.productSummary}, ₹${latest.totalInr}) — status is ${latest.statusTamil}, ETA ${latest.deliveryEta}. Share cleanly in Tamil.`,
+  };
+}
+
+export interface VoiceLeadInput {
+  leadId?: string;
+  name?: string;
+  phone?: string;
+  address?: string;
+  shopName?: string;
+  district?: string;
+  division?: string;
+  page?: string;
+  productSummary?: string;
+  interest?: string;
+  estimatedTotalInr?: number;
+  source?: string;
+  consent?: boolean;
+}
+
+export function inferVoiceLeadType(raw: {
+  division?: string;
+  page?: string;
+  source?: string;
+  productSummary?: string;
+}): VoiceLeadType {
+  const hay = `${raw.division || ""} ${raw.page || ""} ${raw.source || ""} ${raw.productSummary || ""}`.toLowerCase();
+  if (/(wholesale|bulk|dealer|shopkeeper|distributor)/.test(hay)) return "wholesale_qualify";
+  if (/(digital|website|nexus|reel|ads|seo|marketing)/.test(hay)) return "digital_qualify";
+  if (/(jewel|necklace|bangle|earring|gold)/.test(hay)) return "jewellery_enquiry";
+  if (/(mobile|smartphone|charger|earbud|neckband)/.test(hay)) return "mobiles_enquiry";
+  if (/(whatsapp)/.test(hay)) return "whatsapp_enquiry";
+  return "hot_deals_enquiry";
+}
+
+/**
+ * Fires an immediate outbound voice call (~15s speed-to-lead) when auto-calling
+ * is enabled, inside IST 9 AM - 8 PM, and daily cap has capacity.
+ */
+export async function tryInstantVoiceDispatchForQueueItem(
+  item: VoiceQueueItem,
+  nowMs = Date.now()
+): Promise<{ attempted: boolean; ok: boolean; reason?: string; providerCallId?: string }> {
+  if (item.status !== "queued") {
+    return { attempted: false, ok: false, reason: item.eligibilityReason };
+  }
+
+  const config = await getVoiceConfig();
+  if (!config.enabled) {
+    return { attempted: false, ok: false, reason: "auto_call_kill_switch_off" };
+  }
+  if (config.provider === "mock" || process.env.VOICE_CALLS_ENABLED !== "true") {
+    return { attempted: false, ok: false, reason: "telephony_not_enabled" };
+  }
+
+  const ist = computeIstTimeParts(nowMs, config.callingHoursIst.start, config.callingHoursIst.end);
+  if (!ist.inCallingWindow) {
+    return { attempted: false, ok: false, reason: "outside_ist_calling_hours" };
+  }
+
+  const usedToday = await countCallsToday(nowMs);
+  if (usedToday >= config.dailyCallLimit) {
+    return { attempted: false, ok: false, reason: "daily_call_limit_reached" };
+  }
+
+  const dispatched = await dispatchRealMobileVoiceCall(item.orderId, {
+    provider: config.provider,
+    mode: "instant_lead",
+    nowMs,
+  });
+
+  return {
+    attempted: true,
+    ok: dispatched.ok,
+    reason: dispatched.reason,
+    providerCallId: dispatched.providerCallId,
+  };
+}
+
+/**
+ * Idempotently ingests any website/wholesale/division/WhatsApp enquiry or lead into
+ * `voice/queue` and optionally dispatches an instant AI sales call.
+ */
+export async function enqueueLeadForVoiceCall(
+  input: VoiceLeadInput,
+  options: {
+    nowMs?: number;
+    tryInstantDispatch?: boolean;
+    forceRequeue?: boolean;
+  } = {}
+): Promise<{
+  ok: boolean;
+  duplicate?: boolean;
+  queued?: boolean;
+  instantDispatched?: boolean;
+  instantReason?: string;
+  providerCallId?: string;
+  reason: string;
+  queueId?: string;
+  item?: VoiceQueueItem;
+}> {
+  const nowMs = options.nowMs ?? Date.now();
+  const rawLeadId =
+    isValidOrderId(input.leadId)
+      ? input.leadId.trim()
+      : `ld_${crypto.randomUUID().replace(/-/g, "").slice(0, 12)}`;
+
+  const existingLead = await activeStorage
+    .get<Record<string, unknown>>(`leads/${safeKey(rawLeadId)}`)
+    .catch(() => null);
+
+  const queueId = `lead_${rawLeadId}`;
+  const qKey = safeKey(queueId);
+  const existingQueue = await activeStorage.get<VoiceQueueItem>(`voice/queue/${qKey}`);
+
+  if (existingQueue && !options.forceRequeue) {
+    return {
+      ok: true,
+      duplicate: true,
+      queued: existingQueue.status === "queued" || existingQueue.status === "retry_eligible",
+      instantDispatched: false,
+      reason: "already_queued",
+      queueId,
+      item: existingQueue,
+    };
+  }
+
+  const customerName =
+    String(input.name || existingLead?.name || "Valued Customer").trim() || "Valued Customer";
+  const rawPhone = String(input.phone || existingLead?.mobile || existingLead?.phone || "").trim();
+  const normalizedPhone = normalizeIndianPhone(rawPhone);
+  const addressParts = [
+    input.address || existingLead?.address,
+    input.district || existingLead?.district,
+  ]
+    .map((x) => String(x || "").trim())
+    .filter(Boolean);
+  const customerAddress = addressParts.join(", ") || undefined;
+  const shopName = String(input.shopName || existingLead?.shopName || "").trim() || undefined;
+  const division = String(input.division || existingLead?.division || "").trim();
+  const page = String(input.page || existingLead?.page || "").trim();
+  const source = String(input.source || existingLead?.source || page || "website_enquiry").trim();
+  const productSummary =
+    String(
+      input.productSummary ||
+        input.interest ||
+        existingLead?.productSummary ||
+        existingLead?.interest ||
+        (page === "wholesale" || division === "wholesale"
+          ? "Wholesale Bulk Deal Enquiry"
+          : "YAGA Product Offer Enquiry")
+    ).trim();
+
+  const leadType = inferVoiceLeadType({ division, page, source, productSummary });
+  const consentGranted =
+    input.consent !== false && existingLead?.consent !== false;
+
+  const config = await getVoiceConfig();
+  const ist = computeIstTimeParts(nowMs, config.callingHoursIst.start, config.callingHoursIst.end);
+
+  let status: VoiceQueueStatus = "queued";
+  let eligibilityReason = "eligible";
+  let consentStatus: VoiceQueueItem["consentStatus"] = consentGranted ? "granted" : "missing";
+
+  if (!normalizedPhone) {
+    status = "no_call";
+    eligibilityReason = "invalid_phone";
+  } else if (await isPhoneOptedOut(normalizedPhone)) {
+    status = "no_call";
+    eligibilityReason = "customer_opted_out";
+    consentStatus = "withdrawn";
+  } else if (!consentGranted) {
+    status = "no_call";
+    eligibilityReason = "consent_missing";
+  } else if (!ist.inCallingWindow) {
+    eligibilityReason = "scheduled_for_ist_window";
+  }
+
+  if (!existingLead) {
+    await activeStorage
+      .set(`leads/${safeKey(rawLeadId)}`, {
+        leadId: rawLeadId,
+        page: page || division || "website",
+        name: customerName,
+        mobile: normalizedPhone || rawPhone,
+        address: customerAddress || "",
+        shopName: shopName || "",
+        division: division || "retail",
+        productSummary,
+        source,
+        consent: consentGranted,
+        status: "new",
+        voiceQueueId: queueId,
+        createdAt: nowMs,
+        updatedAt: nowMs,
+      })
+      .catch(() => false);
+  } else {
+    await activeStorage
+      .patch(`leads/${safeKey(rawLeadId)}`, {
+        voiceQueueId: queueId,
+        voiceQueuedAt: nowMs,
+      })
+      .catch(() => false);
+  }
+
+  const item: VoiceQueueItem = {
+    orderId: queueId,
+    idempotencyKey: `voice_lead_${rawLeadId}`,
+    entityType: "lead",
+    leadId: rawLeadId,
+    leadType,
+    shopName,
+    leadSource: source,
+    customerName,
+    customerPhone: normalizedPhone || "",
+    phoneMasked: maskPhoneNumber(normalizedPhone || rawPhone),
+    customerAddress,
+    productSummary,
+    approvedOrderTotal: Math.max(0, Number(input.estimatedTotalInr) || 0),
+    orderStatusAtQueue: String(existingLead?.status || "new"),
+    status,
+    eligibilityReason,
+    consentStatus,
+    consentVersion: consentGranted ? "yaga_lead_callback_v1" : undefined,
+    consentedAt: consentGranted ? nowMs : undefined,
+    attempts: existingQueue?.attempts || 0,
+    maxAttempts: config.maxAttempts,
+    scheduledAt: ist.inCallingWindow ? nowMs : ist.nextWindowStartMs,
+    createdAt: existingQueue?.createdAt || nowMs,
+    updatedAt: nowMs,
+  };
+
+  await activeStorage.set(`voice/queue/${qKey}`, item);
+
+  let instantDispatched = false;
+  let instantReason: string | undefined;
+  let providerCallId: string | undefined;
+
+  if (options.tryInstantDispatch !== false && item.status === "queued") {
+    const instant = await tryInstantVoiceDispatchForQueueItem(item, nowMs).catch((err) => ({
+      attempted: false,
+      ok: false,
+      reason: err instanceof Error ? err.message : "instant_dispatch_error",
+      providerCallId: undefined,
+    }));
+    instantDispatched = instant.ok;
+    instantReason = instant.reason;
+    providerCallId = instant.providerCallId;
+  }
+
+  return {
+    ok: true,
+    queued: item.status === "queued",
+    instantDispatched,
+    instantReason,
+    providerCallId,
+    reason: eligibilityReason,
+    queueId,
+    item,
   };
 }
