@@ -96,6 +96,11 @@ function resolveFixture(target) {
       candidates: [{ content: { parts: [{ text: JSON.stringify(geminiVoiceFixture) }] } }],
     };
   }
+  if (/texttospeech\.googleapis\.com\/v1\/text:synthesize/.test(target)) {
+    return {
+      audioContent: Buffer.from("ID3_CHIRP3_TAMIL_MP3").toString("base64"),
+    };
+  }
   return null;
 }
 
@@ -1301,6 +1306,17 @@ async function testDailyReelsAutoPost(audioMixer, cloudinary, metaSocial, skills
     "buildStudioRenderJob builds Path A manifest with skill, theme & >=30s duration",
     Boolean(studioJobRes.ok && studioJobRes.job?.skill?.id && studioJobRes.job?.theme?.id && studioJobRes.job.durationSec >= 30),
     JSON.stringify(studioJobRes)
+  );
+
+  process.env.GOOGLE_CLOUD_TTS_ACCESS_TOKEN = "stub_gcp_token";
+  const chirpRes = await audioMixer.synthesizeWhatsAppTamilMp3WithEngine(
+    "வணக்கம்! உங்க ஆர்டர் Confirm பண்ணலாமா?"
+  );
+  delete process.env.GOOGLE_CLOUD_TTS_ACCESS_TOKEN;
+  check(
+    "Google Cloud Chirp 3 HD synthesizes native Tamil MP3 when GCP credentials exist",
+    chirpRes.engine === "google_chirp3_hd" && chirpRes.buffer?.toString("utf8") === "ID3_CHIRP3_TAMIL_MP3",
+    JSON.stringify({ engine: chirpRes.engine, len: chirpRes.buffer?.length })
   );
 }
 

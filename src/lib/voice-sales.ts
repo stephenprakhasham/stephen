@@ -1,5 +1,8 @@
 import crypto from "crypto";
-import { synthesizeWhatsAppTamilMp3Buffer } from "@/lib/audio-mixer";
+import {
+  synthesizeWhatsAppTamilMp3Buffer,
+  synthesizeWhatsAppTamilMp3WithEngine,
+} from "@/lib/audio-mixer";
 import { rtdbGet, rtdbPatch, rtdbSet, safeKey, type FirebaseOrder } from "@/lib/rtdb";
 import {
   sendWhatsAppAudio,
@@ -1148,13 +1151,26 @@ async function sendTamilVoiceAndTextToWhatsApp(
   spokenTamil: string,
   captionText: string,
   dryRun: boolean
-): Promise<{ audioResult?: WhatsAppSendResult; textResult: WhatsAppSendResult }> {
+): Promise<{
+  audioResult?: WhatsAppSendResult;
+  audioEngine?: string;
+  textResult: WhatsAppSendResult;
+}> {
   let audioResult: WhatsAppSendResult | undefined;
-  const synthFn = activeStorage.synthesizeWhatsAppTamilMp3 || synthesizeWhatsAppTamilMp3Buffer;
+  let audioEngine: string | undefined;
+  const customSynth = activeStorage.synthesizeWhatsAppTamilMp3;
   const sendAudioFn = activeStorage.sendWhatsAppAudio || sendWhatsAppAudio;
 
   try {
-    const mp3 = await synthFn(spokenTamil);
+    let mp3: Buffer | null = null;
+    if (customSynth && activeStorage !== defaultStorage) {
+      mp3 = await customSynth(spokenTamil);
+      audioEngine = "test_stub";
+    } else {
+      const res = await synthesizeWhatsAppTamilMp3WithEngine(spokenTamil);
+      mp3 = res.buffer;
+      audioEngine = res.engine;
+    }
     if (mp3 && mp3.length > 0) {
       audioResult = await sendAudioFn(phone, mp3, dryRun);
     }
@@ -1166,7 +1182,7 @@ async function sendTamilVoiceAndTextToWhatsApp(
   }
 
   const textResult = await activeStorage.sendWhatsAppText(phone, captionText, dryRun);
-  return { audioResult, textResult };
+  return { audioResult, audioEngine, textResult };
 }
 
 export async function getActiveWhatsAppVoiceSession(
@@ -1224,6 +1240,7 @@ export async function startWhatsAppVoiceOrderSession(
   phone?: string;
   phoneMasked?: string;
   audioSent?: boolean;
+  audioEngine?: string;
   textSent?: boolean;
   agentReply?: string;
   reason?: string;
@@ -1281,6 +1298,7 @@ export async function startWhatsAppVoiceOrderSession(
     phone: targetPhone,
     phoneMasked: maskPhoneNumber(targetPhone),
     audioSent: Boolean(delivered.audioResult?.ok && !delivered.audioResult?.skipped),
+    audioEngine: delivered.audioEngine,
     textSent: Boolean(delivered.textResult.ok && !delivered.textResult.skipped),
     agentReply: turn.agentReply,
     reason: !delivered.textResult.ok ? delivered.textResult.reason : undefined,
