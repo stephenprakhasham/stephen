@@ -466,6 +466,7 @@ class BolnaVoiceProvider implements VoiceProvider {
           order_ref: request.orderReference,
           call_id: request.callId,
           customer_name: request.customerName || "Customer",
+          customer_phone: recipient,
           product_summary: request.productSummary,
           order_total: String(request.approvedOrderTotal),
           currency: request.currency,

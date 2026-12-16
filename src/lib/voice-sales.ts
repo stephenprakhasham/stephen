@@ -223,15 +223,19 @@ export function summarizeOrderItems(order: HotDealsOrder): string {
     .concat(items.length > 3 ? ` (+${items.length - 3} more)` : "");
 }
 
-export function computeAuthoritativeOrderTotal(order: HotDealsOrder): number {
-  const explicit = Number(order.total);
-  if (Number.isFinite(explicit) && explicit > 0) return explicit;
-  const items = Array.isArray(order.items) ? order.items : [];
+function sumOrderItemsInr(items: Array<{ price?: number; qty?: number }>): number {
   return items.reduce((sum, it) => {
     const price = Number(it.price) || 0;
     const qty = Math.max(1, Number(it.qty) || 1);
     return sum + price * qty;
   }, 0);
+}
+
+export function computeAuthoritativeOrderTotal(order: HotDealsOrder): number {
+  const explicit = Number(order.total);
+  if (Number.isFinite(explicit) && explicit > 0) return explicit;
+  const items = Array.isArray(order.items) ? order.items : [];
+  return sumOrderItemsInr(items);
 }
 
 function sanitizeVoiceConfig(raw?: Partial<VoiceConfig> | null): VoiceConfig {
@@ -1560,5 +1564,235 @@ export async function handleWhatsAppVoiceOrderReply(input: {
     outcome: "outcome" in turn ? String(turn.outcome || "") : "question",
     replyText: caption,
     sendResults,
+  };
+}
+
+export type VoiceOrderToolAction = "add_item" | "confirm_order" | "add_and_confirm";
+
+/**
+ * Live Bolna voice tool handler: adds a backend-verified catalog item/combo to an order
+ * and/or confirms the COD order in Firebase RTDB (`orders/<orderId>`) + sends WhatsApp summary.
+ */
+export async function applyVoiceOrderAddOrConfirm(input: {
+  action: VoiceOrderToolAction;
+  orderId?: string;
+  customerPhone?: string;
+  customerName?: string;
+  product?: { id?: string; name: string; priceInr: number };
+  quantity?: number;
+  sendWhatsApp?: boolean;
+  whatsappDryRun?: boolean;
+  nowMs?: number;
+}): Promise<{
+  ok: boolean;
+  action: VoiceOrderToolAction;
+  orderId?: string;
+  orderStatus?: string;
+  items?: Array<{ name?: string; qty?: number; price?: number }>;
+  totalInr?: number;
+  freeShippingUnlocked?: boolean;
+  addedItem?: { name: string; qty: number; priceInr: number };
+  whatsappSent?: boolean;
+  reason?: string;
+  voiceConfirmHint: string;
+}> {
+  const action: VoiceOrderToolAction =
+    input.action === "add_item" || input.action === "add_and_confirm"
+      ? input.action
+      : "confirm_order";
+  const nowMs = input.nowMs ?? Date.now();
+  const qty = Math.max(1, Math.min(20, Math.round(Number(input.quantity) || 1)));
+
+  let orderId = isValidOrderId(input.orderId) ? input.orderId.trim() : "";
+  let order = orderId ? await activeStorage.get<HotDealsOrder>(`orders/${orderId}`) : null;
+
+  const needsItem = action === "add_item" || action === "add_and_confirm";
+  const verifiedProduct =
+    input.product && input.product.name && Number(input.product.priceInr) > 0
+      ? {
+          id: input.product.id,
+          name: input.product.name.trim(),
+          priceInr: Math.round(Number(input.product.priceInr)),
+        }
+      : null;
+
+  if (needsItem && !verifiedProduct) {
+    return {
+      ok: false,
+      action,
+      reason: "verified_catalog_product_required",
+      voiceConfirmHint:
+        "Could not match that product with an exact catalog price. Call lookup_yaga_catalog first and confirm the exact item name with the customer.",
+    };
+  }
+
+  const normalizedPhone =
+    normalizeIndianPhone(input.customerPhone) ||
+    normalizeIndianPhone(order?.customerPhone) ||
+    null;
+
+  if (!order && !normalizedPhone) {
+    return {
+      ok: false,
+      action,
+      reason: "order_or_phone_required",
+      voiceConfirmHint:
+        "Need customer mobile number or existing Order ID before updating/confirming an order. Ask the customer for their 10-digit mobile number.",
+    };
+  }
+
+  let createdNewOrder = false;
+  if (!order) {
+    orderId = orderId || `vc_ord_${crypto.randomUUID().replace(/-/g, "").slice(0, 12)}`;
+    order = {
+      id: orderId,
+      customerName: String(input.customerName || "Valued Customer").trim() || "Valued Customer",
+      customerPhone: normalizedPhone!,
+      status: "new",
+      total: 0,
+      items: [],
+      createdAt: nowMs,
+      callConsent: {
+        granted: true,
+        version: VOICE_CONSENT_VERSION,
+        consentedAt: nowMs,
+        source: "bolna_voice_call",
+      },
+    };
+    createdNewOrder = true;
+  }
+
+  const nextItems: Array<{ name?: string; qty?: number; price?: number }> = Array.isArray(order.items)
+    ? order.items.map((it) => ({ ...it }))
+    : [];
+  const prevItemsSum = sumOrderItemsInr(nextItems);
+
+  let addedItem: { name: string; qty: number; priceInr: number } | undefined;
+  if (verifiedProduct) {
+    const existingIdx = nextItems.findIndex(
+      (it) => String(it.name || "").trim().toLowerCase() === verifiedProduct.name.toLowerCase()
+    );
+    if (existingIdx >= 0) {
+      const prevQty = Math.max(1, Number(nextItems[existingIdx].qty) || 1);
+      nextItems[existingIdx] = {
+        name: verifiedProduct.name,
+        qty: prevQty + qty,
+        price: verifiedProduct.priceInr,
+      };
+    } else {
+      nextItems.push({
+        name: verifiedProduct.name,
+        qty,
+        price: verifiedProduct.priceInr,
+      });
+    }
+    addedItem = { name: verifiedProduct.name, qty, priceInr: verifiedProduct.priceInr };
+  }
+
+  const nextTotalInr = addedItem
+    ? prevItemsSum > 0 || (Number(order.total) || 0) === 0
+      ? sumOrderItemsInr(nextItems)
+      : (Number(order.total) || 0) + addedItem.priceInr * addedItem.qty
+    : computeAuthoritativeOrderTotal(order);
+
+  const updatedOrderObj: HotDealsOrder = {
+    ...order,
+    items: nextItems,
+    total: nextTotalInr,
+  };
+
+  const shouldConfirm = action === "confirm_order" || action === "add_and_confirm";
+  if (shouldConfirm) {
+    updatedOrderObj.status = "confirmed";
+    updatedOrderObj.confirmedBy = "ai_voice";
+    updatedOrderObj.confirmedAt = nowMs;
+  }
+  updatedOrderObj.updatedAt = nowMs;
+
+  if (createdNewOrder) {
+    await activeStorage.set(`orders/${orderId}`, updatedOrderObj);
+  } else {
+    await activeStorage.patch(`orders/${orderId}`, {
+      items: updatedOrderObj.items,
+      total: updatedOrderObj.total,
+      ...(shouldConfirm
+        ? { status: "confirmed", confirmedBy: "ai_voice", confirmedAt: nowMs }
+        : {}),
+      updatedAt: nowMs,
+    });
+  }
+
+  const totalInr = Number(updatedOrderObj.total) || 0;
+  const freeShippingUnlocked = totalInr >= 499;
+  const existingQueue = await activeStorage.get<VoiceQueueItem>(`voice/queue/${safeKey(orderId)}`);
+  if (existingQueue || createdNewOrder) {
+    const summaryText = summarizeOrderItems(updatedOrderObj);
+    await activeStorage.set(`voice/queue/${safeKey(orderId)}`, {
+      ...(existingQueue || {
+        orderId,
+        idempotencyKey: `voice_order_confirm_${orderId}`,
+        customerName: String(updatedOrderObj.customerName || "Customer"),
+        customerPhone: normalizedPhone || "",
+        phoneMasked: maskPhoneNumber(normalizedPhone || updatedOrderObj.customerPhone),
+        customerAddress: updatedOrderObj.customerAddress,
+        eligibilityReason: "eligible",
+        consentStatus: "granted",
+        attempts: 1,
+        maxAttempts: 2,
+        scheduledAt: nowMs,
+        createdAt: nowMs,
+      }),
+      productSummary: summaryText,
+      approvedOrderTotal: totalInr,
+      orderStatusAtQueue: String(updatedOrderObj.status || "new"),
+      status: shouldConfirm ? "confirmed" : existingQueue?.status || "calling",
+      lastOutcome: shouldConfirm ? "confirmed" : existingQueue?.lastOutcome,
+      lastSummary: addedItem
+        ? `Live voice update: ${addedItem.name} x${addedItem.qty} (${formatApprovedInr(totalInr)})`
+        : `Confirmed live on AI voice call (${formatApprovedInr(totalInr)})`,
+      humanHandoffRequired: false,
+      updatedAt: nowMs,
+    });
+  }
+
+  let whatsappSent = false;
+  const config = await getVoiceConfig();
+  const shouldSendWa =
+    typeof input.sendWhatsApp === "boolean"
+      ? input.sendWhatsApp
+      : shouldConfirm && config.autoWhatsAppOnConfirm;
+
+  if (shouldSendWa && normalizedPhone) {
+    const dryRun =
+      typeof input.whatsappDryRun === "boolean" ? input.whatsappDryRun : config.whatsappDryRun;
+    try {
+      const waRes = await activeStorage.sendWhatsAppText(
+        normalizedPhone,
+        buildWhatsAppConfirmationMessage(updatedOrderObj),
+        dryRun
+      );
+      whatsappSent = Boolean(waRes.ok && !waRes.skipped);
+    } catch {
+      whatsappSent = false;
+    }
+  }
+
+  const shippingNote = freeShippingUnlocked
+    ? "FREE Delivery is unlocked."
+    : `Add ₹${Math.max(1, 499 - totalInr)}+ more for FREE delivery (otherwise ₹60 shipping).`;
+
+  return {
+    ok: true,
+    action,
+    orderId,
+    orderStatus: String(updatedOrderObj.status || "new"),
+    items: nextItems,
+    totalInr,
+    freeShippingUnlocked,
+    addedItem,
+    whatsappSent,
+    voiceConfirmHint: shouldConfirm
+      ? `Order #${orderId.slice(0, 8)} is now CONFIRMED at ₹${totalInr}. ${shippingNote} Thank the customer warmly in Tamil and let them know WhatsApp confirmation is sent.`
+      : `Added ${addedItem?.name} to order #${orderId.slice(0, 8)}; updated total is ₹${totalInr}. ${shippingNote} Ask the customer if they want to confirm COD now.`,
   };
 }

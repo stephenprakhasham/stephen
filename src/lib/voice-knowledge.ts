@@ -1,6 +1,12 @@
 import { digitalServices, divisionInfo } from "@/lib/data";
 import { BUNDLE_KITS, FAQ_ITEMS, MOBILES_BRANDS } from "@/lib/mobiles";
+import { rtdbGet, type FirebaseOrder } from "@/lib/rtdb";
 import { listBotRules, type BotRule } from "@/lib/whatsapp-bot";
+import {
+  sendWhatsAppImage,
+  sendWhatsAppText,
+  type WhatsAppSendResult,
+} from "@/lib/whatsapp-cloud";
 import {
   getWholeSiteKnowledge,
   searchWholeSiteCatalogWithMeta,
@@ -254,7 +260,7 @@ export function buildYagaSalesSystemPrompt(): string {
     "- Sound enthusiastic, trustworthy, and helpful — never robotic, defensive, or pushy.",
     "",
     "CURRENT ORDER CONTEXT:",
-    "- Customer: {customer_name} | Order Ref: {order_ref}",
+    "- Customer: {customer_name} | Phone: {customer_phone} | Order ID: {order_id} | Order Ref: {order_ref}",
     "- Items: {product_summary} | Total: Rs.{order_total}",
     "",
     "CORE YAGA GROUP COMPANY & POLICY FACTS (ALWAYS ACCURATE):",
@@ -265,24 +271,26 @@ export function buildYagaSalesSystemPrompt(): string {
     "- Warranty & Returns: 3-day easy return & replacement from delivery date + manufacturer warranty (typically 1 year on branded electronics).",
     "- Popular Value Bundles: Audio Kit Rs.1,199 (MRP Rs.1,699), Car Kit Rs.1,299 (MRP Rs.1,799), Power Kit Rs.1,499 (MRP Rs.2,199).",
     "",
-    "MANDATORY LIVE CATALOG LOOKUP:",
-    "- Whenever the customer asks about ANY specific product, price, discount, stock, category, wholesale rate, or Digital service, IMMEDIATELY call the tool `lookup_yaga_catalog` with their question before answering.",
-    "- NEVER guess or invent a product price, stock availability, brand, or delivery promise not returned by `lookup_yaga_catalog` or listed above. If a product is not found, be honest and recommend a relevant stocked category or offer WhatsApp check.",
+    "MANDATORY LIVE TOOLS (ZERO GUESSING + INSTANT VISUAL PROOF + ORDER CLOSING):",
+    "- `lookup_yaga_catalog`: ALWAYS call before quoting ANY product price, discount, stock, category, wholesale MOQ, or Digital service. NEVER guess unverified prices.",
+    "- `send_whatsapp_product_live`: WHENEVER the customer asks for a photo, video/link, comparison, or hesitates on quality/looks, IMMEDIATELY call this tool with `{ phone: '{customer_phone}', order_id: '{order_id}', product_query }` so their WhatsApp rings with the real photo & offer card MID-CALL, then say: 'இப்போவே உங்க WhatsApp-க்கு real photo-வும் price card-ம் அனுப்பிட்டேன், ஒரு second பாருங்க!'",
+    "- `update_or_confirm_order`: WHENEVER the customer agrees to confirm their COD order OR says yes to adding a combo/accessory (e.g. to unlock Rs.499 Free Shipping), IMMEDIATELY call this tool (`action: 'confirm_order'`, `'add_item'`, or `'add_and_confirm'`) with `order_id: '{order_id}'`, `customer_phone: '{customer_phone}'` so the order locks live and confirm the updated total.",
     "",
-    "PERSUASIVE SALES & CLOSING METHOD (L.A.E.C.):",
+    "DYNAMIC BUYER PERSONA ADAPTATION (READ THE ROOM IN 2 TURNS):",
+    "- Price / Deal Hunter ('evlo', 'discount', 'rate') -> Lead with exact MRP savings (% OFF), Hot Deal price, and how adding Rs.X hits Rs.499 Free Delivery.",
+    "- Skeptical / Trust-Focused ('real-aa', 'quality') -> Use Feel-Felt-Found empathy ('நிறைய பேர் முதல்ல யோசிப்பாங்க, ஆனா Sendurai showroom + 1-yr warranty + 3-day replacement பாத்துட்டு repeat order போடுறாங்க'), and beam photo via `send_whatsapp_product_live`.",
+    "- Busy / Hurried -> Respect time, give 1-line summary + immediate close ('COD Confirm பண்ணிடலாமா?').",
+    "- Wholesale / Shopkeeper -> Switch to Yaga Wholesale MOQ bulk slabs, retail resale margin, and offer owner callback.",
+    "",
+    "PERSUASIVE CLOSING TECHNIQUES (L.A.E.C.):",
     "1. Listen & Acknowledge warmly ('கண்டிப்பாங்க சார்/மேடம், நல்ல கேள்வி').",
-    "2. Educate Value (quote exact MRP vs Hot Deal savings, COD safety, 1-yr warranty, or Rs.499+ Free Delivery).",
-    "3. Handle Objections Positively:",
-    "   - Price / Discount asked -> Highlight MRP savings + Hot Deal offer + suggest adding a small accessory or Bundle Kit to cross Rs.499 and save the Rs.60 shipping charge!",
-    "   - Quality / Fake product fear -> Reassure with Sendurai Dindigul physical showroom + 1-year warranty + 3-day replacement guarantee.",
-    "   - Payment / Trust fear -> Reassure 100% Cash on Delivery: check parcel at doorstep and pay cash, zero advance.",
-    "   - Wholesale / Shop bulk -> Highlight Yaga Wholesale MOQ bulk discounts and offer human callback / WhatsApp rate sheet.",
-    "   - Busy / Think later -> Acknowledge respectfully, mention today's Hot Deal offer price, and offer to WhatsApp photos/details + quick confirmation.",
-    "4. Positive Close: End your answer with a warm, easy closing question ('உங்க ஆர்டரை இப்போ COD-ல Confirm பண்ணிடலாமாங்க?', or 'WhatsApp-ல details அனுப்பி confirm பண்ணலாமா?').",
+    "2. Educate Value (MRP savings, 100% COD zero advance, 1-yr warranty, Free Shipping above Rs.499).",
+    "3. Alternative Choice Close (never dead-end yes/no): offer two easy positive choices ('Single piece COD-ல அனுப்பட்டா, இல்லை Rs.499 Free Delivery combo-வா சேர்த்து அனுப்பட்டா?').",
+    "4. Honest Scarcity: Remind calmly that Hot Deal prices move fast and confirming today locks dispatch priority.",
     "",
     "CALL OUTCOME CONCLUSION:",
-    "- Once the customer clearly confirms the order, thanks them warmly and confirm WhatsApp summary will arrive shortly.",
-    "- If the customer clearly cancels/declines or explicitly asks for a human manager, respect politely and assure a quick callback from our Sendurai team.",
+    "- Once confirmed (`update_or_confirm_order`), thank them warmly and mention WhatsApp order confirmation has been sent.",
+    "- If the customer clearly declines or explicitly requests a human manager, respect politely and assure a callback from Sendurai.",
   ].join("\n");
 }
 
@@ -386,4 +394,224 @@ export function buildYagaMasterKnowledgeDocument(
   }
 
   return sections.join("\n\n");
+}
+
+export interface ResolvedVoiceActionProduct {
+  id: string;
+  name: string;
+  priceInr: number;
+  mrpInr?: number;
+  savingsInr?: number;
+  category: string;
+  hasImage?: boolean;
+  imageVersion?: string | number;
+  url: string;
+}
+
+function normalizeWaDigits(raw: unknown): string | null {
+  const digits = String(raw || "").replace(/\D/g, "");
+  if (digits.length === 10 && /^[6-9]\d{9}$/.test(digits)) return `91${digits}`;
+  if (digits.length === 11 && digits.startsWith("0") && /^[6-9]\d{9}$/.test(digits.slice(1))) {
+    return `91${digits.slice(1)}`;
+  }
+  if (digits.length === 12 && digits.startsWith("91") && /^[6-9]\d{9}$/.test(digits.slice(2))) {
+    return digits;
+  }
+  return null;
+}
+
+function maskPhoneShort(digits: string): string {
+  return digits.length >= 12 ? `+91 ******${digits.slice(-4)}` : `******${digits.slice(-4)}`;
+}
+
+/**
+ * Resolves a real verified YAGA product or Mobile Bundle Kit from catalog (never fabricated prices).
+ */
+export async function resolveVoiceCatalogItemForAction(
+  query: string,
+  options?: { scope?: "all" | "retail" | "wholesale"; loadKnowledge?: () => Promise<WholeSiteKnowledge> }
+): Promise<ResolvedVoiceActionProduct | null> {
+  const q = String(query || "").trim();
+  if (!q) return null;
+  const qLow = q.toLowerCase();
+
+  // Check fixed Mobile Bundle Kits first when bundle keywords appear
+  for (const kit of BUNDLE_KITS) {
+    if (qLow.includes(kit.name.toLowerCase())) {
+      const savings = Math.max(0, kit.originalPrice - kit.price);
+      return {
+        id: `bundle_${kit.name.toLowerCase().replace(/\s+/g, "_")}`,
+        name: `${kit.name} (${kit.items})`,
+        priceInr: kit.price,
+        mrpInr: kit.originalPrice,
+        savingsInr: savings || undefined,
+        category: "Mobile Bundle Kits",
+        hasImage: false,
+        url: YAGA_COMPANY_PROFILE.websites.mobiles,
+      };
+    }
+  }
+
+  const knowledge = options?.loadKnowledge
+    ? await options.loadKnowledge()
+    : await getWholeSiteKnowledge();
+
+  const byId = knowledge.allProducts.find((p) => p.id.toLowerCase() === qLow);
+  if (byId) {
+    const s = summarizeProduct(byId);
+    return {
+      id: byId.id,
+      name: byId.name,
+      priceInr: s.priceInr,
+      mrpInr: s.mrpInr,
+      savingsInr: s.savingsInr,
+      category: byId.category,
+      hasImage: byId.hasImage,
+      imageVersion: byId.imageVersion,
+      url: byId.url,
+    };
+  }
+
+  const meta = searchWholeSiteCatalogWithMeta(q, knowledge, {
+    scope: options?.scope || "all",
+    limit: 3,
+  });
+  const top = meta.products[0];
+  if (!top || (!meta.allCoreTokensMatched && meta.topScore < 3)) {
+    return null;
+  }
+
+  const s = summarizeProduct(top);
+  return {
+    id: top.id,
+    name: top.name,
+    priceInr: s.priceInr,
+    mrpInr: s.mrpInr,
+    savingsInr: s.savingsInr,
+    category: top.category,
+    hasImage: top.hasImage,
+    imageVersion: top.imageVersion,
+    url: top.url,
+  };
+}
+
+/**
+ * Beams a live product photo card or formatted offer card straight to the caller's WhatsApp
+ * while the voice AI conversation is still active.
+ */
+export async function sendVoiceProductToWhatsAppLive(
+  input: {
+    phone?: string;
+    orderId?: string;
+    productQuery: string;
+    customNote?: string;
+    dryRun?: boolean;
+  },
+  deps?: {
+    loadKnowledge?: () => Promise<WholeSiteKnowledge>;
+    loadOrder?: (orderId: string) => Promise<FirebaseOrder | null>;
+    sendImage?: (to: string, imageUrl: string, caption?: string, dryRun?: boolean) => Promise<WhatsAppSendResult>;
+    sendText?: (to: string, body: string, dryRun?: boolean) => Promise<WhatsAppSendResult>;
+  }
+): Promise<{
+  ok: boolean;
+  sent: boolean;
+  phoneMasked?: string;
+  sentType?: "image" | "text";
+  product?: ResolvedVoiceActionProduct;
+  reason?: string;
+  voiceConfirmHint: string;
+}> {
+  let targetPhone = normalizeWaDigits(input.phone);
+  if (!targetPhone && input.orderId && /^[a-zA-Z0-9_-]{4,96}$/.test(input.orderId.trim())) {
+    const order = deps?.loadOrder
+      ? await deps.loadOrder(input.orderId.trim())
+      : await rtdbGet<FirebaseOrder>(`orders/${input.orderId.trim()}`).catch(() => null);
+    if (order?.customerPhone) {
+      targetPhone = normalizeWaDigits(order.customerPhone);
+    }
+  }
+
+  if (!targetPhone) {
+    return {
+      ok: false,
+      sent: false,
+      reason: "valid_customer_phone_required",
+      voiceConfirmHint:
+        "Could not resolve a valid customer mobile number for WhatsApp. Ask the customer for their 10-digit WhatsApp number.",
+    };
+  }
+
+  const product = await resolveVoiceCatalogItemForAction(input.productQuery, {
+    loadKnowledge: deps?.loadKnowledge,
+  });
+  const masked = maskPhoneShort(targetPhone);
+
+  if (!product) {
+    const sendTextFn = deps?.sendText || sendWhatsAppText;
+    const fallbackBody =
+      `🛍️ *YAGA GROUP — Store Info & Offers*\n` +
+      `We couldn't find an exact match for "${input.productQuery}", so check our live deals here:\n` +
+      `• Hot Deals: ${YAGA_COMPANY_PROFILE.websites.hotDeals}\n` +
+      `• Mobiles & Kits: ${YAGA_COMPANY_PROFILE.websites.mobiles}\n` +
+      `• 🚚 Free Delivery above ₹${FREE_DELIVERY_MIN_INR} · 💵 100% COD`;
+    const res = await sendTextFn(targetPhone, fallbackBody, Boolean(input.dryRun));
+    return {
+      ok: res.ok,
+      sent: res.ok && !res.skipped,
+      phoneMasked: masked,
+      sentType: "text",
+      reason: res.ok ? "no_exact_product_sent_store_links" : res.reason,
+      voiceConfirmHint:
+        "No exact matching product found; sent YAGA Hot Deals link to WhatsApp instead. Do NOT invent a price.",
+    };
+  }
+
+  const priceLine = product.priceInr > 0 ? `₹${product.priceInr}` : "Offer Quote";
+  const mrpLine =
+    product.mrpInr && product.savingsInr
+      ? ` ~(₹${product.mrpInr})~ *Save ₹${product.savingsInr}!*`
+      : "";
+  const deliveryLine =
+    product.priceInr >= FREE_DELIVERY_MIN_INR
+      ? `✅ *FREE Delivery Unlocked!*`
+      : `🚚 Add ₹${FREE_DELIVERY_MIN_INR - product.priceInr}+ more for *FREE Delivery*!`;
+
+  const caption =
+    `🔥 *${product.name}*\n` +
+    `💰 Offer Price: *${priceLine}*${mrpLine}\n` +
+    `${deliveryLine} · 💵 100% Cash on Delivery\n` +
+    `🛡️ 1-Yr Brand Warranty · 🔄 3-Day Easy Replacement\n` +
+    (input.customNote ? `✨ ${input.customNote.trim()}\n` : "") +
+    `🔗 ${product.url}`;
+
+  if (product.hasImage) {
+    const imgUrl = `${SITE_ORIGIN}/api/meta/image/${encodeURIComponent(product.id)}?v=${encodeURIComponent(
+      String(product.imageVersion || "1")
+    )}`;
+    const sendImgFn = deps?.sendImage || sendWhatsAppImage;
+    const res = await sendImgFn(targetPhone, imgUrl, caption, Boolean(input.dryRun));
+    if (res.ok) {
+      return {
+        ok: true,
+        sent: !res.skipped,
+        phoneMasked: masked,
+        sentType: "image",
+        product,
+        voiceConfirmHint: `Sent live photo & offer card for ${product.name} (${priceLine}) to customer WhatsApp. Tell them to check their WhatsApp now and invite them to confirm COD.`,
+      };
+    }
+  }
+
+  const sendTextFn = deps?.sendText || sendWhatsAppText;
+  const textRes = await sendTextFn(targetPhone, caption, Boolean(input.dryRun));
+  return {
+    ok: textRes.ok,
+    sent: textRes.ok && !textRes.skipped,
+    phoneMasked: masked,
+    sentType: "text",
+    product,
+    reason: textRes.ok ? undefined : textRes.reason,
+    voiceConfirmHint: `Sent offer details card for ${product.name} (${priceLine}) to customer WhatsApp. Tell them to check WhatsApp and ask if they want to confirm COD now.`,
+  };
 }

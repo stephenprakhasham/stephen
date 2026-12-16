@@ -539,9 +539,12 @@ async function runTests() {
   console.log("\n[10] Live voice catalog lookup, sales prompt & master dossier");
   const salesPrompt = knowledge.buildYagaSalesSystemPrompt();
   check(
-    "Sales prompt includes Sendurai trust anchor, L.A.E.C. closing & lookup_yaga_catalog",
+    "Sales prompt includes Sendurai trust anchor, L.A.E.C. closing, buyer persona & all 3 live tools",
     salesPrompt.includes("Sendurai") &&
       salesPrompt.includes("lookup_yaga_catalog") &&
+      salesPrompt.includes("send_whatsapp_product_live") &&
+      salesPrompt.includes("update_or_confirm_order") &&
+      salesPrompt.includes("{customer_phone}") &&
       salesPrompt.includes("L.A.E.C.") &&
       salesPrompt.includes("{customer_name}") &&
       salesPrompt.includes("{order_total}")
@@ -559,6 +562,8 @@ async function runTests() {
         description: "50dB ANC fast charge Bluetooth neckband",
         price: 399,
         mrp: 999,
+        hasImage: true,
+        imageVersion: "7",
         url: "https://yagagroup.vercel.app/yaga-hot-deals?category=Earbuds",
       },
       {
@@ -643,6 +648,93 @@ async function runTests() {
       dossier.includes("Cash on Delivery") &&
       dossier.includes("CMF Neckband Pro") &&
       dossier.includes("Audio Kit")
+  );
+
+  console.log("\n[11] Phase 3 live WhatsApp product beam & live order add/confirm");
+  const beamedImages = [];
+  const beamedTexts = [];
+  const beamImgRes = await knowledge.sendVoiceProductToWhatsAppLive(
+    { phone: "7406624874", productQuery: "CMF Neckband" },
+    {
+      loadKnowledge: async () => mockCatalog,
+      sendImage: async (to, imageUrl, caption) => {
+        beamedImages.push({ to, imageUrl, caption });
+        return { ok: true, skipped: false };
+      },
+      sendText: async (to, body) => {
+        beamedTexts.push({ to, body });
+        return { ok: true, skipped: false };
+      },
+    }
+  );
+  check(
+    "Live WhatsApp product beam sends /api/meta/image photo & MRP savings caption",
+    Boolean(
+      beamImgRes.ok &&
+        beamImgRes.sent &&
+        beamImgRes.sentType === "image" &&
+        beamedImages[0]?.to === "917406624874" &&
+        beamedImages[0]?.imageUrl.includes("/api/meta/image/hd-earbuds-1?v=7") &&
+        beamedImages[0]?.caption.includes("Save ₹600")
+    ),
+    JSON.stringify(beamImgRes)
+  );
+
+  const bundleResolved = await knowledge.resolveVoiceCatalogItemForAction("Audio Kit", {
+    loadKnowledge: async () => mockCatalog,
+  });
+  check(
+    "Action catalog resolver resolves Audio Kit bundle at Rs.1199",
+    bundleResolved?.priceInr === 1199 && bundleResolved?.savingsInr === 500,
+    JSON.stringify(bundleResolved)
+  );
+
+  const mem5 = createMemoryStore({
+    orders: {
+      "ord-combo-up-1": {
+        id: "ord-combo-up-1",
+        customerName: "Prakhasham",
+        customerPhone: "7406624874",
+        status: "new",
+        total: 399,
+        items: [{ name: "CMF Neckband Pro", qty: 1, price: 399 }],
+      },
+    },
+  });
+  sales.setVoiceStorageForTests(mem5.port);
+
+  const rejectMissingProd = await sales.applyVoiceOrderAddOrConfirm({
+    action: "add_item",
+    orderId: "ord-combo-up-1",
+  });
+  check(
+    "Order tool rejects add_item without backend-verified catalog item",
+    !rejectMissingProd.ok && rejectMissingProd.reason === "verified_catalog_product_required"
+  );
+
+  const addConfirmRes = await sales.applyVoiceOrderAddOrConfirm({
+    action: "add_and_confirm",
+    orderId: "ord-combo-up-1",
+    customerPhone: "7406624874",
+    product: { id: "hd-charger-2", name: "Treams 20W Fast Charger", priceInr: 599 },
+    quantity: 1,
+    sendWhatsApp: true,
+    whatsappDryRun: false,
+    nowMs: dayIst,
+  });
+  check(
+    "Order tool appends verified item, updates total to 998, unlocks Free Shipping, confirms & sends WA",
+    Boolean(
+      addConfirmRes.ok &&
+        addConfirmRes.orderStatus === "confirmed" &&
+        addConfirmRes.totalInr === 998 &&
+        addConfirmRes.freeShippingUnlocked === true &&
+        addConfirmRes.whatsappSent === true &&
+        mem5.tree.orders["ord-combo-up-1"]?.status === "confirmed" &&
+        mem5.tree.orders["ord-combo-up-1"]?.confirmedBy === "ai_voice" &&
+        mem5.tree.orders["ord-combo-up-1"]?.items?.length === 2
+    ),
+    JSON.stringify(addConfirmRes)
   );
 
   sales.setVoiceStorageForTests(null);
