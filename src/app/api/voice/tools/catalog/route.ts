@@ -25,6 +25,8 @@ export async function GET(req: NextRequest) {
     const topic = req.nextUrl.searchParams.get("topic")?.trim() || "";
     const scope = normalizeScope(req.nextUrl.searchParams.get("scope"));
     const pincodeOrAddress =
+      req.nextUrl.searchParams.get("pincodeOrAddress")?.trim() ||
+      req.nextUrl.searchParams.get("pincode_or_address")?.trim() ||
       req.nextUrl.searchParams.get("pincode")?.trim() ||
       req.nextUrl.searchParams.get("address")?.trim() ||
       undefined;
@@ -59,6 +61,7 @@ export async function POST(req: NextRequest) {
     );
     const pincodeOrAddress =
       extractVoiceToolStringField(body, "pincodeOrAddress") ||
+      extractVoiceToolStringField(body, "pincode_or_address") ||
       extractVoiceToolStringField(body, "pincode") ||
       extractVoiceToolStringField(body, "address") ||
       undefined;
