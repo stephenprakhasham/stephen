@@ -1716,9 +1716,11 @@ if (window.self === window.top) {
               <span>Voice AI Provider</span>
               <select id="voiceProvider">
                 <option value="mock">MockVoiceProvider (Stage A · ₹0 Free Mode)</option>
-                <option value="sarvam">Sarvam AI — Tamil (Stage B Locked until VOICE_CALLS_ENABLED=true)</option>
-                <option value="vapi">Vapi AI (Stage B Locked)</option>
-                <option value="retell">Retell AI (Stage B Locked)</option>
+                <option value="bolna">Bolna AI — Free $5 Trial (Real 2-Way Tamil Talk)</option>
+                <option value="exotel">Exotel — 7-Day Trial IVR (Chirp 3 HD Press 1/2)</option>
+                <option value="sarvam">Sarvam AI — Tamil (Stage B)</option>
+                <option value="vapi">Vapi AI (Stage B)</option>
+                <option value="retell">Retell AI (Stage B)</option>
               </select>
             </label>
             <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px">
@@ -1796,8 +1798,9 @@ if (window.self === window.top) {
               <button type="button" id="voiceLiveResetBtn" class="btn-secondary hidden">🛑 End / Reset</button>
             </div>
             <div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center;padding:8px 10px;border-radius:9px;background:#f0fdf4;border:1px solid #86efac">
-              <input id="voiceWaTestPhone" type="text" value="917406624874" placeholder="Your WhatsApp number (e.g. 917406624874)" style="flex:1;min-width:170px">
+              <input id="voiceWaTestPhone" type="text" value="917406624874" placeholder="Target mobile / WhatsApp (e.g. 917406624874)" style="flex:1;min-width:170px">
               <button type="button" id="voiceWaStartBtn" class="admin-action" style="padding:8px 12px;font-size:12px;background:linear-gradient(110deg,#15803d,#166534)!important;white-space:nowrap">📲 Send Voice Test on WhatsApp</button>
+              <button type="button" id="voiceRealCallBtn" class="admin-action" style="padding:8px 12px;font-size:12px;background:linear-gradient(110deg,#1d4ed8,#1e40af)!important;white-space:nowrap">📞 Call Mobile (Trial)</button>
             </div>
             <div id="voiceAudioWrap" class="hidden" style="display:grid;gap:4px;padding:8px 10px;border-radius:9px;background:#ecfdf5;border:1px solid #86efac;font-size:12px">
               <strong id="voiceAudioLabel" style="color:#166534">🔊 YAGA Tamil AI Voice (Gemini 24kHz)</strong>
@@ -4320,13 +4323,20 @@ function renderVoiceSnapshot(data){
   if($("vCallsTodayN")) $("vCallsTodayN").textContent=`${st.callsToday||0} / ${st.dailyCallLimit||25}`;
 
   if($("voiceStatusBadges")){
-    const modeLabel = cfg.provider==="mock" ? "MockVoiceProvider (₹0 Free)" : `${cfg.provider} (Stage B Locked)`;
+    const tr=data.telephonyReadiness||{};
+    const isLiveProv = cfg.provider==="bolna" || cfg.provider==="exotel";
+    const provReady = (cfg.provider==="bolna" && tr.bolnaConfigured) || (cfg.provider==="exotel" && tr.exotelConfigured);
+    const modeLabel = cfg.provider==="mock"
+      ? "MockVoiceProvider (₹0 Free)"
+      : isLiveProv && tr.voiceCallsEnabled && provReady
+      ? `${cfg.provider.toUpperCase()} Trial Active`
+      : `${cfg.provider} (Set keys + VOICE_CALLS_ENABLED=true)`;
     const winLabel = st.inCallingWindowIst ? `Inside IST Window (${st.istHour}:00 IST)` : `Outside IST Window (${st.istHour}:00 IST — Queued for 9 AM)`;
     $("voiceStatusBadges").innerHTML = [
       `<span class="voice-mini-pill ${cfg.enabled?"is-confirmed":"is-no_call"}">${cfg.enabled?"🟢 Auto-Queue ON":"⏸️ Auto-Queue PAUSED (Safe)"}</span>`,
-      `<span class="voice-mini-pill is-queued">${esc(modeLabel)}</span>`,
+      `<span class="voice-mini-pill ${isLiveProv && tr.voiceCallsEnabled && provReady ? "is-confirmed" : "is-queued"}">${esc(modeLabel)}</span>`,
       `<span class="voice-mini-pill ${st.inCallingWindowIst?"is-confirmed":"is-retry_eligible"}">${esc(winLabel)}</span>`,
-      `<span class="voice-mini-pill is-confirmed">Stage A Spend: ₹0</span>`
+      `<span class="voice-mini-pill ${tr.voiceCallsEnabled?"is-confirmed":"is-queued"}">${tr.voiceCallsEnabled?"📞 Telephony Live":"🔒 Calling Locked (₹0)"}</span>`
     ].join("");
   }
 
@@ -4548,6 +4558,23 @@ if($("voiceWaStartBtn")) $("voiceWaStartBtn").onclick=async()=>{
   btn.textContent=orig;
   if(data && data.ok){
     showVoiceNotice(`WhatsApp Tamil Voice Test sent to ${data.phoneMasked || phone}! Reply with a WhatsApp Voice Note in Tamil from your phone.`,"ok");
+  }
+};
+
+if($("voiceRealCallBtn")) $("voiceRealCallBtn").onclick=async()=>{
+  const orderId=$("voiceSimOrderSelect")?.value;
+  const phone=($("voiceWaTestPhone")?.value||"").trim();
+  const selectedProv=$("voiceProvider")?.value;
+  const provider=(selectedProv==="exotel" || selectedProv==="bolna") ? selectedProv : "bolna";
+  if(!orderId){ showVoiceNotice("Select an order first to place a trial mobile call.","warn"); return; }
+  const btn=$("voiceRealCallBtn"), orig=btn.textContent;
+  btn.disabled=true;
+  btn.textContent="📞 Calling Mobile…";
+  const data=await voicePost({action:"call_mobile_live",orderId,phone,provider});
+  btn.disabled=false;
+  btn.textContent=orig;
+  if(data && data.ok){
+    showVoiceNotice(`Real mobile call initiated via ${data.provider || provider} to ${data.phoneMasked || phone}! Call ID: ${data.providerCallId || "queued"}`,"ok");
   }
 };
 

@@ -5,7 +5,7 @@
  * fire unless both `VOICE_CALLS_ENABLED === "true"` and server credentials exist.
  */
 
-export type VoiceProviderId = "mock" | "sarvam" | "vapi" | "retell";
+export type VoiceProviderId = "mock" | "bolna" | "exotel" | "sarvam" | "vapi" | "retell";
 
 export type VoiceCallScenario =
   | "confirmed"
@@ -401,6 +401,222 @@ export class MockVoiceProvider implements VoiceProvider {
   }
 }
 
+function toE164IndianPhone(raw: string): string {
+  const digits = String(raw || "").replace(/\D/g, "");
+  if (!digits) return "";
+  if (digits.length === 10) return `+91${digits}`;
+  if (digits.length === 11 && digits.startsWith("0")) return `+91${digits.slice(1)}`;
+  if (digits.length >= 11 && digits.startsWith("91")) return `+${digits}`;
+  return `+${digits}`;
+}
+
+export function getVoiceTelephonyReadiness(): {
+  voiceCallsEnabled: boolean;
+  bolnaConfigured: boolean;
+  exotelConfigured: boolean;
+  exotelFlowConfigured: boolean;
+} {
+  return {
+    voiceCallsEnabled: process.env.VOICE_CALLS_ENABLED === "true",
+    bolnaConfigured: Boolean(
+      process.env.BOLNA_API_KEY?.trim() && process.env.BOLNA_AGENT_ID?.trim()
+    ),
+    exotelConfigured: Boolean(
+      process.env.EXOTEL_ACCOUNT_SID?.trim() &&
+        process.env.EXOTEL_API_KEY?.trim() &&
+        process.env.EXOTEL_API_TOKEN?.trim() &&
+        process.env.EXOTEL_CALLER_ID?.trim()
+    ),
+    exotelFlowConfigured: Boolean(process.env.EXOTEL_FLOW_URL?.trim()),
+  };
+}
+
+class BolnaVoiceProvider implements VoiceProvider {
+  readonly id: VoiceProviderId = "bolna";
+
+  async createOutboundCall(request: VoiceCallRequest): Promise<VoiceCallResult> {
+    if (process.env.VOICE_CALLS_ENABLED !== "true") {
+      return {
+        provider: "bolna",
+        providerCallId: `blocked_bolna_${Date.now()}`,
+        status: "failed",
+        error: 'Real outbound calls are locked off (VOICE_CALLS_ENABLED != "true").',
+      };
+    }
+
+    const apiKey = process.env.BOLNA_API_KEY?.trim() || "";
+    const agentId = process.env.BOLNA_AGENT_ID?.trim() || "";
+    const fromPhone = process.env.BOLNA_FROM_PHONE?.trim() || "";
+    if (!apiKey || !agentId) {
+      return {
+        provider: "bolna",
+        providerCallId: `unconfigured_bolna_${Date.now()}`,
+        status: "failed",
+        error: "Missing BOLNA_API_KEY or BOLNA_AGENT_ID in server environment.",
+      };
+    }
+
+    const recipient = toE164IndianPhone(request.customerPhone);
+    try {
+      const payload: Record<string, unknown> = {
+        agent_id: agentId,
+        recipient_phone_number: recipient,
+        user_data: {
+          order_id: request.orderId,
+          order_ref: request.orderReference,
+          call_id: request.callId,
+          customer_name: request.customerName || "Customer",
+          product_summary: request.productSummary,
+          order_total: String(request.approvedOrderTotal),
+          currency: request.currency,
+          shop_name: "YAGA HOT DEALS",
+          tamil_greeting: buildTamilGreetingPrompt({
+            customerName: request.customerName,
+            productSummary: request.productSummary,
+            approvedOrderTotal: request.approvedOrderTotal,
+          }),
+        },
+      };
+      if (fromPhone) {
+        payload.from_phone_number = toE164IndianPhone(fromPhone);
+      }
+
+      const res = await fetch("https://api.bolna.ai/call", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: `Bearer ${apiKey}`,
+        },
+        signal: AbortSignal.timeout(12000),
+        body: JSON.stringify(payload),
+      });
+      const data = (await res.json().catch(() => ({}))) as {
+        execution_id?: string;
+        call_id?: string;
+        id?: string;
+        status?: string;
+        message?: string;
+        error?: string;
+      };
+      if (!res.ok) {
+        return {
+          provider: "bolna",
+          providerCallId: `bolna_err_${request.callId}`,
+          status: "failed",
+          error: data.message || data.error || `Bolna API HTTP ${res.status}`,
+        };
+      }
+      const providerCallId = data.execution_id || data.call_id || data.id || request.callId;
+      return {
+        provider: "bolna",
+        providerCallId,
+        status: "initiated",
+        summary: `Bolna AI real 2-way Tamil call initiated to ${request.phoneMasked}.`,
+        customerIntent: "awaiting_webhook",
+      };
+    } catch (err) {
+      return {
+        provider: "bolna",
+        providerCallId: `bolna_err_${request.callId}`,
+        status: "failed",
+        error: err instanceof Error ? err.message : "Bolna call request failed",
+      };
+    }
+  }
+}
+
+class ExotelVoiceProvider implements VoiceProvider {
+  readonly id: VoiceProviderId = "exotel";
+
+  async createOutboundCall(request: VoiceCallRequest): Promise<VoiceCallResult> {
+    if (process.env.VOICE_CALLS_ENABLED !== "true") {
+      return {
+        provider: "exotel",
+        providerCallId: `blocked_exotel_${Date.now()}`,
+        status: "failed",
+        error: 'Real outbound calls are locked off (VOICE_CALLS_ENABLED != "true").',
+      };
+    }
+
+    const sid = process.env.EXOTEL_ACCOUNT_SID?.trim() || "";
+    const apiKey = process.env.EXOTEL_API_KEY?.trim() || "";
+    const apiToken = process.env.EXOTEL_API_TOKEN?.trim() || "";
+    const callerId = process.env.EXOTEL_CALLER_ID?.trim() || "";
+    const subdomain = process.env.EXOTEL_SUBDOMAIN?.trim() || "api.in.exotel.com";
+    const flowUrl = process.env.EXOTEL_FLOW_URL?.trim() || "";
+
+    if (!sid || !apiKey || !apiToken || !callerId || !flowUrl) {
+      return {
+        provider: "exotel",
+        providerCallId: `unconfigured_exotel_${Date.now()}`,
+        status: "failed",
+        error:
+          "Missing Exotel config (EXOTEL_ACCOUNT_SID, EXOTEL_API_KEY, EXOTEL_API_TOKEN, EXOTEL_CALLER_ID, EXOTEL_FLOW_URL).",
+      };
+    }
+
+    const baseSite = (
+      process.env.NEXT_PUBLIC_SITE_URL?.trim() || "https://yagagroup.vercel.app"
+    ).replace(/\/$/, "");
+    const hookSecret =
+      process.env.EXOTEL_WEBHOOK_SECRET?.trim() || process.env.VOICE_WEBHOOK_SECRET?.trim() || "";
+    const statusCallback = hookSecret
+      ? `${baseSite}/api/voice/webhooks/exotel?secret=${encodeURIComponent(hookSecret)}`
+      : `${baseSite}/api/voice/webhooks/exotel`;
+
+    const form = new URLSearchParams({
+      From: toE164IndianPhone(request.customerPhone),
+      CallerId: callerId,
+      Url: flowUrl,
+      CustomField: `orderId=${request.orderId}|callId=${request.callId}`,
+      StatusCallback: statusCallback,
+      "StatusCallbackEvents[0]": "terminal",
+    });
+
+    const auth = Buffer.from(`${apiKey}:${apiToken}`, "utf8").toString("base64");
+    try {
+      const res = await fetch(
+        `https://${subdomain}/v1/Accounts/${encodeURIComponent(sid)}/Calls/connect.json`,
+        {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/x-www-form-urlencoded",
+            Authorization: `Basic ${auth}`,
+          },
+          signal: AbortSignal.timeout(12000),
+          body: form,
+        }
+      );
+      const data = (await res.json().catch(() => ({}))) as {
+        Call?: { Sid?: string; Status?: string };
+        RestException?: { Message?: string };
+      };
+      if (!res.ok || !data.Call?.Sid) {
+        return {
+          provider: "exotel",
+          providerCallId: `exotel_err_${request.callId}`,
+          status: "failed",
+          error: data.RestException?.Message || `Exotel API HTTP ${res.status}`,
+        };
+      }
+      return {
+        provider: "exotel",
+        providerCallId: data.Call.Sid,
+        status: "initiated",
+        summary: `Exotel trial mobile call initiated to ${request.phoneMasked} (Sid: ${data.Call.Sid}).`,
+        customerIntent: "awaiting_webhook",
+      };
+    } catch (err) {
+      return {
+        provider: "exotel",
+        providerCallId: `exotel_err_${request.callId}`,
+        status: "failed",
+        error: err instanceof Error ? err.message : "Exotel connect request failed",
+      };
+    }
+  }
+}
+
 class GuardedPaidProvider implements VoiceProvider {
   readonly id: Exclude<VoiceProviderId, "mock">;
 
@@ -424,5 +640,10 @@ class GuardedPaidProvider implements VoiceProvider {
 
 export function getVoiceProvider(providerId: VoiceProviderId = "mock"): VoiceProvider {
   if (providerId === "mock") return new MockVoiceProvider();
+  if (process.env.VOICE_CALLS_ENABLED !== "true") {
+    return new GuardedPaidProvider(providerId);
+  }
+  if (providerId === "bolna") return new BolnaVoiceProvider();
+  if (providerId === "exotel") return new ExotelVoiceProvider();
   return new GuardedPaidProvider(providerId);
 }

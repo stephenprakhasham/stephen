@@ -437,9 +437,15 @@ async function resolveGoogleCloudTtsBearer(): Promise<string | null> {
  * Synthesizes natural native Tamil Nadu MP3 speech using Google Cloud
  * Text-to-Speech `Chirp 3: HD` (`ta-IN-Chirp3-HD-*`, 1M chars/month free tier).
  */
-export async function synthesizeGoogleChirp3TamilMp3(
+async function synthesizeGoogleChirp3Audio(
   text: string,
-  options: { voiceName?: string; speakingRate?: number; timeoutMs?: number } = {}
+  options: {
+    voiceName?: string;
+    speakingRate?: number;
+    timeoutMs?: number;
+    audioEncoding?: "MP3" | "LINEAR16";
+    sampleRateHertz?: number;
+  } = {}
 ): Promise<Buffer | null> {
   const spoken = prepareNativeTamilNeuralText(text);
   if (!spoken) return null;
@@ -456,6 +462,18 @@ export async function synthesizeGoogleChirp3TamilMp3(
     2.0,
     Math.max(0.75, Number.isFinite(envRate) && envRate > 0 ? envRate : options.speakingRate ?? 1.15)
   );
+  const encoding = options.audioEncoding === "LINEAR16" ? "LINEAR16" : "MP3";
+  const audioConfig: {
+    audioEncoding: "MP3" | "LINEAR16";
+    speakingRate: number;
+    sampleRateHertz?: number;
+  } = {
+    audioEncoding: encoding,
+    speakingRate,
+  };
+  if (options.sampleRateHertz) {
+    audioConfig.sampleRateHertz = options.sampleRateHertz;
+  }
 
   try {
     const res = await fetch("https://texttospeech.googleapis.com/v1/text:synthesize", {
@@ -471,10 +489,7 @@ export async function synthesizeGoogleChirp3TamilMp3(
           languageCode: "ta-IN",
           name: voiceName,
         },
-        audioConfig: {
-          audioEncoding: "MP3",
-          speakingRate,
-        },
+        audioConfig,
       }),
     });
     if (!res.ok) {
@@ -485,7 +500,26 @@ export async function synthesizeGoogleChirp3TamilMp3(
     const data = (await res.json()) as { audioContent?: string };
     if (!data.audioContent) return null;
     const buf = Buffer.from(data.audioContent, "base64");
-    return buf.length > 0 ? buf : null;
+    if (!buf.length) return null;
+
+    if (encoding === "LINEAR16" && buf.subarray(0, 4).toString("ascii") !== "RIFF") {
+      const sr = options.sampleRateHertz || 8000;
+      const hdr = Buffer.alloc(44);
+      hdr.write("RIFF", 0);
+      hdr.writeUInt32LE(36 + buf.length, 4);
+      hdr.write("WAVEfmt ", 8);
+      hdr.writeUInt32LE(16, 16);
+      hdr.writeUInt16LE(1, 20);
+      hdr.writeUInt16LE(1, 22);
+      hdr.writeUInt32LE(sr, 24);
+      hdr.writeUInt32LE(sr * 2, 28);
+      hdr.writeUInt16LE(2, 32);
+      hdr.writeUInt16LE(16, 34);
+      hdr.write("data", 36);
+      hdr.writeUInt32LE(buf.length, 40);
+      return Buffer.concat([hdr, buf]);
+    }
+    return buf;
   } catch (err) {
     console.warn(
       "[audio-mixer] Google Chirp3 HD request failed:",
@@ -493,6 +527,27 @@ export async function synthesizeGoogleChirp3TamilMp3(
     );
     return null;
   }
+}
+
+export async function synthesizeGoogleChirp3TamilMp3(
+  text: string,
+  options: { voiceName?: string; speakingRate?: number; timeoutMs?: number } = {}
+): Promise<Buffer | null> {
+  return synthesizeGoogleChirp3Audio(text, { ...options, audioEncoding: "MP3" });
+}
+
+/**
+ * Generates Exotel-compliant 8kHz 16-bit Mono WAV audio using Google Cloud Chirp 3 HD.
+ */
+export async function synthesizeGoogleChirp3TelephonyWav8k(
+  text: string,
+  options: { voiceName?: string; speakingRate?: number; timeoutMs?: number } = {}
+): Promise<Buffer | null> {
+  return synthesizeGoogleChirp3Audio(text, {
+    ...options,
+    audioEncoding: "LINEAR16",
+    sampleRateHertz: 8000,
+  });
 }
 
 /**
