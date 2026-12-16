@@ -32,24 +32,58 @@ export async function isAuthorizedVoiceToolRequest(req: NextRequest): Promise<bo
   }
 }
 
+function cleanSubstitutedValue(raw: unknown): string {
+  if (typeof raw !== "string") return "";
+  const trimmed = raw.trim();
+  if (!trimmed) return "";
+  // Ignore unresolved Python/Bolna %(key)s templates or literal null/None markers
+  if (/^%\([^)]+\)s$/.test(trimmed)) return "";
+  if (/^\{[a-z0-9_]+\}$/i.test(trimmed)) return "";
+  if (/^(none|null|undefined)$/i.test(trimmed)) return "";
+  return trimmed;
+}
+
 export function extractVoiceToolStringField(
   obj: Record<string, unknown>,
   key: string
 ): string {
-  const direct = obj[key];
-  if (typeof direct === "string" && direct.trim()) return direct.trim();
+  const direct = cleanSubstitutedValue(obj[key]);
+  if (direct) return direct;
   const nestedArgs = obj.args as Record<string, unknown> | undefined;
-  if (nestedArgs && typeof nestedArgs[key] === "string" && nestedArgs[key].trim()) {
-    return String(nestedArgs[key]).trim();
+  if (nestedArgs) {
+    const val = cleanSubstitutedValue(nestedArgs[key]);
+    if (val) return val;
   }
   const nestedParams = obj.parameters as Record<string, unknown> | undefined;
-  if (nestedParams && typeof nestedParams[key] === "string" && nestedParams[key].trim()) {
-    return String(nestedParams[key]).trim();
+  if (nestedParams) {
+    const val = cleanSubstitutedValue(nestedParams[key]);
+    if (val) return val;
   }
   return "";
 }
 
 export async function parseVoiceToolBody(req: NextRequest): Promise<Record<string, unknown>> {
-  const rawBody = await req.json().catch(() => ({}));
-  return rawBody && typeof rawBody === "object" ? (rawBody as Record<string, unknown>) : {};
+  const rawText = await req.text().catch(() => "");
+  if (!rawText.trim()) return {};
+
+  try {
+    let parsed: unknown = JSON.parse(rawText);
+    if (typeof parsed === "string") {
+      parsed = JSON.parse(parsed);
+    }
+    if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) {
+      return parsed as Record<string, unknown>;
+    }
+  } catch {
+    // Fall back to application/x-www-form-urlencoded if a webhook/tool sender formats as form
+    if (rawText.includes("=")) {
+      const params = new URLSearchParams(rawText);
+      const out: Record<string, unknown> = {};
+      for (const [k, v] of params.entries()) {
+        out[k] = v;
+      }
+      return out;
+    }
+  }
+  return {};
 }

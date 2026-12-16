@@ -495,11 +495,13 @@ async function runTests() {
     nowMs: dayIst,
   });
   check(
-    "Bolna trial dispatches E.164 +91 call & maps execution_id",
+    "Bolna trial dispatches E.164 +91 call, address, channel & maps execution_id",
     Boolean(
       bolnaDispatch.ok &&
         bolnaDispatch.providerCallId === "bolna_exec_991" &&
         capturedCalls[0]?.body.includes("+917406624874") &&
+        capturedCalls[0]?.body.includes("customer_address") &&
+        capturedCalls[0]?.body.includes("order_channel") &&
         mem4.tree.voice.calls["bolna_exec_991"]?.orderId === "ord-wa-voice-1"
     ),
     JSON.stringify(bolnaDispatch)
@@ -545,6 +547,8 @@ async function runTests() {
       salesPrompt.includes("send_whatsapp_product_live") &&
       salesPrompt.includes("update_or_confirm_order") &&
       salesPrompt.includes("{customer_phone}") &&
+      salesPrompt.includes("{customer_address}") &&
+      salesPrompt.includes("{order_channel}") &&
       salesPrompt.includes("L.A.E.C.") &&
       salesPrompt.includes("{customer_name}") &&
       salesPrompt.includes("{order_total}")

@@ -467,6 +467,10 @@ class BolnaVoiceProvider implements VoiceProvider {
           call_id: request.callId,
           customer_name: request.customerName || "Customer",
           customer_phone: recipient,
+          customer_address:
+            request.customerAddress?.trim() ||
+            "Delivery address recorded at checkout (ask customer to confirm pincode/street if needed)",
+          order_channel: "YAGA Hot Deals Website (yagagroup.vercel.app)",
           product_summary: request.productSummary,
           order_total: String(request.approvedOrderTotal),
           currency: request.currency,

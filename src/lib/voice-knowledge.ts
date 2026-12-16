@@ -261,6 +261,7 @@ export function buildYagaSalesSystemPrompt(): string {
     "",
     "CURRENT ORDER CONTEXT:",
     "- Customer: {customer_name} | Phone: {customer_phone} | Order ID: {order_id} | Order Ref: {order_ref}",
+    "- Ordered Via: {order_channel} | Delivery Address: {customer_address}",
     "- Items: {product_summary} | Total: Rs.{order_total}",
     "",
     "CORE YAGA GROUP COMPANY & POLICY FACTS (ALWAYS ACCURATE):",
