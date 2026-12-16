@@ -6,7 +6,10 @@ import {
 import { rtdbGet, rtdbPatch, rtdbSet, safeKey, type FirebaseOrder } from "@/lib/rtdb";
 import {
   sendWhatsAppAudio,
+  sendWhatsAppButtons,
+  sendWhatsAppTemplate,
   sendWhatsAppText,
+  type WhatsAppReplyButton,
   type WhatsAppSendResult,
 } from "@/lib/whatsapp-cloud";
 import {
@@ -28,7 +31,11 @@ import {
 
 export const VOICE_CONSENT_VERSION = "yaga_hot_deals_order_call_v1";
 
+export type VoiceOutreachMode = "whatsapp_first" | "direct_call";
+
 export type VoiceQueueStatus =
+  | "awaiting_wa_template"
+  | "awaiting_wa_response"
   | "queued"
   | "calling"
   | "retry_eligible"
@@ -57,6 +64,10 @@ export interface HotDealsOrder extends FirebaseOrder {
 export interface VoiceConfig {
   enabled: boolean;
   provider: VoiceProviderId;
+  outreachMode: VoiceOutreachMode;
+  highValueAutoCallMinInr: number;
+  waInitTemplateName: string;
+  slaHours: number;
   callingHoursIst: {
     start: number;
     end: number;
@@ -85,6 +96,17 @@ export interface VoiceQueueItem {
   orderStatusAtQueue: string;
   status: VoiceQueueStatus;
   eligibilityReason: string;
+  outreachStage?: "wa_template" | "wa_voice" | "wa_closed_zero_cost" | "call_promoted" | "direct_call";
+  waTemplateSentAt?: number;
+  waAudioSentAt?: number;
+  waWindowOpen?: boolean;
+  willingnessScore?: number;
+  willingnessReason?: string;
+  lastCustomerWaText?: string;
+  assignedTo?: string;
+  nextFollowUpAt?: number;
+  staffNote?: string;
+  slaDueAt?: number;
   consentStatus: "granted" | "missing" | "withdrawn";
   consentVersion?: string;
   consentedAt?: number;
@@ -131,6 +153,19 @@ export interface VoiceStoragePort {
   set(path: string, data: unknown): Promise<boolean>;
   patch(path: string, partial: Record<string, unknown>): Promise<boolean>;
   sendWhatsAppText(to: string, body: string, dryRun?: boolean): Promise<WhatsAppSendResult>;
+  sendWhatsAppButtons?(
+    to: string,
+    bodyText: string,
+    buttons: WhatsAppReplyButton[],
+    dryRun?: boolean
+  ): Promise<WhatsAppSendResult>;
+  sendWhatsAppTemplate?(
+    to: string,
+    templateName: string,
+    languageCode: string,
+    bodyParams?: string[],
+    dryRun?: boolean
+  ): Promise<WhatsAppSendResult>;
   sendWhatsAppAudio?(to: string, audioBuffer: Buffer, dryRun?: boolean): Promise<WhatsAppSendResult>;
   synthesizeWhatsAppTamilMp3?(text: string): Promise<Buffer | null>;
 }
@@ -140,6 +175,8 @@ const defaultStorage: VoiceStoragePort = {
   set: rtdbSet,
   patch: rtdbPatch,
   sendWhatsAppText,
+  sendWhatsAppButtons,
+  sendWhatsAppTemplate,
   sendWhatsAppAudio,
   synthesizeWhatsAppTamilMp3: synthesizeWhatsAppTamilMp3Buffer,
 };
@@ -154,6 +191,10 @@ export function setVoiceStorageForTests(custom: VoiceStoragePort | null): void {
 export const DEFAULT_VOICE_CONFIG: VoiceConfig = {
   enabled: false,
   provider: "mock",
+  outreachMode: "whatsapp_first",
+  highValueAutoCallMinInr: 2000,
+  waInitTemplateName: "",
+  slaHours: 2,
   callingHoursIst: { start: 9, end: 20 },
   maxAttempts: 2,
   retryDelayMinutes: 30,
@@ -260,10 +301,22 @@ function sanitizeVoiceConfig(raw?: Partial<VoiceConfig> | null): VoiceConfig {
     raw?.provider === "retell"
       ? raw.provider
       : "mock";
+  const outreachMode: VoiceOutreachMode =
+    raw?.outreachMode === "direct_call" ? "direct_call" : "whatsapp_first";
+  const highValueRaw = Number(raw?.highValueAutoCallMinInr);
+  const slaRaw = Number(raw?.slaHours);
 
   return {
     enabled: Boolean(raw?.enabled),
     provider,
+    outreachMode,
+    highValueAutoCallMinInr:
+      Number.isFinite(highValueRaw) && highValueRaw >= 0 ? Math.round(highValueRaw) : 2000,
+    waInitTemplateName: String(raw?.waInitTemplateName || "")
+      .trim()
+      .replace(/[^a-z0-9_]/gi, "")
+      .slice(0, 80),
+    slaHours: Number.isFinite(slaRaw) ? Math.max(1, Math.min(72, Math.round(slaRaw))) : 2,
     callingHoursIst: { start: safeStart, end: safeEnd },
     maxAttempts: Math.max(1, Math.min(5, Math.round(Number(raw?.maxAttempts) || 2))),
     retryDelayMinutes: Math.max(5, Math.min(240, Math.round(Number(raw?.retryDelayMinutes) || 30))),
@@ -321,11 +374,14 @@ export async function enqueueOrderForVoiceCall(
     allowMissingConsentOverride?: boolean;
     allowExistingOrderStatus?: boolean;
     forceRequeue?: boolean;
+    forceDirectCall?: boolean;
+    dispatchWhatsAppFirst?: boolean;
   } = {}
 ): Promise<{
   ok: boolean;
   duplicate?: boolean;
   queued?: boolean;
+  waOutreachSent?: boolean;
   reason: string;
   item?: VoiceQueueItem;
 }> {
@@ -394,9 +450,21 @@ export async function enqueueOrderForVoiceCall(
     eligibilityReason = "scheduled_for_ist_window";
   }
 
-  const item: VoiceQueueItem = {
+  let outreachStage: VoiceQueueItem["outreachStage"] =
+    config.outreachMode === "direct_call" || options.forceDirectCall ? "direct_call" : "wa_template";
+  if (
+    status === "queued" &&
+    config.outreachMode === "whatsapp_first" &&
+    !options.forceDirectCall
+  ) {
+    status = "awaiting_wa_template";
+    eligibilityReason = "whatsapp_first_priority";
+  }
+
+  let item: VoiceQueueItem = {
     orderId,
     idempotencyKey: `voice_order_confirm_${orderId}`,
+    entityType: "order",
     customerName: String(order.customerName || "Customer").trim() || "Customer",
     customerPhone: normalizedPhone || "",
     phoneMasked: maskPhoneNumber(normalizedPhone || order.customerPhone),
@@ -406,6 +474,11 @@ export async function enqueueOrderForVoiceCall(
     orderStatusAtQueue: orderStatus,
     status,
     eligibilityReason,
+    outreachStage,
+    slaDueAt:
+      status === "awaiting_wa_template" || status === "queued"
+        ? nowMs + config.slaHours * 3_600_000
+        : existing?.slaDueAt,
     consentStatus,
     consentVersion: order.callConsent?.version || (options.allowMissingConsentOverride ? "admin_test" : undefined),
     consentedAt: order.callConsent?.consentedAt,
@@ -416,14 +489,35 @@ export async function enqueueOrderForVoiceCall(
     lastOutcome: existing?.lastOutcome,
     lastSummary: existing?.lastSummary,
     humanHandoffRequired: existing?.humanHandoffRequired,
+    assignedTo: existing?.assignedTo,
+    nextFollowUpAt: existing?.nextFollowUpAt,
+    staffNote: existing?.staffNote,
     createdAt: existing?.createdAt || nowMs,
     updatedAt: nowMs,
   };
 
   await activeStorage.set(`voice/queue/${qKey}`, item);
+
+  let waOutreachSent = false;
+  if (
+    options.dispatchWhatsAppFirst &&
+    item.status === "awaiting_wa_template"
+  ) {
+    const waRes = await startWhatsAppVoiceOutreachForItem(item, { nowMs }).catch(() => null);
+    if (waRes?.item) {
+      item = waRes.item;
+      eligibilityReason = waRes.reason || eligibilityReason;
+      waOutreachSent = Boolean(waRes.audioSent || waRes.templateSent || waRes.textSent);
+    }
+  }
+
   return {
     ok: true,
-    queued: status === "queued",
+    queued:
+      item.status === "queued" ||
+      item.status === "awaiting_wa_template" ||
+      item.status === "awaiting_wa_response",
+    waOutreachSent,
     reason: eligibilityReason,
     item,
   };
@@ -1376,13 +1470,20 @@ export async function getVoiceAdminSnapshot(
   nowMs = Date.now(),
   options: { refreshWallet?: boolean } = {}
 ) {
-  const [config, queue, logs, ordersMap, walletStatus] = await Promise.all([
-    getVoiceConfig(),
-    listVoiceQueue(),
-    listVoiceLogs(),
-    activeStorage.get<Record<string, HotDealsOrder | null>>("orders"),
-    fetchBolnaWalletStatus({ forceRefresh: Boolean(options.refreshWallet), nowMs }),
-  ]);
+  const [config, queue, logs, ordersMap, leadsMap, waChatsMap, teamMap, notesMap, walletStatus] =
+    await Promise.all([
+      getVoiceConfig(),
+      listVoiceQueue(),
+      listVoiceLogs(),
+      activeStorage.get<Record<string, HotDealsOrder | null>>("orders"),
+      activeStorage.get<Record<string, Record<string, unknown> | null>>("leads"),
+      activeStorage.get<Record<string, Record<string, unknown> | null>>("whatsapp/chats"),
+      activeStorage.get<Record<string, { name?: string; role?: string; status?: string } | null>>(
+        "team"
+      ),
+      activeStorage.get<Record<string, Record<string, unknown> | null>>("voice/followupNotes"),
+      fetchBolnaWalletStatus({ forceRefresh: Boolean(options.refreshWallet), nowMs }),
+    ]);
 
   const ist = computeIstTimeParts(nowMs, config.callingHoursIst.start, config.callingHoursIst.end);
   const callsToday = logs.filter((l) => l.istDateKey === ist.dateKey).length;
@@ -1402,10 +1503,22 @@ export async function getVoiceAdminSnapshot(
     .sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0));
 
   const newOrders = orders.filter((o) => (o.status || "new") === "new");
+  const followUps = buildUnifiedFollowUpsFromSources({
+    nowMs,
+    config,
+    queue,
+    ordersMap,
+    leadsMap,
+    waChatsMap,
+    notesMap,
+  });
 
   const stats = {
     totalOrders: orders.length,
     newOrdersCount: newOrders.length,
+    awaitingWaCount: queue.filter(
+      (q) => q.status === "awaiting_wa_template" || q.status === "awaiting_wa_response"
+    ).length,
     queuedCount: queue.filter(
       (q) =>
         q.status === "queued" ||
@@ -1418,6 +1531,7 @@ export async function getVoiceAdminSnapshot(
         (q.status === "human_follow_up" || q.status === "declined_review" || q.humanHandoffRequired) &&
         !q.resolvedByHuman
     ).length,
+    slaOverdueCount: followUps.filter((f) => f.bucket === "sla_overdue").length,
     blockedOrNoCallCount: queue.filter((q) => q.status === "no_call" || q.status === "failed").length,
     callsTotal: logs.length,
     callsToday,
@@ -1437,6 +1551,12 @@ export async function getVoiceAdminSnapshot(
     walletStatus,
     stats,
     queue,
+    followUps,
+    teamMembers: Object.values(teamMap || {})
+      .filter((m): m is { name?: string; role?: string; status?: string } =>
+        Boolean(m && m.name && (m.status || "active") === "active")
+      )
+      .map((m) => ({ name: String(m.name), role: String(m.role || "Telecaller") })),
     logs: logs.slice(0, 100),
     orders: orders.slice(0, 80).map((o) => ({
       id: o.id,
@@ -1984,6 +2104,10 @@ export async function buildCustomerVoiceMemory(input: {
   if (waCat) {
     parts.push(`recent WhatsApp interest: ${waCat}`);
   }
+  const waMsg = waChat?.profile?.lastMessage?.trim();
+  if (waMsg) {
+    parts.push(`latest WhatsApp message: "${waMsg.slice(0, 120)}"`);
+  }
 
   return {
     previousOrdersCount: pastOrders.length,
@@ -2119,13 +2243,21 @@ export function inferVoiceLeadType(raw: {
  */
 export async function tryInstantVoiceDispatchForQueueItem(
   item: VoiceQueueItem,
-  nowMs = Date.now()
+  nowMs = Date.now(),
+  options: { bypassWhatsAppFirstGate?: boolean } = {}
 ): Promise<{ attempted: boolean; ok: boolean; reason?: string; providerCallId?: string }> {
+  const config = await getVoiceConfig();
+  if (
+    config.outreachMode === "whatsapp_first" &&
+    !options.bypassWhatsAppFirstGate &&
+    item.outreachStage !== "call_promoted"
+  ) {
+    return { attempted: false, ok: false, reason: "whatsapp_first_priority" };
+  }
   if (item.status !== "queued") {
     return { attempted: false, ok: false, reason: item.eligibilityReason };
   }
 
-  const config = await getVoiceConfig();
   if (!config.enabled) {
     return { attempted: false, ok: false, reason: "auto_call_kill_switch_off" };
   }
@@ -2174,11 +2306,13 @@ export async function enqueueLeadForVoiceCall(
     nowMs?: number;
     tryInstantDispatch?: boolean;
     forceRequeue?: boolean;
+    forceDirectCall?: boolean;
   } = {}
 ): Promise<{
   ok: boolean;
   duplicate?: boolean;
   queued?: boolean;
+  waOutreachSent?: boolean;
   instantDispatched?: boolean;
   instantReason?: string;
   providerCallId?: string;
@@ -2291,7 +2425,13 @@ export async function enqueueLeadForVoiceCall(
       .catch(() => false);
   }
 
-  const item: VoiceQueueItem = {
+  const useWaFirst = config.outreachMode === "whatsapp_first" && !options.forceDirectCall;
+  if (status === "queued" && useWaFirst) {
+    status = "awaiting_wa_template";
+    eligibilityReason = "whatsapp_first_priority";
+  }
+
+  let item: VoiceQueueItem = {
     orderId: queueId,
     idempotencyKey: `voice_lead_${rawLeadId}`,
     entityType: "lead",
@@ -2308,6 +2448,15 @@ export async function enqueueLeadForVoiceCall(
     orderStatusAtQueue: String(existingLead?.status || "new"),
     status,
     eligibilityReason,
+    outreachStage: useWaFirst ? "wa_template" : "direct_call",
+    slaDueAt:
+      status === "awaiting_wa_template" || status === "queued"
+        ? nowMs + config.slaHours * 3_600_000
+        : existingQueue?.slaDueAt,
+    assignedTo:
+      typeof existingLead?.assignedTo === "string"
+        ? String(existingLead.assignedTo)
+        : existingQueue?.assignedTo,
     consentStatus,
     consentVersion: consentGranted ? "yaga_lead_callback_v1" : undefined,
     consentedAt: consentGranted ? nowMs : undefined,
@@ -2320,12 +2469,28 @@ export async function enqueueLeadForVoiceCall(
 
   await activeStorage.set(`voice/queue/${qKey}`, item);
 
+  let waOutreachSent = false;
   let instantDispatched = false;
   let instantReason: string | undefined;
   let providerCallId: string | undefined;
 
-  if (options.tryInstantDispatch !== false && item.status === "queued") {
-    const instant = await tryInstantVoiceDispatchForQueueItem(item, nowMs).catch((err) => ({
+  if (options.tryInstantDispatch !== false && useWaFirst && item.status === "awaiting_wa_template") {
+    const waRes = await startWhatsAppVoiceOutreachForItem(item, { nowMs }).catch((err) => ({
+      ok: false,
+      audioSent: false,
+      templateSent: false,
+      textSent: false,
+      reason: err instanceof Error ? err.message : "whatsapp_outreach_error",
+      item,
+    }));
+    if (waRes.item) item = waRes.item;
+    waOutreachSent = Boolean(waRes.audioSent || waRes.templateSent || waRes.textSent);
+    instantReason = waRes.reason;
+    eligibilityReason = waRes.reason || eligibilityReason;
+  } else if (options.tryInstantDispatch !== false && item.status === "queued") {
+    const instant = await tryInstantVoiceDispatchForQueueItem(item, nowMs, {
+      bypassWhatsAppFirstGate: Boolean(options.forceDirectCall),
+    }).catch((err) => ({
       attempted: false,
       ok: false,
       reason: err instanceof Error ? err.message : "instant_dispatch_error",
@@ -2338,7 +2503,11 @@ export async function enqueueLeadForVoiceCall(
 
   return {
     ok: true,
-    queued: item.status === "queued",
+    queued:
+      item.status === "queued" ||
+      item.status === "awaiting_wa_template" ||
+      item.status === "awaiting_wa_response",
+    waOutreachSent,
     instantDispatched,
     instantReason,
     providerCallId,
@@ -2410,4 +2579,866 @@ export async function reconcileStaleVoiceCalls(options: {
   }
 
   return { checked, reconciled };
+}
+
+const WHATSAPP_24H_WINDOW_MS = 23.5 * 60 * 60 * 1000;
+
+export type WillingnessDecision =
+  | "promote_to_call"
+  | "close_zero_cost"
+  | "send_voice_intro"
+  | "keep_nurturing"
+  | "opt_out";
+
+export interface WillingnessEvaluation {
+  decision: WillingnessDecision;
+  score: number;
+  reason: string;
+}
+
+export interface UnifiedFollowUpRow {
+  phone: string;
+  phoneMasked: string;
+  customerName: string;
+  bucket: "sla_overdue" | "due_today" | "willing_hot" | "awaiting_wa" | "resolved";
+  slaOverdue: boolean;
+  slaHoursElapsed: number;
+  primaryType: "order" | "lead";
+  primaryId: string;
+  queueId?: string;
+  leadId?: string;
+  orderId?: string;
+  productSummary: string;
+  totalInr: number;
+  statusLabel: string;
+  outreachStage?: string;
+  willingnessScore?: number;
+  willingnessReason?: string;
+  assignedTo?: string;
+  nextFollowUpAt?: number;
+  staffNote?: string;
+  lastWaSnippet?: string;
+  waTouchCount?: number;
+  createdAt: number;
+  updatedAt: number;
+}
+
+export interface Customer360TimelineEvent {
+  at: number;
+  channel: "order" | "lead" | "whatsapp" | "voice_call" | "staff_note";
+  title: string;
+  detail: string;
+  status?: string;
+}
+
+export interface Customer360Summary {
+  phone: string;
+  phoneMasked: string;
+  customerName: string;
+  assignedTo?: string;
+  nextFollowUpAt?: number;
+  staffNote?: string;
+  ordersCount: number;
+  leadsCount: number;
+  waMessagesCount: number;
+  voiceCallsCount: number;
+  timeline: Customer360TimelineEvent[];
+}
+
+export async function hasOpenWhatsApp24hWindow(
+  normalizedPhone: string,
+  nowMs = Date.now()
+): Promise<boolean> {
+  if (!normalizedPhone) return false;
+  const chat = await activeStorage
+    .get<{
+      profile?: { lastInboundAt?: number };
+      messages?: Record<string, { direction?: string; timestamp?: number }>;
+    }>(`whatsapp/chats/${safeKey(normalizedPhone)}`)
+    .catch(() => null);
+  if (!chat) return false;
+  let lastIn = Number(chat.profile?.lastInboundAt || 0);
+  if (!lastIn && chat.messages) {
+    for (const m of Object.values(chat.messages)) {
+      if (m?.direction === "in" && Number(m.timestamp) > lastIn) {
+        lastIn = Number(m.timestamp);
+      }
+    }
+  }
+  return lastIn > 0 && nowMs - lastIn >= 0 && nowMs - lastIn <= WHATSAPP_24H_WINDOW_MS;
+}
+
+function buildWhatsAppVoiceOutreachCopy(item: VoiceQueueItem): {
+  spokenTamil: string;
+  caption: string;
+  buttons: WhatsAppReplyButton[];
+} {
+  const name = item.customerName || "நண்பரே";
+  const product = item.productSummary || "YAGA Special Offer";
+  const isLead = item.entityType === "lead";
+  const pricePhrase =
+    item.approvedOrderTotal > 0 ? `மொத்த தொகை ${item.approvedOrderTotal} ரூபாய்.` : "";
+
+  const spokenTamil = isLead
+    ? `வணக்கம் ${name}! யாகா மார்ட்ல இருந்து பேசுறோம். ${product} பத்தின உங்க enquiry கிடைச்சது. ${pricePhrase} உடனே விலை, டிஸ்கவுண்ட், டெலிவரி விவரம் தெரிஞ்சுக்கணும்னா கீழ உள்ள Call பண்ணுங்க பட்டனை அழுத்துங்க, இல்ல Voice message-ல சொல்லுங்க.`
+    : `வணக்கம் ${name}! யாகா ஹாட் டீல்ஸ்ல இருந்து பேசுறோம். உங்க ${product} ஆர்டர் கிடைச்சது. ${pricePhrase} ஆர்டரை உறுதி செய்ய Confirm அழுத்துங்க, இல்ல பேசணும்னா Call பண்ணுங்க பட்டனை அழுத்துங்க.`;
+
+  const caption =
+    (isLead
+      ? `🎙️ *YAGA Sales — ${product}*\nவணக்கம் ${name}! விவரம் கேட்க மேலே உள்ள Tamil Voice Note-ஐ கேளுங்கள்.`
+      : `🎙️ *YAGA Order (#${item.orderId.slice(0, 8)}) — ${product}*\n${
+          item.approvedOrderTotal > 0 ? `Total: *₹${item.approvedOrderTotal.toLocaleString("en-IN")}*\n` : ""
+        }உறுதி செய்ய அல்லது பேச கீழே தட்டவும்:`);
+
+  const buttons: WhatsAppReplyButton[] = [
+    { id: "vo_confirm", title: isLead ? "✅ Yes Interested" : "✅ Confirm Order" },
+    { id: "vo_call_me", title: "📞 Call Me Now" },
+    { id: "vo_details", title: "💬 Ask Price/Info" },
+  ];
+
+  return { spokenTamil, caption, buttons };
+}
+
+/**
+ * Priority #1 WhatsApp Voice Outreach for any Order or Lead.
+ * Sends Chirp 3 HD Tamil Voice Recording + Quick Reply Buttons when the 24h WA window
+ * is open, or falls back to a pre-approved Meta Utility Template when configured.
+ */
+export async function startWhatsAppVoiceOutreachForItem(
+  itemOrOrderId: VoiceQueueItem | string,
+  options: {
+    nowMs?: number;
+    assumeWindowOpen?: boolean;
+    dryRun?: boolean;
+  } = {}
+): Promise<{
+  ok: boolean;
+  audioSent: boolean;
+  templateSent: boolean;
+  textSent: boolean;
+  reason: string;
+  item?: VoiceQueueItem;
+}> {
+  const nowMs = options.nowMs ?? Date.now();
+  const item =
+    typeof itemOrOrderId === "string"
+      ? await activeStorage.get<VoiceQueueItem>(`voice/queue/${safeKey(itemOrOrderId)}`)
+      : itemOrOrderId;
+
+  if (!item || !item.customerPhone) {
+    return {
+      ok: false,
+      audioSent: false,
+      templateSent: false,
+      textSent: false,
+      reason: "invalid_queue_item_or_phone",
+    };
+  }
+
+  const config = await getVoiceConfig();
+  const dryRun = options.dryRun ?? false;
+  const windowOpen =
+    options.assumeWindowOpen || (await hasOpenWhatsApp24hWindow(item.customerPhone, nowMs));
+  const templateName =
+    config.waInitTemplateName || (process.env.WHATSAPP_VOICE_INIT_TEMPLATE || "").trim();
+
+  if (windowOpen) {
+    const copy = buildWhatsAppVoiceOutreachCopy(item);
+    const delivered = await sendTamilVoiceAndTextToWhatsApp(
+      item.customerPhone,
+      copy.spokenTamil,
+      copy.caption,
+      dryRun
+    );
+    const btnFn = activeStorage.sendWhatsAppButtons || sendWhatsAppButtons;
+    await btnFn(
+      item.customerPhone,
+      "👇 ஒரே தட்டில் உங்கள் விருப்பத்தைத் தேர்ந்தெடுக்கவும்:",
+      copy.buttons,
+      dryRun
+    ).catch(() => null);
+
+    if (item.entityType !== "lead") {
+      await activeStorage.set(`voice/whatsappSessions/${safeKey(item.customerPhone)}`, {
+        orderId: item.orderId,
+        phone: item.customerPhone,
+        active: true,
+        turnNumber: 1,
+        transcript: [{ speaker: "agent", text: copy.spokenTamil, occurredAt: nowMs }],
+        startedAt: nowMs,
+        updatedAt: nowMs,
+      });
+    }
+
+    const patched: VoiceQueueItem = {
+      ...item,
+      status: "awaiting_wa_response",
+      outreachStage: "wa_voice",
+      waAudioSentAt: nowMs,
+      waWindowOpen: true,
+      eligibilityReason: "whatsapp_first_voice_sent",
+      slaDueAt: item.slaDueAt || nowMs + config.slaHours * 3_600_000,
+      updatedAt: nowMs,
+    };
+    await activeStorage.set(`voice/queue/${safeKey(item.orderId)}`, patched);
+
+    return {
+      ok: Boolean(delivered.audioResult?.ok || delivered.textResult.ok),
+      audioSent: Boolean(delivered.audioResult?.ok && !delivered.audioResult?.skipped),
+      templateSent: false,
+      textSent: Boolean(delivered.textResult.ok && !delivered.textResult.skipped),
+      reason: "whatsapp_first_voice_sent",
+      item: patched,
+    };
+  }
+
+  if (templateName) {
+    const tplFn = activeStorage.sendWhatsAppTemplate || sendWhatsAppTemplate;
+    const tplLang = (process.env.WHATSAPP_VOICE_INIT_TEMPLATE_LANG || "en").trim() || "en";
+    const tplRes = await tplFn(
+      item.customerPhone,
+      templateName,
+      tplLang,
+      [item.customerName || "Customer", item.productSummary || "YAGA Offer"],
+      dryRun
+    );
+    const patched: VoiceQueueItem = {
+      ...item,
+      status: "awaiting_wa_template",
+      outreachStage: "wa_template",
+      waTemplateSentAt: nowMs,
+      waWindowOpen: false,
+      eligibilityReason: tplRes.ok ? "whatsapp_template_sent" : "whatsapp_template_failed",
+      lastError: tplRes.ok ? undefined : tplRes.reason,
+      slaDueAt: item.slaDueAt || nowMs + config.slaHours * 3_600_000,
+      updatedAt: nowMs,
+    };
+    await activeStorage.set(`voice/queue/${safeKey(item.orderId)}`, patched);
+    return {
+      ok: tplRes.ok,
+      audioSent: false,
+      templateSent: Boolean(tplRes.ok && !tplRes.skipped),
+      textSent: false,
+      reason: tplRes.ok ? "whatsapp_template_sent" : tplRes.reason || "whatsapp_template_failed",
+      item: patched,
+    };
+  }
+
+  const waitingItem: VoiceQueueItem = {
+    ...item,
+    status: "awaiting_wa_template",
+    outreachStage: "wa_template",
+    waWindowOpen: false,
+    eligibilityReason: "awaiting_wa_window_or_template",
+    slaDueAt: item.slaDueAt || nowMs + config.slaHours * 3_600_000,
+    updatedAt: nowMs,
+  };
+  await activeStorage.set(`voice/queue/${safeKey(item.orderId)}`, waitingItem);
+  return {
+    ok: true,
+    audioSent: false,
+    templateSent: false,
+    textSent: false,
+    reason: "awaiting_wa_window_or_template",
+    item: waitingItem,
+  };
+}
+
+/**
+ * Scores an inbound WhatsApp reply / button tap / voice-note transcript to decide
+ * whether to trigger a paid Bolna mobile call, close for ₹0 on WhatsApp, or keep nurturing.
+ */
+export function evaluateWhatsAppClosingWillingness(input: {
+  text?: string;
+  interactiveId?: string;
+  totalInr?: number;
+  entityType?: "order" | "lead";
+  leadType?: VoiceLeadType;
+  config?: Pick<VoiceConfig, "highValueAutoCallMinInr">;
+}): WillingnessEvaluation {
+  const id = String(input.interactiveId || "").trim().toLowerCase();
+  const text = String(input.text || "").trim();
+  const lower = text.toLowerCase();
+  const highValueMin = input.config?.highValueAutoCallMinInr ?? 2000;
+  const isWholesaleOrHigh =
+    input.leadType === "wholesale_qualify" ||
+    Number(input.totalInr || 0) >= highValueMin;
+
+  if (
+    /^(stop|unsubscribe|cancel order|not interested|no need|wrong number)$/i.test(lower) ||
+    /(வேண்டாம்|கேன்சல்|தேவையில்லை)/i.test(text)
+  ) {
+    return { decision: "opt_out", score: 0, reason: "customer_declined_or_stop" };
+  }
+
+  if (
+    id === "vo_hear_voice" ||
+    /hear\s*voice|voice\s*details|தமிழ்\s*ஆடியோ/i.test(text)
+  ) {
+    return { decision: "send_voice_intro", score: 60, reason: "template_voice_optin" };
+  }
+
+  if (
+    id === "vo_call_me" ||
+    /(call\s*me|please\s*call|phone\s*call|call\s*now|கால்\s*பண்ணு|கூப்பிடு|பேசுங்க|ஃபோன்|எனக்கு\s*பேசணும்)/i.test(
+      text
+    )
+  ) {
+    return { decision: "promote_to_call", score: 100, reason: "requested_call" };
+  }
+
+  if (
+    id === "vo_details" ||
+    /(price|discount|offer|final\s*rate|wholesale|bulk|moq|stock|deliver|when|shipping|cod|warranty|quality|விலை|டிஸ்கவுண்ட்|குறைக்க|எப்போ|டெலிவரி|ஸ்டாக்|மொத்த)/i.test(
+      text
+    )
+  ) {
+    return { decision: "promote_to_call", score: 88, reason: "asking_closing_or_price_details" };
+  }
+
+  const isPositiveConfirm =
+    id === "vo_confirm" ||
+    /^(yes|ok|okay|sure|confirm|confirmed|interested|order|book|send|ஆமாம்|ஆம்|சரி|கன்பார்ம்|ஓகே)\b/i.test(
+      text
+    ) ||
+    /(ஆமாம்.*confirm|yes.*confirm|want to buy|ready to order|வாங்கணும்)/i.test(text);
+
+  if (isPositiveConfirm) {
+    if (input.entityType === "lead" || isWholesaleOrHigh) {
+      return {
+        decision: "promote_to_call",
+        score: 92,
+        reason: input.entityType === "lead" ? "lead_interested_closing_call" : "high_value_verification_call",
+      };
+    }
+    return {
+      decision: "close_zero_cost",
+      score: 96,
+      reason: "clean_retail_confirm_zero_cost",
+    };
+  }
+
+  return { decision: "keep_nurturing", score: 35, reason: "browsing_or_unclear_intent" };
+}
+
+/**
+ * Evaluates a customer's incoming WhatsApp reply/voice-note against their newest
+ * active `voice/queue` item, promoting to an instant Bolna mobile call ONLY when
+ * closing willingness is detected.
+ */
+export async function handleWhatsAppEngagementForCustomer(input: {
+  waId: string;
+  customerText: string;
+  interactiveId?: string;
+  dryRun?: boolean;
+  nowMs?: number;
+}): Promise<{
+  handled: boolean;
+  decision?: WillingnessDecision;
+  willingnessScore?: number;
+  willingnessReason?: string;
+  callDispatched?: boolean;
+  callReason?: string;
+  zeroCostConfirmed?: boolean;
+  replyText?: string;
+  queueItem?: VoiceQueueItem;
+}> {
+  const nowMs = input.nowMs ?? Date.now();
+  const norm = normalizeIndianPhone(input.waId);
+  if (!norm) return { handled: false };
+
+  const [config, queue] = await Promise.all([getVoiceConfig(), listVoiceQueue()]);
+  const candidate = queue
+    .filter(
+      (q) =>
+        normalizeIndianPhone(q.customerPhone) === norm &&
+        (q.status === "awaiting_wa_template" ||
+          q.status === "awaiting_wa_response" ||
+          q.status === "callback_requested" ||
+          q.status === "queued")
+    )
+    .sort((a, b) => (b.updatedAt || b.createdAt || 0) - (a.updatedAt || a.createdAt || 0))[0];
+
+  if (!candidate) return { handled: false };
+
+  const evaluation = evaluateWhatsAppClosingWillingness({
+    text: input.customerText,
+    interactiveId: input.interactiveId,
+    totalInr: candidate.approvedOrderTotal,
+    entityType: candidate.entityType || "order",
+    leadType: candidate.leadType,
+    config,
+  });
+
+  if (evaluation.decision === "send_voice_intro") {
+    const sent = await startWhatsAppVoiceOutreachForItem(candidate, {
+      nowMs,
+      assumeWindowOpen: true,
+      dryRun: Boolean(input.dryRun),
+    });
+    return {
+      handled: true,
+      decision: evaluation.decision,
+      willingnessScore: evaluation.score,
+      willingnessReason: evaluation.reason,
+      replyText: sent.item?.lastSummary || "Tamil WhatsApp Voice sent.",
+      queueItem: sent.item,
+    };
+  }
+
+  if (evaluation.decision === "opt_out") {
+    await activeStorage.patch(`voice/queue/${safeKey(candidate.orderId)}`, {
+      status: "declined_review",
+      willingnessScore: 0,
+      willingnessReason: evaluation.reason,
+      lastCustomerWaText: input.customerText.slice(0, 200),
+      updatedAt: nowMs,
+    });
+    return { handled: false, decision: "opt_out" };
+  }
+
+  if (evaluation.decision === "close_zero_cost" && candidate.entityType !== "lead") {
+    const callId = `wa_${crypto.randomUUID().replace(/-/g, "").slice(0, 12)}`;
+    const applied = await applyCallOutcome({
+      orderId: candidate.orderId,
+      callId,
+      eventId: `ev_${callId}`,
+      provider: "mock",
+      providerCallId: `wa_zero_${callId}`,
+      outcome: "confirmed",
+      summary: `Confirmed for ₹0 via WhatsApp response: "${input.customerText.slice(0, 80)}"`,
+      customerIntent: "confirm",
+      durationSeconds: 0,
+      transcript: [{ speaker: "customer", text: input.customerText, occurredAt: nowMs }],
+      mode: "whatsapp_voice",
+      nowMs,
+      sendWhatsApp: true,
+      whatsappDryRun: Boolean(input.dryRun),
+    });
+    await activeStorage.patch(`voice/queue/${safeKey(candidate.orderId)}`, {
+      outreachStage: "wa_closed_zero_cost",
+      willingnessScore: evaluation.score,
+      willingnessReason: evaluation.reason,
+      lastCustomerWaText: input.customerText.slice(0, 200),
+      waWindowOpen: true,
+      updatedAt: nowMs,
+    });
+    const replyText =
+      `✅ *ஆர்டர் உறுதி செய்யப்பட்டது (#${candidate.orderId.slice(0, 8)})!*\n` +
+      `மிக்க நன்றி ${candidate.customerName}! உங்கள் COD ஆர்டர் பேக்கிங் குழுவிற்கு அனுப்பப்பட்டுவிட்டது.`;
+    return {
+      handled: true,
+      decision: "close_zero_cost",
+      willingnessScore: evaluation.score,
+      willingnessReason: evaluation.reason,
+      zeroCostConfirmed: Boolean(applied.orderUpdated),
+      callDispatched: false,
+      replyText,
+      queueItem: applied.queueItem,
+    };
+  }
+
+  if (evaluation.decision === "promote_to_call") {
+    const promoted: VoiceQueueItem = {
+      ...candidate,
+      status: "queued",
+      outreachStage: "call_promoted",
+      eligibilityReason: `wa_willingness:${evaluation.reason}`,
+      willingnessScore: evaluation.score,
+      willingnessReason: evaluation.reason,
+      lastCustomerWaText: input.customerText.slice(0, 240),
+      waWindowOpen: true,
+      scheduledAt: nowMs,
+      updatedAt: nowMs,
+    };
+    await activeStorage.set(`voice/queue/${safeKey(candidate.orderId)}`, promoted);
+
+    if (candidate.leadId) {
+      await activeStorage
+        .patch(`leads/${safeKey(candidate.leadId)}`, {
+          status: "qualified",
+          willingnessScore: evaluation.score,
+          updatedAt: nowMs,
+        })
+        .catch(() => false);
+    }
+
+    const callRes = await tryInstantVoiceDispatchForQueueItem(promoted, nowMs, {
+      bypassWhatsAppFirstGate: true,
+    }).catch((err) => ({
+      attempted: false,
+      ok: false,
+      reason: err instanceof Error ? err.message : "instant_dispatch_error",
+    }));
+
+    const replyText = callRes.ok
+      ? `📞 மிக்க நன்றி ${candidate.customerName}! எங்கள் YAGA Sales AI இப்போது உங்கள் எண்ணிற்கு நேரடியாக call செய்கிறது — தயவுசெய்து எடுத்துப் பேசுங்கள்.`
+      : `🙏 நன்றி ${candidate.customerName}! உங்கள் விருப்பம் பதிவு செய்யப்பட்டது — எங்கள் குழு / Voice Call உங்களை மிக விரைவில் தொடர்பு கொள்ளும்.`;
+
+    return {
+      handled: true,
+      decision: "promote_to_call",
+      willingnessScore: evaluation.score,
+      willingnessReason: evaluation.reason,
+      callDispatched: Boolean(callRes.ok),
+      callReason: callRes.reason,
+      replyText,
+      queueItem: promoted,
+    };
+  }
+
+  await activeStorage.patch(`voice/queue/${safeKey(candidate.orderId)}`, {
+    willingnessScore: evaluation.score,
+    willingnessReason: evaluation.reason,
+    lastCustomerWaText: input.customerText.slice(0, 200),
+    waWindowOpen: true,
+    updatedAt: nowMs,
+  });
+  return {
+    handled: false,
+    decision: "keep_nurturing",
+    willingnessScore: evaluation.score,
+    willingnessReason: evaluation.reason,
+    queueItem: candidate,
+  };
+}
+
+function buildUnifiedFollowUpsFromSources(input: {
+  nowMs: number;
+  config: VoiceConfig;
+  queue: VoiceQueueItem[];
+  ordersMap?: Record<string, HotDealsOrder | null> | null;
+  leadsMap?: Record<string, Record<string, unknown> | null> | null;
+  waChatsMap?: Record<string, Record<string, unknown> | null> | null;
+  notesMap?: Record<string, Record<string, unknown> | null> | null;
+}): UnifiedFollowUpRow[] {
+  const { nowMs, config, queue, ordersMap, leadsMap, waChatsMap, notesMap } = input;
+  const slaWindowMs = Math.max(1, config.slaHours || 2) * 3_600_000;
+  const byPhone = new Map<string, UnifiedFollowUpRow>();
+
+  const chatByPhone = new Map<string, { lastMessage?: string; followupTouch?: number }>();
+  for (const [k, raw] of Object.entries(waChatsMap || {})) {
+    const p = normalizeIndianPhone(k);
+    if (!p || !raw) continue;
+    const prof = (raw.profile as Record<string, unknown> | undefined) || {};
+    chatByPhone.set(p, {
+      lastMessage: typeof prof.lastMessage === "string" ? prof.lastMessage : undefined,
+      followupTouch: Number(prof.followupTouch || 0),
+    });
+  }
+
+  const endOfTodayIst = computeIstTimeParts(nowMs, 9, 20).nextWindowStartMs;
+
+  const upsertRow = (candidate: UnifiedFollowUpRow) => {
+    const existing = byPhone.get(candidate.phone);
+    if (!existing) {
+      byPhone.set(candidate.phone, candidate);
+      return;
+    }
+    const rank = { sla_overdue: 5, willing_hot: 4, due_today: 3, awaiting_wa: 2, resolved: 1 };
+    const keepNew = rank[candidate.bucket] > rank[existing.bucket] || candidate.updatedAt > existing.updatedAt;
+    const base = keepNew ? candidate : existing;
+    const merged: UnifiedFollowUpRow = {
+      ...base,
+      orderId: existing.orderId || candidate.orderId,
+      leadId: existing.leadId || candidate.leadId,
+      queueId: existing.queueId || candidate.queueId,
+      assignedTo: base.assignedTo || existing.assignedTo || candidate.assignedTo,
+      staffNote: base.staffNote || existing.staffNote || candidate.staffNote,
+      nextFollowUpAt: base.nextFollowUpAt || existing.nextFollowUpAt || candidate.nextFollowUpAt,
+      totalInr: Math.max(existing.totalInr || 0, candidate.totalInr || 0),
+    };
+    byPhone.set(candidate.phone, merged);
+  };
+
+  for (const q of queue) {
+    const normPhone = normalizeIndianPhone(q.customerPhone);
+    if (!normPhone) continue;
+    const noteEntry = notesMap?.[safeKey(normPhone)] as Record<string, unknown> | undefined;
+    const chat = chatByPhone.get(normPhone);
+    const updatedAt = q.updatedAt || q.createdAt || nowMs;
+    const isResolved =
+      Boolean(q.resolvedByHuman) || q.status === "confirmed" || q.status === "no_call";
+    const needsHumanOrCallback =
+      !isResolved &&
+      (q.status === "human_follow_up" ||
+        q.status === "declined_review" ||
+        q.status === "callback_requested" ||
+        q.status === "failed" ||
+        Boolean(q.humanHandoffRequired));
+    const slaDueAt = q.slaDueAt || updatedAt + slaWindowMs;
+    const overdueByTime = !isResolved && ((needsHumanOrCallback && nowMs >= slaDueAt) || (q.nextFollowUpAt ? q.nextFollowUpAt <= nowMs : false));
+    const slaHoursElapsed = Math.round(((nowMs - updatedAt) / 3_600_000) * 10) / 10;
+
+    let bucket: UnifiedFollowUpRow["bucket"] = "awaiting_wa";
+    if (isResolved) bucket = "resolved";
+    else if (overdueByTime) bucket = "sla_overdue";
+    else if (q.outreachStage === "call_promoted" || (q.willingnessScore || 0) >= 80) bucket = "willing_hot";
+    else if (needsHumanOrCallback || (q.nextFollowUpAt && q.nextFollowUpAt <= endOfTodayIst)) bucket = "due_today";
+
+    upsertRow({
+      phone: normPhone,
+      phoneMasked: q.phoneMasked || maskPhoneNumber(normPhone),
+      customerName: q.customerName || "Customer",
+      bucket,
+      slaOverdue: overdueByTime,
+      slaHoursElapsed,
+      primaryType: q.entityType === "lead" ? "lead" : "order",
+      primaryId: q.orderId,
+      queueId: q.orderId,
+      leadId: q.leadId,
+      orderId: q.entityType === "lead" ? undefined : q.orderId,
+      productSummary: q.productSummary,
+      totalInr: q.approvedOrderTotal || 0,
+      statusLabel: q.status.replace(/_/g, " "),
+      outreachStage: q.outreachStage,
+      willingnessScore: q.willingnessScore,
+      willingnessReason: q.willingnessReason,
+      assignedTo: q.assignedTo || (noteEntry?.assignedTo as string | undefined),
+      nextFollowUpAt: q.nextFollowUpAt || (noteEntry?.nextFollowUpAt as number | undefined),
+      staffNote: q.staffNote || q.resolvedNote || (noteEntry?.staffNote as string | undefined),
+      lastWaSnippet: q.lastCustomerWaText || chat?.lastMessage,
+      waTouchCount: chat?.followupTouch,
+      createdAt: q.createdAt || nowMs,
+      updatedAt,
+    });
+  }
+
+  for (const [leadKey, rawLead] of Object.entries(leadsMap || {})) {
+    if (!rawLead) continue;
+    const normPhone = normalizeIndianPhone(rawLead.mobile || rawLead.phone);
+    if (!normPhone) continue;
+    const status = String(rawLead.status || "new").toLowerCase();
+    const isResolved = status === "closed" || status === "lost" || status === "converted" || status === "not_interested";
+    const updatedAt = Number(rawLead.updatedAt || rawLead.createdAt || nowMs);
+    const nextFollowUpAt = Number(rawLead.nextFollowUpAt || 0) || undefined;
+    const isOverdue = !isResolved && Boolean((nextFollowUpAt && nextFollowUpAt <= nowMs) || (status === "callback" && nowMs - updatedAt >= slaWindowMs));
+    const bucket: UnifiedFollowUpRow["bucket"] = isResolved
+      ? "resolved"
+      : isOverdue
+        ? "sla_overdue"
+        : status === "qualified" || status === "qualified_handoff"
+          ? "willing_hot"
+          : "due_today";
+
+    upsertRow({
+      phone: normPhone,
+      phoneMasked: maskPhoneNumber(normPhone),
+      customerName: String(rawLead.name || "Lead"),
+      bucket,
+      slaOverdue: isOverdue,
+      slaHoursElapsed: Math.round(((nowMs - updatedAt) / 3_600_000) * 10) / 10,
+      primaryType: "lead",
+      primaryId: String(rawLead.leadId || leadKey),
+      leadId: String(rawLead.leadId || leadKey),
+      queueId: typeof rawLead.voiceQueueId === "string" ? rawLead.voiceQueueId : undefined,
+      productSummary: String(rawLead.productSummary || rawLead.shopName || rawLead.page || "Website Lead"),
+      totalInr: 0,
+      statusLabel: status.replace(/_/g, " "),
+      assignedTo: typeof rawLead.assignedTo === "string" ? rawLead.assignedTo : undefined,
+      nextFollowUpAt,
+      staffNote: typeof rawLead.staffNote === "string" ? rawLead.staffNote : undefined,
+      lastWaSnippet: chatByPhone.get(normPhone)?.lastMessage,
+      createdAt: Number(rawLead.createdAt || updatedAt),
+      updatedAt,
+    });
+  }
+
+  for (const order of Object.values(ordersMap || {})) {
+    if (!order || !order.id) continue;
+    const normPhone = normalizeIndianPhone(order.customerPhone);
+    if (!normPhone || byPhone.has(normPhone)) continue;
+    const st = String(order.status || "new").toLowerCase();
+    const updatedAt = Number(order.updatedAt || order.createdAt || nowMs);
+    const isResolved = st === "confirmed" || st === "delivered" || st === "cancelled";
+    upsertRow({
+      phone: normPhone,
+      phoneMasked: maskPhoneNumber(normPhone),
+      customerName: String(order.customerName || "Customer"),
+      bucket: isResolved ? "resolved" : nowMs - updatedAt >= slaWindowMs ? "sla_overdue" : "due_today",
+      slaOverdue: !isResolved && nowMs - updatedAt >= slaWindowMs,
+      slaHoursElapsed: Math.round(((nowMs - updatedAt) / 3_600_000) * 10) / 10,
+      primaryType: "order",
+      primaryId: order.id,
+      orderId: order.id,
+      productSummary: summarizeOrderItems(order),
+      totalInr: computeAuthoritativeOrderTotal(order),
+      statusLabel: `order ${st}`,
+      createdAt: Number(order.createdAt || updatedAt),
+      updatedAt,
+    });
+  }
+
+  const orderRank = { sla_overdue: 0, willing_hot: 1, due_today: 2, awaiting_wa: 3, resolved: 4 };
+  return Array.from(byPhone.values()).sort(
+    (a, b) => orderRank[a.bucket] - orderRank[b.bucket] || b.updatedAt - a.updatedAt
+  );
+}
+
+/**
+ * Returns unified chronological Customer 360 timeline (Orders + Leads + WhatsApp + Voice Calls + Staff Notes)
+ * for any customer phone number.
+ */
+export async function getCustomer360Timeline(phoneOrId: string): Promise<Customer360Summary | null> {
+  let targetPhone = normalizeIndianPhone(phoneOrId);
+  const [ordersMap, leadsMap, queue, logs, notesMap] = await Promise.all([
+    activeStorage.get<Record<string, HotDealsOrder | null>>("orders"),
+    activeStorage.get<Record<string, Record<string, unknown> | null>>("leads"),
+    listVoiceQueue(),
+    listVoiceLogs(),
+    activeStorage.get<Record<string, Record<string, unknown> | null>>("voice/followupNotes"),
+  ]);
+
+  if (!targetPhone) {
+    const qMatch = queue.find((q) => q.orderId === phoneOrId || q.leadId === phoneOrId);
+    if (qMatch) targetPhone = normalizeIndianPhone(qMatch.customerPhone);
+    else if (ordersMap?.[phoneOrId]) targetPhone = normalizeIndianPhone(ordersMap[phoneOrId]?.customerPhone);
+    else if (leadsMap?.[phoneOrId]) {
+      targetPhone = normalizeIndianPhone(leadsMap[phoneOrId]?.mobile || leadsMap[phoneOrId]?.phone);
+    }
+  }
+  if (!targetPhone) return null;
+
+  const waChat = await activeStorage
+    .get<{
+      profile?: Record<string, unknown>;
+      messages?: Record<string, { direction?: string; text?: string; timestamp?: number; tag?: string }>;
+    }>(`whatsapp/chats/${safeKey(targetPhone)}`)
+    .catch(() => null);
+
+  const timeline: Customer360TimelineEvent[] = [];
+  let customerName = String(waChat?.profile?.name || "Customer");
+
+  const matchingOrders = Object.values(ordersMap || {}).filter(
+    (o): o is HotDealsOrder => Boolean(o && o.id && normalizeIndianPhone(o.customerPhone) === targetPhone)
+  );
+  for (const o of matchingOrders) {
+    if (o.customerName) customerName = o.customerName;
+    timeline.push({
+      at: Number(o.createdAt || Date.now()),
+      channel: "order",
+      title: `Order #${o.id.slice(0, 8)} · ₹${computeAuthoritativeOrderTotal(o)}`,
+      detail: `${summarizeOrderItems(o)}${o.customerAddress ? ` · ${o.customerAddress}` : ""}`,
+      status: String(o.status || "new"),
+    });
+  }
+
+  const matchingLeads = Object.entries(leadsMap || {}).filter(
+    ([, l]) => Boolean(l && normalizeIndianPhone(l.mobile || l.phone) === targetPhone)
+  );
+  for (const [id, l] of matchingLeads) {
+    if (!l) continue;
+    if (typeof l.name === "string" && l.name) customerName = l.name;
+    timeline.push({
+      at: Number(l.createdAt || Date.now()),
+      channel: "lead",
+      title: `Lead (${String(l.page || l.source || "web")})`,
+      detail: String(l.productSummary || l.shopName || l.address || id),
+      status: String(l.status || "new"),
+    });
+  }
+
+  const waMessages = Object.values(waChat?.messages || {});
+  for (const m of waMessages) {
+    if (!m || !m.text) continue;
+    timeline.push({
+      at: Number(m.timestamp || Date.now()),
+      channel: "whatsapp",
+      title: m.direction === "in" ? "Customer WhatsApp" : `YAGA WhatsApp${m.tag ? ` (${m.tag})` : ""}`,
+      detail: m.text.slice(0, 260),
+    });
+  }
+
+  const matchingQueueIds = new Set(
+    queue
+      .filter((q) => normalizeIndianPhone(q.customerPhone) === targetPhone)
+      .map((q) => q.orderId)
+  );
+  const matchingLogs = logs.filter((l) => matchingQueueIds.has(l.orderId) || matchingQueueIds.has(l.queueId));
+  for (const l of matchingLogs) {
+    timeline.push({
+      at: Number(l.createdAt || Date.now()),
+      channel: "voice_call",
+      title: `AI Voice (${l.provider}) · ${l.outcome || l.status} · ${l.durationSeconds}s`,
+      detail: `${l.summary}${l.costAmount ? ` · Cost: ${l.costAmount} ${l.costCurrency}` : ""}`,
+      status: l.outcome || l.status,
+    });
+  }
+
+  const noteRecord = notesMap?.[safeKey(targetPhone)] as
+    | { assignedTo?: string; nextFollowUpAt?: number; staffNote?: string; updatedAt?: number }
+    | undefined;
+  if (noteRecord?.staffNote) {
+    timeline.push({
+      at: Number(noteRecord.updatedAt || Date.now()),
+      channel: "staff_note",
+      title: `Staff Note${noteRecord.assignedTo ? ` (${noteRecord.assignedTo})` : ""}`,
+      detail: noteRecord.staffNote,
+    });
+  }
+
+  timeline.sort((a, b) => b.at - a.at);
+  const primaryQueue = queue.find((q) => matchingQueueIds.has(q.orderId));
+
+  return {
+    phone: targetPhone,
+    phoneMasked: maskPhoneNumber(targetPhone),
+    customerName,
+    assignedTo: noteRecord?.assignedTo || primaryQueue?.assignedTo,
+    nextFollowUpAt: noteRecord?.nextFollowUpAt || primaryQueue?.nextFollowUpAt,
+    staffNote: noteRecord?.staffNote || primaryQueue?.staffNote,
+    ordersCount: matchingOrders.length,
+    leadsCount: matchingLeads.length,
+    waMessagesCount: waMessages.length,
+    voiceCallsCount: matchingLogs.length,
+    timeline: timeline.slice(0, 60),
+  };
+}
+
+/**
+ * Updates Telecaller Assignee, Next Follow-Up Date/Time, Staff Note, or Resolved state
+ * across RTDB `voice/queue`, `leads`, `orders`, and `voice/followupNotes`.
+ */
+export async function updateFollowUpMeta(input: {
+  phone?: string;
+  queueId?: string;
+  leadId?: string;
+  orderId?: string;
+  assignedTo?: string;
+  nextFollowUpAt?: number | null;
+  staffNote?: string;
+  resolved?: boolean;
+  nowMs?: number;
+}): Promise<{ ok: boolean; updatedAt: number }> {
+  const nowMs = input.nowMs ?? Date.now();
+  const normPhone = normalizeIndianPhone(input.phone);
+  const patchPayload: Record<string, unknown> = { updatedAt: nowMs };
+
+  if (input.assignedTo !== undefined) patchPayload.assignedTo = String(input.assignedTo).trim().slice(0, 60);
+  if (input.nextFollowUpAt !== undefined) patchPayload.nextFollowUpAt = input.nextFollowUpAt || null;
+  if (input.staffNote !== undefined) patchPayload.staffNote = String(input.staffNote).trim().slice(0, 400);
+  if (input.resolved) {
+    patchPayload.resolvedByHuman = true;
+    patchPayload.humanHandoffRequired = false;
+  }
+
+  const tasks: Array<Promise<unknown>> = [];
+  const effectiveQueueId = input.queueId || input.orderId;
+  if (effectiveQueueId && isValidOrderId(effectiveQueueId)) {
+    tasks.push(activeStorage.patch(`voice/queue/${safeKey(effectiveQueueId)}`, patchPayload));
+  }
+  if (input.leadId && isValidOrderId(input.leadId)) {
+    const leadPatch: Record<string, unknown> = { updatedAt: nowMs };
+    if (input.assignedTo !== undefined) leadPatch.assignedTo = patchPayload.assignedTo;
+    if (input.nextFollowUpAt !== undefined) leadPatch.nextFollowUpAt = patchPayload.nextFollowUpAt;
+    if (input.staffNote !== undefined) leadPatch.staffNote = patchPayload.staffNote;
+    if (input.resolved) leadPatch.status = "closed";
+    tasks.push(activeStorage.patch(`leads/${safeKey(input.leadId)}`, leadPatch));
+  }
+  if (normPhone) {
+    tasks.push(activeStorage.patch(`voice/followupNotes/${safeKey(normPhone)}`, patchPayload));
+  }
+
+  await Promise.all(tasks);
+  return { ok: true, updatedAt: nowMs };
 }

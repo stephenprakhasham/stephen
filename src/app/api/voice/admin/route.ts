@@ -10,6 +10,7 @@ import { type VoiceCallScenario, type VoiceTranscriptEntry } from "@/lib/voice-p
 import {
   dispatchRealMobileVoiceCall,
   enqueueOrderForVoiceCall,
+  getCustomer360Timeline,
   getVoiceAdminSnapshot,
   markHumanFollowUpResolved,
   processLiveTamilTurn,
@@ -18,7 +19,9 @@ import {
   saveVoiceConfig,
   simulateMockCallForOrder,
   startWhatsAppVoiceOrderSession,
+  startWhatsAppVoiceOutreachForItem,
   syncNewOrdersToVoiceQueue,
+  updateFollowUpMeta,
   type VoiceConfig,
 } from "@/lib/voice-sales";
 
@@ -76,9 +79,22 @@ type VoiceAdminBody =
   | { action: "tts"; text: string; voice?: TamilNeuralVoiceName; rate?: string }
   | { action: "transcribe_audio"; base64: string; mimeType?: string }
   | { action: "start_whatsapp_voice"; orderId: string; phone?: string; dryRun?: boolean }
+  | { action: "send_wa_voice_item"; orderId: string; dryRun?: boolean }
   | { action: "call_mobile_live"; orderId: string; phone?: string; provider?: "bolna" | "exotel" }
   | { action: "retry_queue"; orderId: string }
   | { action: "resolve_handoff"; orderId: string; note?: string }
+  | {
+      action: "update_followup_meta";
+      phone?: string;
+      queueId?: string;
+      leadId?: string;
+      orderId?: string;
+      assignedTo?: string;
+      nextFollowUpAt?: number | null;
+      staffNote?: string;
+      resolved?: boolean;
+    }
+  | { action: "get_customer_360"; phoneOrId: string }
   | { action: "reconcile_calls"; staleAfterMs?: number }
   | { action: "process_due"; forceIgnoreKillSwitch?: boolean; dryRunWhatsApp?: boolean };
 
@@ -185,6 +201,17 @@ export async function POST(req: Request) {
     );
   }
 
+  if (body.action === "send_wa_voice_item") {
+    const waRes = await startWhatsAppVoiceOutreachForItem(body.orderId, {
+      dryRun: Boolean(body.dryRun),
+    });
+    const snapshot = await getVoiceAdminSnapshot();
+    return NextResponse.json(
+      { ...waRes, ...snapshot },
+      { status: waRes.ok ? 200 : 400 }
+    );
+  }
+
   if (body.action === "call_mobile_live") {
     const callRes = await dispatchRealMobileVoiceCall(body.orderId, {
       provider: body.provider,
@@ -204,6 +231,7 @@ export async function POST(req: Request) {
       allowMissingConsentOverride: true,
       allowExistingOrderStatus: true,
       forceRequeue: true,
+      forceDirectCall: true,
     });
     const snapshot = await getVoiceAdminSnapshot();
     return NextResponse.json({ ...res, ...snapshot }, { status: res.ok ? 200 : 400 });
@@ -213,6 +241,29 @@ export async function POST(req: Request) {
     const ok = await markHumanFollowUpResolved(body.orderId, body.note || "Resolved in admin");
     const snapshot = await getVoiceAdminSnapshot();
     return NextResponse.json({ ok, ...snapshot }, { status: ok ? 200 : 400 });
+  }
+
+  if (body.action === "update_followup_meta") {
+    const metaRes = await updateFollowUpMeta({
+      phone: body.phone,
+      queueId: body.queueId,
+      leadId: body.leadId,
+      orderId: body.orderId,
+      assignedTo: body.assignedTo,
+      nextFollowUpAt: body.nextFollowUpAt,
+      staffNote: body.staffNote,
+      resolved: body.resolved,
+    });
+    const snapshot = await getVoiceAdminSnapshot();
+    return NextResponse.json({ ...metaRes, ...snapshot });
+  }
+
+  if (body.action === "get_customer_360") {
+    const profile = await getCustomer360Timeline(String(body.phoneOrId || ""));
+    if (!profile) {
+      return NextResponse.json({ ok: false, error: "Customer not found." }, { status: 404 });
+    }
+    return NextResponse.json({ ok: true, profile });
   }
 
   if (body.action === "reconcile_calls") {

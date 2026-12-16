@@ -1395,6 +1395,7 @@ if (window.self === window.top) {
         <button class="admin-tab" type="button" data-tab="team">👥 <span>Team</span></button>
         <button class="admin-tab" type="button" data-tab="whatsapp">💬 <span>WhatsApp Bot</span></button>
         <button class="admin-tab" type="button" data-tab="reels">🎬 <span>6AM Reels</span></button>
+        <button class="admin-tab" type="button" data-tab="followups">📋 <span>Follow-Ups</span></button>
         <button class="admin-tab" type="button" data-tab="voice">📞 <span>AI Voice</span></button>
         <button id="logout" type="button" class="admin-logout">🚪 Logout</button>
       </nav>
@@ -1682,6 +1683,44 @@ if (window.self === window.top) {
           <div id="reelsHistoryList" style="display:grid;gap:8px;font-size:13px;color:#6f6b70">Loading history…</div>
         </div>
       </div>
+      <div id="tab-followups" class="admin-tab-panel">
+        <div class="admin-page-head">
+          <h2>📋 Unified Order &amp; Lead Follow-Ups (Phase 1 CRM)</h2>
+          <p>WhatsApp Voice Priority #1 outreach, SLA overdue alerts, telecaller assignments, next follow-up scheduler &amp; Customer 360° timelines.</p>
+        </div>
+        <div id="followupsNotice" class="admin-warning hidden" style="margin-bottom:12px"></div>
+        <div class="admin-stats" style="margin-bottom:16px">
+          <div class="admin-stat"><small>🚨 SLA Overdue</small><b id="fuSlaN" style="color:#c62828">0</b></div>
+          <div class="admin-stat"><small>🔥 Hot Willingness</small><b id="fuHotN" style="color:#d97706">0</b></div>
+          <div class="admin-stat"><small>⏰ Due / Callback</small><b id="fuDueN">0</b></div>
+          <div class="admin-stat"><small>🎙️ Awaiting WA</small><b id="fuWaN" style="color:#15803d">0</b></div>
+          <div class="admin-stat"><small>✅ Resolved</small><b id="fuResolvedN">0</b></div>
+        </div>
+        <div class="reel-card" style="margin-bottom:14px">
+          <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap">
+            <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;flex:1">
+              <select id="fuBucketFilter" style="width:auto;min-width:170px">
+                <option value="all_open" selected>All Open Follow-Ups</option>
+                <option value="sla_overdue">🚨 SLA Overdue Only</option>
+                <option value="willing_hot">🔥 Hot Willingness (Auto-Call Ready)</option>
+                <option value="due_today">⏰ Due Today / Callbacks</option>
+                <option value="awaiting_wa">🎙️ Awaiting WA Voice/Template</option>
+                <option value="resolved">✅ Resolved / Confirmed</option>
+                <option value="all">Everything</option>
+              </select>
+              <select id="fuAssigneeFilter" style="width:auto;min-width:140px">
+                <option value="">All Staff</option>
+              </select>
+              <input id="fuSearchInput" type="search" placeholder="Search name or mobile…" style="flex:1;min-width:170px;max-width:260px">
+            </div>
+            <div style="display:flex;gap:8px;align-items:center">
+              <button type="button" id="fuRefreshBtn" class="btn-secondary" style="padding:7px 12px;font-size:12px">↻ Refresh Follow-Ups</button>
+            </div>
+          </div>
+        </div>
+        <div id="followupsList" style="display:grid;gap:10px;font-size:13px;color:#475569">Loading follow-ups…</div>
+        <div id="followupsPager" class="ym-pager hidden" style="margin-top:12px"></div>
+      </div>
       <div id="tab-voice" class="admin-tab-panel">
         <div class="admin-page-head">
           <h2>📞 AI Voice Sales Agent (Stage A · ₹0 Mock Mode)</h2>
@@ -1700,6 +1739,7 @@ if (window.self === window.top) {
           </div>
         </div>
         <div class="admin-stats" style="margin-bottom:16px">
+          <div class="admin-stat"><small>Awaiting WA Voice</small><b id="vAwaitingWaN">0</b></div>
           <div class="admin-stat"><small>Queued / Retry</small><b id="vQueuedN">0</b></div>
           <div class="admin-stat"><small>AI Confirmed</small><b id="vConfirmedN">0</b></div>
           <div class="admin-stat"><small>Human Follow-Up</small><b id="vHandoffN">0</b></div>
@@ -1714,6 +1754,13 @@ if (window.self === window.top) {
             <label style="display:flex;align-items:center;gap:8px;font-size:13px;font-weight:700;cursor:pointer">
               <input id="voiceEnabled" type="checkbox" style="width:16px;height:16px;accent-color:#16a34a">
               Enable Automatic Queue Processing (Global Kill Switch)
+            </label>
+            <label style="display:grid;gap:4px;font-size:13px;font-weight:700">
+              <span>Outreach Priority Funnel</span>
+              <select id="voiceOutreachMode">
+                <option value="whatsapp_first" selected>WhatsApp Voice #1 → Auto-Call on Willingness (Recommended)</option>
+                <option value="direct_call">Direct AI Mobile Call Immediately</option>
+              </select>
             </label>
             <label style="display:grid;gap:4px;font-size:13px;font-weight:700">
               <span>Voice AI Provider</span>
@@ -1746,6 +1793,20 @@ if (window.self === window.top) {
                 <input id="voiceDailyLimit" type="number" min="0" max="500" value="25">
               </label>
             </div>
+            <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px">
+              <label style="display:grid;gap:4px;font-size:13px;font-weight:700">
+                <span>Auto-Call Min Order (₹)</span>
+                <input id="voiceHighValueMin" type="number" min="0" max="100000" value="2000">
+              </label>
+              <label style="display:grid;gap:4px;font-size:13px;font-weight:700">
+                <span>Follow-Up SLA (Hours)</span>
+                <input id="voiceSlaHours" type="number" min="1" max="72" value="2">
+              </label>
+            </div>
+            <label style="display:grid;gap:4px;font-size:13px;font-weight:700">
+              <span>Meta Utility Template (Cold Web Leads)</span>
+              <input id="voiceWaInitTpl" type="text" maxlength="80" placeholder="Optional e.g. yaga_voice_intro_v1">
+            </label>
             <label style="display:flex;align-items:center;gap:8px;font-size:13px;font-weight:700;cursor:pointer">
               <input id="voiceAutoWa" type="checkbox" style="width:16px;height:16px;accent-color:#FF6B35">
               Send WhatsApp Order Confirmation After Confirmed Call
@@ -1847,8 +1908,9 @@ if (window.self === window.top) {
             <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">
               <select id="voiceQueueFilter" style="width:auto;min-width:160px">
                 <option value="all">All statuses</option>
+                <option value="awaiting_wa">Awaiting WA Voice/Reply</option>
                 <option value="needs_action">Needs Human Follow-Up</option>
-                <option value="queued">Queued / Retry</option>
+                <option value="queued">Queued / Promoted</option>
                 <option value="confirmed">AI Confirmed</option>
                 <option value="no_call">No Consent / Opted-Out</option>
               </select>
@@ -1915,6 +1977,12 @@ if (window.self === window.top) {
     <div class="admin-modal-card order-bill-card">
       <button type="button" class="admin-modal-close" id="closeOrderModal" aria-label="Close">×</button>
       <div id="orderModalBody"></div>
+    </div>
+  </div>
+  <div id="customer360Modal" class="admin-modal hidden" role="dialog" aria-modal="true" aria-label="Customer 360 timeline">
+    <div class="admin-modal-card" style="max-width:720px;width:95vw;max-height:88vh;overflow-y:auto">
+      <button type="button" class="admin-modal-close" id="closeCustomer360Modal" aria-label="Close">×</button>
+      <div id="customer360Body" style="display:grid;gap:12px;font-size:13px">Loading timeline…</div>
     </div>
   </div>
 </section>
@@ -2621,7 +2689,7 @@ function renderOrders(){
     const initials=(o.customerName||"?").split(" ").map(w=>w[0]).join("").slice(0,2).toUpperCase();
     return `<tr>
     <td style="padding:10px 8px;border-bottom:1px solid #eae6df"><button type="button" class="order-id-btn" data-order-view="${esc(o.id)}" title="Open order details & print bill">#${esc((o.id||"").slice(0,8))}</button></td>
-    <td style="padding:10px 8px;border-bottom:1px solid #eae6df"><div style="display:flex;align-items:center;gap:8px"><span class="order-avatar">${esc(initials)}</span><div><b style="font-size:13px">${esc(o.customerName||"—")}</b><div style="font-size:11px;color:#6f6b70">${esc(o.customerPhone||"—")}</div></div></div></td>
+    <td style="padding:10px 8px;border-bottom:1px solid #eae6df"><div style="display:flex;align-items:center;gap:8px"><span class="order-avatar">${esc(initials)}</span><div><button type="button" class="order-id-btn" data-c360="${esc(o.customerPhone||o.id)}" title="Open Customer 360 timeline" style="font-size:13px;padding:0;text-align:left"><b>${esc(o.customerName||"—")}</b></button><div style="font-size:11px;color:#6f6b70">${esc(o.customerPhone||"—")}</div></div></div></td>
     <td style="padding:10px 8px;border-bottom:1px solid #eae6df">${itemsHtml||"—"}</td>
     <td style="padding:10px 8px;border-bottom:1px solid #eae6df;text-align:right"><b style="color:#2D9D5F;font-size:14px">${money(o.total||0)}</b></td>
     <td style="padding:10px 8px;border-bottom:1px solid #eae6df;font-size:12px;color:#6f6b70">${date}</td>
@@ -2645,6 +2713,7 @@ function renderOrders(){
   <tbody>${rows}</tbody>
   </table></div>`;
   el.querySelectorAll("[data-order-view]").forEach(b=>b.onclick=()=>openOrderModal(b.dataset.orderView));
+  el.querySelectorAll("[data-c360]").forEach(b=>b.onclick=()=>openCustomer360Drawer(b.dataset.c360));
   el.querySelectorAll("[data-order-status]").forEach(b=>b.onclick=async()=>{
     try{await update(dr(db,"orders/"+b.dataset.orderStatus),{status:b.dataset.status,updatedAt:Date.now()});renderOrders()}catch(e){alert("Update failed: "+(e.message||""))}
   });
@@ -2854,7 +2923,7 @@ $("cancel").onclick=()=>{$("productModal").classList.add("hidden");resetForm()};
 $("filter").onchange=()=>{adminProductPage=1;renderAdmin()};$("categoryFilter").onchange=()=>{adminProductPage=1;renderAdmin()};$("productSearch").oninput=()=>{adminProductPage=1;renderAdmin()};$("category").onchange=()=>{const nc=$("newCategory");if(nc)nc.style.display=$("category").value==="__new__"?"block":"none"};$("productForm").onsubmit=saveProduct;
 document.querySelectorAll(".js-add-banner").forEach(b=>b.onclick=()=>{resetBannerForm();$("bannerModalTitle").textContent="Add Banner";$("bannerModal").classList.remove("hidden")});
 $("bannerForm").onsubmit=saveBanner;$("cancelBanner").onclick=()=>{$("bannerModal").classList.add("hidden");resetBannerForm()};$("bannerFilter").onchange=renderBannerAdmin;
-document.querySelectorAll(".admin-tab").forEach(btn=>btn.onclick=()=>{document.querySelectorAll(".admin-tab").forEach(b=>b.classList.remove("active"));document.querySelectorAll(".admin-tab-panel").forEach(p=>p.classList.remove("active"));btn.classList.add("active");$("tab-"+btn.dataset.tab).classList.add("active");if(btn.dataset.tab==="orders")renderOrders();if(btn.dataset.tab==="leads")renderLeads();if(btn.dataset.tab==="banners")renderBannerAdmin();if(btn.dataset.tab==="products"||btn.dataset.tab==="dashboard")renderAdmin();if(btn.dataset.tab==="whatsapp")refreshWaChats();if(btn.dataset.tab==="reels")refreshReelsAdmin();if(btn.dataset.tab==="voice")refreshVoiceAdmin()});
+document.querySelectorAll(".admin-tab").forEach(btn=>btn.onclick=()=>{document.querySelectorAll(".admin-tab").forEach(b=>b.classList.remove("active"));document.querySelectorAll(".admin-tab-panel").forEach(p=>p.classList.remove("active"));btn.classList.add("active");$("tab-"+btn.dataset.tab).classList.add("active");if(btn.dataset.tab==="orders")renderOrders();if(btn.dataset.tab==="leads")renderLeads();if(btn.dataset.tab==="banners")renderBannerAdmin();if(btn.dataset.tab==="products"||btn.dataset.tab==="dashboard")renderAdmin();if(btn.dataset.tab==="whatsapp")refreshWaChats();if(btn.dataset.tab==="reels")refreshReelsAdmin();if(btn.dataset.tab==="voice"||btn.dataset.tab==="followups")refreshVoiceAdmin()});
 $("login").onclick=()=>$("loginModal").classList.remove("hidden");$("closeLogin").onclick=()=>$("loginModal").classList.add("hidden");$("logout").onclick=()=>{if(auth)signOut(auth)};$("loginForm").onsubmit=async e=>{e.preventDefault();if(!auth){$("loginErr").textContent="Firebase Authentication is not enabled. Enable Email/Password in Firebase Console.";return}try{await signInWithEmailAndPassword(auth,$("email").value,$("password").value);$("loginModal").classList.add("hidden");$("password").value=""}catch(err){$("loginErr").textContent=err.message}};
 $("posterModal").querySelector(".modal-close").onclick=()=>{$("posterModal").classList.remove("open");$("posterModal").style.display="none"};$("posterModal").addEventListener("click",e=>{if(e.target===$("posterModal")){$("posterModal").classList.remove("open");$("posterModal").style.display="none"}});
 
@@ -4176,10 +4245,11 @@ async function renderLeads(){
     paged.items.forEach(l=>{
       const opts=members.map(m=>'<option'+((l.assignedTo||"")===m.name?" selected":"")+'>'+esc(m.name)+'</option>').join("");
       const sopts=["new","contacted","qualified","callback","closed","lost"].map(s=>'<option'+((l.status||"new")===s?" selected":"")+'>'+s+'</option>').join("");
-      rows+='<tr style="border-bottom:1px solid #f4f4f4"><td style="padding:8px 10px"><b>'+esc(l.name||"")+'</b></td><td style="padding:8px 10px;white-space:nowrap">'+esc(l.mobile||"")+'</td><td style="padding:8px 10px">'+esc(l.page||"")+'</td><td style="padding:8px 10px">'+esc(l.shopName||l.address||"")+'</td><td style="padding:8px 10px">'+esc(l.source||"direct")+'</td><td style="padding:8px 10px"><select data-lead="'+esc(l.leadId)+'" style="padding:5px 6px;border-radius:7px;border:1px solid #ddd;font-size:11.5px"><option value="">Unassigned</option>'+opts+'</select></td><td style="padding:8px 10px"><select data-lead-status="'+esc(l.leadId)+'" style="padding:5px 6px;border-radius:7px;border:1px solid #ddd;font-size:11.5px">'+sopts+'</select></td><td style="padding:8px 10px;white-space:nowrap;color:#999">'+(l.createdAt?new Date(l.createdAt).toLocaleDateString():"")+'</td><td style="padding:8px 10px"><button type="button" data-del-lead="'+esc(l.leadId)+'" style="border:0;background:#c62828;color:#fff;border-radius:8px;padding:4px 10px;cursor:pointer">🗑️</button></td></tr>';
+      rows+='<tr style="border-bottom:1px solid #f4f4f4"><td style="padding:8px 10px"><button type="button" class="order-id-btn" data-c360="'+esc(l.mobile||l.leadId)+'" title="Open Customer 360 timeline" style="padding:0;text-align:left"><b>'+esc(l.name||"")+'</b></button></td><td style="padding:8px 10px;white-space:nowrap">'+esc(l.mobile||"")+'</td><td style="padding:8px 10px">'+esc(l.page||"")+'</td><td style="padding:8px 10px">'+esc(l.shopName||l.address||"")+'</td><td style="padding:8px 10px">'+esc(l.source||"direct")+'</td><td style="padding:8px 10px"><select data-lead="'+esc(l.leadId)+'" style="padding:5px 6px;border-radius:7px;border:1px solid #ddd;font-size:11.5px"><option value="">Unassigned</option>'+opts+'</select></td><td style="padding:8px 10px"><select data-lead-status="'+esc(l.leadId)+'" style="padding:5px 6px;border-radius:7px;border:1px solid #ddd;font-size:11.5px">'+sopts+'</select></td><td style="padding:8px 10px;white-space:nowrap;color:#999">'+(l.createdAt?new Date(l.createdAt).toLocaleDateString():"")+'</td><td style="padding:8px 10px"><button type="button" data-del-lead="'+esc(l.leadId)+'" style="border:0;background:#c62828;color:#fff;border-radius:8px;padding:4px 10px;cursor:pointer">🗑️</button></td></tr>';
     });
     box.innerHTML='<div style="overflow-x:auto;background:#fff;border:1px solid #eee;border-radius:12px"><table style="width:100%;border-collapse:collapse;font-size:12.5px;min-width:780px"><thead><tr style="text-align:left;color:#999;border-bottom:1px solid #eee"><th style="padding:10px">Name</th><th style="padding:10px">Phone</th><th style="padding:10px">Page</th><th style="padding:10px">Details</th><th style="padding:10px">Source</th><th style="padding:10px">Assign</th><th style="padding:10px">Status</th><th style="padding:10px">Date</th><th style="padding:10px"></th></tr></thead><tbody>'+rows+'</tbody></table></div>';
   }catch(e){box.innerHTML='<p style="color:#c62828;font-size:13px">Render error: '+esc(e.message||"")+'</p>'}
+  box.querySelectorAll("[data-c360]").forEach(b=>b.onclick=()=>openCustomer360Drawer(b.dataset.c360));
   box.querySelectorAll("select[data-lead]").forEach(sel=>sel.onchange=()=>{update(ref(db,"leads/"+sel.dataset.lead),{assignedTo:sel.value,updatedAt:Date.now()}).catch(()=>{})});
   box.querySelectorAll("select[data-lead-status]").forEach(sel=>sel.onchange=()=>{update(ref(db,"leads/"+sel.dataset.leadStatus),{status:sel.value,updatedAt:Date.now()}).catch(()=>{})});
   box.querySelectorAll("[data-del-lead]").forEach(b=>b.onclick=()=>{if(confirm("Delete this lead?"))remove(ref(db,"leads/"+b.dataset.delLead)).catch(()=>{})});
@@ -4320,6 +4390,7 @@ function renderVoiceSnapshot(data){
   voiceSnapshotCache=data;
   const st=data.stats||{};
   const cfg=data.config||{};
+  if($("vAwaitingWaN")) $("vAwaitingWaN").textContent=st.awaitingWaCount||0;
   if($("vQueuedN")) $("vQueuedN").textContent=st.queuedCount||0;
   if($("vConfirmedN")) $("vConfirmedN").textContent=st.confirmedByAiCount||0;
   if($("vHandoffN")) $("vHandoffN").textContent=st.humanFollowUpCount||0;
@@ -4353,6 +4424,7 @@ function renderVoiceSnapshot(data){
       : "";
     $("voiceStatusBadges").innerHTML = [
       `<span class="voice-mini-pill ${cfg.enabled?"is-confirmed":"is-no_call"}">${cfg.enabled?"🟢 Auto-Queue ON":"⏸️ Auto-Queue PAUSED (Safe)"}</span>`,
+      `<span class="voice-mini-pill ${cfg.outreachMode==="direct_call"?"is-queued":"is-confirmed"}">${cfg.outreachMode==="direct_call"?"📞 Direct Call First":"🎙️ WA Voice #1 → Call on Willingness"}</span>`,
       `<span class="voice-mini-pill ${isLiveProv && tr.voiceCallsEnabled && provReady ? "is-confirmed" : "is-queued"}">${esc(modeLabel)}</span>`,
       `<span class="voice-mini-pill ${st.inCallingWindowIst?"is-confirmed":"is-retry_eligible"}">${esc(winLabel)}</span>`,
       `<span class="voice-mini-pill ${tr.voiceCallsEnabled?"is-confirmed":"is-queued"}">${tr.voiceCallsEnabled?"📞 Telephony Live":"🔒 Calling Locked (₹0)"}</span>`,
@@ -4361,11 +4433,15 @@ function renderVoiceSnapshot(data){
   }
 
   if($("voiceEnabled")) $("voiceEnabled").checked=!!cfg.enabled;
+  if($("voiceOutreachMode")) $("voiceOutreachMode").value=cfg.outreachMode||"whatsapp_first";
   if($("voiceProvider")) $("voiceProvider").value=cfg.provider||"mock";
   if($("voiceIstStart")) $("voiceIstStart").value=cfg.callingHoursIst?.start ?? 9;
   if($("voiceIstEnd")) $("voiceIstEnd").value=cfg.callingHoursIst?.end ?? 20;
   if($("voiceMaxAttempts")) $("voiceMaxAttempts").value=cfg.maxAttempts ?? 2;
   if($("voiceDailyLimit")) $("voiceDailyLimit").value=cfg.dailyCallLimit ?? 25;
+  if($("voiceHighValueMin")) $("voiceHighValueMin").value=cfg.highValueAutoCallMinInr ?? 2000;
+  if($("voiceSlaHours")) $("voiceSlaHours").value=cfg.slaHours ?? 2;
+  if($("voiceWaInitTpl")) $("voiceWaInitTpl").value=cfg.waInitTemplateName || "";
   if($("voiceAutoWa")) $("voiceAutoWa").checked=!!cfg.autoWhatsAppOnConfirm;
   if($("voiceWaDryRun")) $("voiceWaDryRun").checked=cfg.whatsappDryRun!==false;
 
@@ -4386,6 +4462,7 @@ function renderVoiceSnapshot(data){
 
   renderVoiceQueueList();
   renderVoiceLogsList();
+  renderFollowUps();
 }
 
 function renderVoiceQueueList(){
@@ -4393,6 +4470,7 @@ function renderVoiceQueueList(){
   const all=(voiceSnapshotCache && voiceSnapshotCache.queue) || [];
   const filter=($("voiceQueueFilter") && $("voiceQueueFilter").value) || "all";
   const filtered=all.filter(q=>{
+    if(filter==="awaiting_wa") return q.status==="awaiting_wa_template" || q.status==="awaiting_wa_response";
     if(filter==="needs_action") return (q.humanHandoffRequired || q.status==="human_follow_up" || q.status==="declined_review") && !q.resolvedByHuman;
     if(filter==="queued") return q.status==="queued" || q.status==="retry_eligible" || q.status==="callback_requested";
     if(filter==="confirmed") return q.status==="confirmed";
@@ -4410,20 +4488,23 @@ function renderVoiceQueueList(){
     const sched=q.scheduledAt?new Date(q.scheduledAt).toLocaleString("en-IN",{dateStyle:"short",timeStyle:"short"}):"";
     return `<div class="reel-history-row">
       <div style="display:grid;gap:3px;min-width:220px;flex:1">
-        <div><b>#${esc(q.orderId.slice(0,8))} · ${esc(q.customerName)}</b> <small style="color:#64748b">(${esc(q.phoneMasked)})</small> <span class="voice-mini-pill is-${esc(q.status)}">${esc(q.status.replace(/_/g," "))}</span>${q.resolvedByHuman?' <span class="voice-mini-pill is-confirmed">Resolved</span>':""}</div>
+        <div><button type="button" class="order-id-btn" data-c360="${esc(q.customerPhone||q.orderId)}" style="padding:0;text-align:left"><b>#${esc(q.orderId.slice(0,8))} · ${esc(q.customerName)}</b></button> <small style="color:#64748b">(${esc(q.phoneMasked)})</small> <span class="voice-mini-pill is-${esc(q.status)}">${esc(q.status.replace(/_/g," "))}</span>${q.outreachStage==='call_promoted'?' <span class="voice-mini-pill is-confirmed">🔥 Willing</span>':""}${q.resolvedByHuman?' <span class="voice-mini-pill is-confirmed">Resolved</span>':""}</div>
         <div style="font-size:12px;color:#475569">${esc(q.productSummary)} · <b>₹${Math.round(q.approvedOrderTotal||0)}</b> · Attempts: ${q.attempts||0}/${q.maxAttempts||2} · Consent: <b>${esc(q.consentStatus)}</b> (${esc(q.eligibilityReason)})</div>
         ${q.lastSummary?`<div style="font-size:12px;color:#334155">📝 ${esc(q.lastSummary)}</div>`:""}
         <small style="color:#94a3b8">Scheduled: ${esc(sched)}</small>
       </div>
       <div style="display:flex;gap:6px;flex-wrap:wrap">
+        <button type="button" class="btn-secondary" data-vq-wa="${esc(q.orderId)}" style="padding:5px 9px;font-size:11.5px;border-color:#86efac!important;color:#166534!important">📲 WA Voice</button>
         <button type="button" class="btn-secondary" data-vq-sim="${esc(q.orderId)}" style="padding:5px 9px;font-size:11.5px">📞 Test Sim</button>
-        <button type="button" class="btn-secondary" data-vq-retry="${esc(q.orderId)}" style="padding:5px 9px;font-size:11.5px">↻ Re-Queue</button>
+        <button type="button" class="btn-secondary" data-vq-retry="${esc(q.orderId)}" style="padding:5px 9px;font-size:11.5px">↻ Call Queue</button>
         ${(q.humanHandoffRequired && !q.resolvedByHuman)?`<button type="button" class="order-btn" data-vq-resolve="${esc(q.orderId)}" style="padding:5px 9px;font-size:11.5px">✓ Mark Resolved</button>`:""}
       </div>
     </div>`;
   }).join("");
+  box.querySelectorAll("[data-c360]").forEach(b=>b.onclick=()=>openCustomer360Drawer(b.dataset.c360));
+  box.querySelectorAll("[data-vq-wa]").forEach(b=>b.onclick=()=>voicePost({action:"send_wa_voice_item",orderId:b.dataset.vqWa},"WhatsApp Voice #1 outreach attempted."));
   box.querySelectorAll("[data-vq-sim]").forEach(b=>b.onclick=()=>openOrderInVoiceSim(b.dataset.vqSim));
-  box.querySelectorAll("[data-vq-retry]").forEach(b=>b.onclick=()=>voicePost({action:"retry_queue",orderId:b.dataset.vqRetry},"Order moved back to AI call queue."));
+  box.querySelectorAll("[data-vq-retry]").forEach(b=>b.onclick=()=>voicePost({action:"retry_queue",orderId:b.dataset.vqRetry},"Moved into direct AI call queue."));
   box.querySelectorAll("[data-vq-resolve]").forEach(b=>b.onclick=()=>voicePost({action:"resolve_handoff",orderId:b.dataset.vqResolve},"Human follow-up marked resolved."));
   renderPager($("voiceQueuePager"),{page:paged.page,pageSize:paged.pageSize,total:paged.total,totalPages:paged.totalPages,start:paged.start,end:paged.end,pageSizes:[6,15,30],label:"queue items",onPage:p=>{voiceQueuePage=p;renderVoiceQueueList()}});
 }
@@ -4520,10 +4601,14 @@ if($("voiceConfigForm")){
       action:"save_config",
       config:{
         enabled:!!($("voiceEnabled")&&$("voiceEnabled").checked),
+        outreachMode:($("voiceOutreachMode")&&$("voiceOutreachMode").value)||"whatsapp_first",
         provider:($("voiceProvider")&&$("voiceProvider").value)||"mock",
         callingHoursIst:{start:Number($("voiceIstStart")?.value||9),end:Number($("voiceIstEnd")?.value||20)},
         maxAttempts:Number($("voiceMaxAttempts")?.value||2),
         dailyCallLimit:Number($("voiceDailyLimit")?.value||25),
+        highValueAutoCallMinInr:Number($("voiceHighValueMin")?.value||2000),
+        slaHours:Number($("voiceSlaHours")?.value||2),
+        waInitTemplateName:($("voiceWaInitTpl")?.value||"").trim(),
         autoWhatsAppOnConfirm:!!($("voiceAutoWa")&&$("voiceAutoWa").checked),
         whatsappDryRun:!($("voiceWaDryRun")&&!$("voiceWaDryRun").checked)
       }
@@ -4535,6 +4620,169 @@ if($("voiceReconcileBtn")) $("voiceReconcileBtn").onclick=()=>voicePost({action:
 if($("voiceProcessBtn")) $("voiceProcessBtn").onclick=()=>voicePost({action:"process_due",forceIgnoreKillSwitch:true,dryRunWhatsApp:true},"Processed due queued items cleanly.");
 if($("voiceRefreshBtn")) $("voiceRefreshBtn").onclick=()=>refreshVoiceAdmin(true);
 if($("voiceQueueFilter")) $("voiceQueueFilter").onchange=()=>{voiceQueuePage=1;renderVoiceQueueList()};
+
+let followUpsPage=1;
+function toLocalDatetimeInputValue(ms){
+  if(!ms) return "";
+  const d=new Date(ms);
+  const off=d.getTimezoneOffset()*60000;
+  return new Date(d.getTime()-off).toISOString().slice(0,16);
+}
+function showFollowUpNotice(msg,tone){
+  const el=$("followupsNotice"); if(!el) return;
+  if(!msg){ el.classList.add("hidden"); el.textContent=""; return; }
+  el.textContent=msg;
+  el.className="admin-warning"+(tone==="ok"?" is-ok":"");
+  el.classList.remove("hidden");
+}
+function renderFollowUps(){
+  const box=$("followupsList"); if(!box) return;
+  const rows=(voiceSnapshotCache && voiceSnapshotCache.followUps) || [];
+  const members=(voiceSnapshotCache && voiceSnapshotCache.teamMembers) || [];
+
+  const slaN=rows.filter(r=>r.bucket==="sla_overdue").length;
+  const hotN=rows.filter(r=>r.bucket==="willing_hot").length;
+  const dueN=rows.filter(r=>r.bucket==="due_today").length;
+  const waN=rows.filter(r=>r.bucket==="awaiting_wa").length;
+  const resN=rows.filter(r=>r.bucket==="resolved").length;
+  if($("fuSlaN")) $("fuSlaN").textContent=slaN;
+  if($("fuHotN")) $("fuHotN").textContent=hotN;
+  if($("fuDueN")) $("fuDueN").textContent=dueN;
+  if($("fuWaN")) $("fuWaN").textContent=waN;
+  if($("fuResolvedN")) $("fuResolvedN").textContent=resN;
+
+  const staffSel=$("fuAssigneeFilter");
+  if(staffSel){
+    const prev=staffSel.value;
+    const names=[...new Set([...members.map(m=>m.name),...rows.map(r=>r.assignedTo).filter(Boolean)])];
+    staffSel.innerHTML='<option value="">All Staff</option>'+names.map(n=>`<option value="${esc(n)}">${esc(n)}</option>`).join("");
+    if(prev) staffSel.value=prev;
+  }
+
+  const bucketFilter=($("fuBucketFilter")&&$("fuBucketFilter").value)||"all_open";
+  const staffFilter=($("fuAssigneeFilter")&&$("fuAssigneeFilter").value)||"";
+  const qText=(($("fuSearchInput")&&$("fuSearchInput").value)||"").trim().toLowerCase();
+
+  const filtered=rows.filter(r=>{
+    if(bucketFilter==="all_open" && r.bucket==="resolved") return false;
+    else if(bucketFilter!=="all_open" && bucketFilter!=="all" && r.bucket!==bucketFilter) return false;
+    if(staffFilter && (r.assignedTo||"")!==staffFilter) return false;
+    if(qText){
+      const hay=`${r.customerName} ${r.phone} ${r.productSummary} ${r.staffNote||""}`.toLowerCase();
+      if(!hay.includes(qText)) return false;
+    }
+    return true;
+  });
+
+  if(!filtered.length){
+    box.innerHTML='<div class="reel-card" style="color:#64748b">No follow-up items match this filter.</div>';
+    renderPager($("followupsPager"),{total:0});
+    return;
+  }
+
+  const paged=paginateList(filtered,followUpsPage,8); followUpsPage=paged.page;
+  const memberOpts=(cur)=>['<option value="">Unassigned</option>',...members.map(m=>`<option value="${esc(m.name)}"${cur===m.name?" selected":""}>${esc(m.name)}</option>`)].join("");
+  const bucketBadge=(r)=>{
+    if(r.bucket==="sla_overdue") return `<span class="voice-mini-pill is-no_call">🚨 SLA Overdue (${r.slaHoursElapsed}h)</span>`;
+    if(r.bucket==="willing_hot") return `<span class="voice-mini-pill is-confirmed">🔥 Hot Willing (${r.willingnessScore||90}%)</span>`;
+    if(r.bucket==="due_today") return `<span class="voice-mini-pill is-callback_requested">⏰ Due / Callback</span>`;
+    if(r.bucket==="awaiting_wa") return `<span class="voice-mini-pill is-queued">🎙️ Awaiting WA</span>`;
+    return `<span class="voice-mini-pill is-confirmed">✅ Resolved</span>`;
+  };
+
+  box.innerHTML=paged.items.map((r,idx)=>{
+    const dtVal=toLocalDatetimeInputValue(r.nextFollowUpAt);
+    return `<div class="reel-card" data-fu-idx="${idx}" style="display:grid;gap:8px;${r.slaOverdue?"border-color:#fca5a5;background:#fff7f7":""}">
+      <div style="display:flex;justify-content:space-between;gap:8px;flex-wrap:wrap;align-items:center">
+        <div>
+          <button type="button" class="order-id-btn" data-c360="${esc(r.phone)}" style="font-size:14px;padding:0;text-align:left"><b>${esc(r.customerName)}</b> · ${esc(r.phoneMasked)}</button>
+          ${bucketBadge(r)}
+          <span class="voice-mini-pill is-queued">${esc(r.primaryType.toUpperCase())} · ${esc(r.statusLabel)}</span>
+        </div>
+        <small style="color:#64748b">${r.totalInr>0?`₹${Math.round(r.totalInr)} · `:""}${esc(r.productSummary)}</small>
+      </div>
+      ${r.lastWaSnippet?`<div style="font-size:12px;color:#334155;background:#f8fafc;padding:6px 9px;border-radius:8px;border:1px solid #e2e8f0">💬 Latest WhatsApp: "${esc(r.lastWaSnippet.slice(0,140))}"${r.willingnessReason?` · <i>${esc(r.willingnessReason.replace(/_/g," "))}</i>`:""}</div>`:""}
+      <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center">
+        <select data-fu-assign style="width:auto;min-width:130px;padding:6px 8px;font-size:12px">${memberOpts(r.assignedTo||"")}</select>
+        <input data-fu-next type="datetime-local" value="${esc(dtVal)}" style="width:auto;padding:5px 8px;font-size:12px" title="Next follow-up date & time">
+        <input data-fu-note type="text" value="${esc(r.staffNote||"")}" placeholder="Add call note / next action…" style="flex:1;min-width:180px;padding:6px 9px;font-size:12px">
+        <button type="button" class="admin-action" data-fu-save="${idx}" style="padding:6px 11px;font-size:12px">Save</button>
+        ${r.queueId?`<button type="button" class="btn-secondary" data-fu-wa="${esc(r.queueId)}" style="padding:6px 10px;font-size:12px;border-color:#86efac!important;color:#166534!important">📲 WA Voice</button>`:""}
+        ${r.queueId?`<button type="button" class="btn-secondary" data-fu-call="${esc(r.queueId)}" style="padding:6px 10px;font-size:12px;border-color:#93c5fd!important;color:#1d4ed8!important">📞 Call Now</button>`:""}
+        ${r.bucket!=="resolved"?`<button type="button" class="order-btn" data-fu-resolve="${idx}" style="padding:6px 10px;font-size:12px">✓ Resolve</button>`:""}
+      </div>
+    </div>`;
+  }).join("");
+
+  box.querySelectorAll("[data-c360]").forEach(b=>b.onclick=()=>openCustomer360Drawer(b.dataset.c360));
+  box.querySelectorAll("[data-fu-save]").forEach(b=>b.onclick=async()=>{
+    const idx=Number(b.dataset.fuSave); const row=paged.items[idx]; const card=b.closest("[data-fu-idx]"); if(!row||!card) return;
+    const assignedTo=card.querySelector("[data-fu-assign]")?.value||"";
+    const dtStr=card.querySelector("[data-fu-next]")?.value||"";
+    const staffNote=card.querySelector("[data-fu-note]")?.value||"";
+    const nextFollowUpAt=dtStr?new Date(dtStr).getTime():null;
+    const ok=await voicePost({action:"update_followup_meta",phone:row.phone,queueId:row.queueId,leadId:row.leadId,orderId:row.orderId,assignedTo,nextFollowUpAt,staffNote},"");
+    if(ok) showFollowUpNotice(`Saved follow-up for ${row.customerName}.`,"ok");
+  });
+  box.querySelectorAll("[data-fu-resolve]").forEach(b=>b.onclick=async()=>{
+    const idx=Number(b.dataset.fuResolve); const row=paged.items[idx]; const card=b.closest("[data-fu-idx]"); if(!row) return;
+    const staffNote=card?.querySelector("[data-fu-note]")?.value||"Resolved in Follow-Ups CRM";
+    const ok=await voicePost({action:"update_followup_meta",phone:row.phone,queueId:row.queueId,leadId:row.leadId,orderId:row.orderId,staffNote,resolved:true},"");
+    if(ok) showFollowUpNotice(`Marked ${row.customerName} resolved.`,"ok");
+  });
+  box.querySelectorAll("[data-fu-wa]").forEach(b=>b.onclick=async()=>{
+    const res=await voicePost({action:"send_wa_voice_item",orderId:b.dataset.fuWa},"");
+    if(res) showFollowUpNotice(`WhatsApp Voice outreach triggered (${res.reason||"ok"}).`,"ok");
+  });
+  box.querySelectorAll("[data-fu-call]").forEach(b=>b.onclick=async()=>{
+    const res=await voicePost({action:"call_mobile_live",orderId:b.dataset.fuCall},"");
+    if(res) showFollowUpNotice(`Live Bolna mobile call triggered (${res.providerCallId||"queued"}).`,"ok");
+  });
+  renderPager($("followupsPager"),{page:paged.page,pageSize:paged.pageSize,total:paged.total,totalPages:paged.totalPages,start:paged.start,end:paged.end,pageSizes:[8,20,40],label:"follow-ups",onPage:p=>{followUpsPage=p;renderFollowUps()}});
+}
+async function openCustomer360Drawer(phoneOrId){
+  const modal=$("customer360Modal"), body=$("customer360Body");
+  if(!modal||!body||!phoneOrId) return;
+  body.innerHTML="<p style='color:#64748b'>Loading unified Customer 360° timeline…</p>";
+  modal.classList.remove("hidden");
+  try{
+    const res=await fetch("/api/voice/admin",{method:"POST",credentials:"include",headers:await waAuthHeaders({"Content-Type":"application/json"}),body:JSON.stringify({action:"get_customer_360",phoneOrId})});
+    const data=await res.json().catch(()=>({}));
+    if(!res.ok||!data.ok||!data.profile){
+      body.innerHTML=`<p class="admin-warning">${esc(data.error||"No unified history found for this contact.")}</p>`;
+      return;
+    }
+    const p=data.profile;
+    const icon={order:"📦",lead:"🧾",whatsapp:"💬",voice_call:"📞",staff_note:"📝"};
+    const itemsHtml=(p.timeline||[]).map(ev=>{
+      const ts=new Date(ev.at||Date.now()).toLocaleString("en-IN",{dateStyle:"medium",timeStyle:"short"});
+      return `<div style="padding:8px 10px;border-radius:9px;background:#f8fafc;border:1px solid #e2e8f0;display:grid;gap:3px">
+        <div style="display:flex;justify-content:space-between;gap:8px;font-weight:700"><span>${icon[ev.channel]||"•"} ${esc(ev.title)}</span><small style="color:#64748b;font-weight:500">${esc(ts)}</small></div>
+        <div style="color:#334155;font-size:12.5px">${esc(ev.detail||"")}${ev.status?` · <span class="voice-mini-pill is-queued">${esc(ev.status)}</span>`:""}</div>
+      </div>`;
+    }).join("")||'<p style="color:#64748b">No events recorded yet.</p>';
+    body.innerHTML=`
+      <div style="display:flex;justify-content:space-between;gap:8px;flex-wrap:wrap;align-items:center;border-bottom:1px solid #eee;padding-bottom:8px">
+        <div><h3 style="margin:0">${esc(p.customerName||"Customer")}</h3><small style="color:#64748b">${esc(p.phoneMasked||p.phone)}</small></div>
+        <div style="display:flex;gap:6px;flex-wrap:wrap;font-size:11.5px">
+          <span class="voice-mini-pill is-queued">📦 ${p.ordersCount||0} Orders</span>
+          <span class="voice-mini-pill is-queued">🧾 ${p.leadsCount||0} Leads</span>
+          <span class="voice-mini-pill is-confirmed">💬 ${p.waMessagesCount||0} WA Msgs</span>
+          <span class="voice-mini-pill is-callback_requested">📞 ${p.voiceCallsCount||0} AI Calls</span>
+        </div>
+      </div>
+      ${p.staffNote||p.assignedTo?`<div style="padding:8px 10px;border-radius:8px;background:#fff7ed;border:1px solid #fed7aa;font-size:12px"><b>Staff:</b> ${esc(p.assignedTo||"Unassigned")} · <b>Note:</b> ${esc(p.staffNote||"—")}</div>`:""}
+      <div style="display:grid;gap:8px">${itemsHtml}</div>
+    `;
+  }catch(err){
+    body.innerHTML='<p class="admin-warning">Network error loading Customer 360° timeline.</p>';
+  }
+}
+if($("closeCustomer360Modal")) $("closeCustomer360Modal").onclick=()=>$("customer360Modal")?.classList.add("hidden");
+if($("fuRefreshBtn")) $("fuRefreshBtn").onclick=()=>refreshVoiceAdmin(true);
+if($("fuBucketFilter")) $("fuBucketFilter").onchange=()=>{followUpsPage=1;renderFollowUps()};
+if($("fuAssigneeFilter")) $("fuAssigneeFilter").onchange=()=>{followUpsPage=1;renderFollowUps()};
+if($("fuSearchInput")) $("fuSearchInput").oninput=()=>{followUpsPage=1;renderFollowUps()};
 
 document.querySelectorAll("[data-voice-sim]").forEach(btn=>btn.onclick=async()=>{
   const orderId=$("voiceSimOrderSelect")?.value;
