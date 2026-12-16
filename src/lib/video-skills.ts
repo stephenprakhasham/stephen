@@ -2,11 +2,15 @@ import type { ReelThemePreset } from "@/lib/cloudinary";
 
 export type VideoEditingSkillId =
   | "auto"
+  | "random"
   | "neon_hyper_cut"
   | "luxury_velvet"
   | "tech_macro_grid"
   | "mega_flash_urgency"
-  | "wholesale_catalogue";
+  | "wholesale_catalogue"
+  | "imax_anamorphic_blockbuster"
+  | "cyber_glitch_trailerslam"
+  | "hollywood_golden_slowmo";
 
 export type BrandLogoVariant =
   | "auto"
@@ -19,24 +23,29 @@ export type TypographyStyle =
   | "editorial_serif"
   | "tech_clean"
   | "flash_bold"
-  | "trade_grid";
+  | "trade_grid"
+  | "hollywood_impact";
 
 export type CameraMotionStyle =
   | "whip_snap_zoom"
   | "drone_orbital_glide"
   | "macro_pan_crop"
   | "strobe_punch"
-  | "steady_showcase";
+  | "steady_showcase"
+  | "anamorphic_dolly_push"
+  | "glitch_whip_slam"
+  | "cinematic_rack_focus";
 
 export type LightLeakStyle =
   | "rgb_prism"
   | "gold_bokeh"
   | "cyan_scan"
   | "ember_spark"
-  | "clean_grid";
+  | "clean_grid"
+  | "anamorphic_cyan";
 
 export interface VideoEditingSkillProfile {
-  id: Exclude<VideoEditingSkillId, "auto">;
+  id: Exclude<VideoEditingSkillId, "auto" | "random">;
   name: string;
   tagline: string;
   logoVariant: Exclude<BrandLogoVariant, "auto">;
@@ -133,6 +142,54 @@ export const VIDEO_EDITING_SKILLS: VideoEditingSkillProfile[] = [
     sfxStyle: "pop_groove",
     cloudinaryTransitions: ["wipetr", "wipetl", "fade", "hlslice", "circleopen"],
   },
+  {
+    id: "imax_anamorphic_blockbuster",
+    name: "IMAX Anamorphic Blockbuster",
+    tagline: "Hollywood 2.39:1 matte framing, cyan anamorphic lens flares, teal-orange grade & dolly crash zooms",
+    logoVariant: "neon_crest",
+    typographyStyle: "hollywood_impact",
+    themeDefault: "midnight_cyan",
+    pacingMs: 1750,
+    cameraMotion: "anamorphic_dolly_push",
+    shakeStrength: 0.72,
+    parallaxDepth: 1.0,
+    lightLeakStyle: "anamorphic_cyan",
+    splitScreenAct2: true,
+    sfxStyle: "flash_sfx",
+    cloudinaryTransitions: ["diagtl", "squeezeh", "circleopen", "fade", "wipetr"],
+  },
+  {
+    id: "cyber_glitch_trailerslam",
+    name: "Cyber Glitch Trailer Slam",
+    tagline: "Trailer impact slams, RGB chromatic aberration splits, speed-ramp whips & laser slice cuts",
+    logoVariant: "neon_crest",
+    typographyStyle: "cyber_kinetic",
+    themeDefault: "cyber_emerald",
+    pacingMs: 1550,
+    cameraMotion: "glitch_whip_slam",
+    shakeStrength: 0.9,
+    parallaxDepth: 0.95,
+    lightLeakStyle: "rgb_prism",
+    splitScreenAct2: true,
+    sfxStyle: "flash_sfx",
+    cloudinaryTransitions: ["pixelize", "squeezeh", "hlslice", "vdslice", "diagbr"],
+  },
+  {
+    id: "hollywood_golden_slowmo",
+    name: "Hollywood Golden Slow-Mo",
+    tagline: "Warm cinema bokeh flares, silky rack-focus zoom reveals & metallic gold display typography",
+    logoVariant: "royal_crest",
+    typographyStyle: "editorial_serif",
+    themeDefault: "royal_gold",
+    pacingMs: 2100,
+    cameraMotion: "cinematic_rack_focus",
+    shakeStrength: 0.35,
+    parallaxDepth: 1.0,
+    lightLeakStyle: "gold_bokeh",
+    splitScreenAct2: true,
+    sfxStyle: "pop_groove",
+    cloudinaryTransitions: ["fade", "circleopen", "wipetl", "diagbl", "fadegrays"],
+  },
 ];
 
 export function listVideoEditingSkills(): VideoEditingSkillProfile[] {
@@ -148,6 +205,7 @@ export interface SkillSelectionInput {
   mrp?: number;
   skillOverride?: VideoEditingSkillId;
   logoOverride?: BrandLogoVariant;
+  recentSkillIds?: string[];
 }
 
 export interface SelectedVideoSkill extends VideoEditingSkillProfile {
@@ -168,11 +226,28 @@ export function selectVideoEditingSkill(
   const discountPct =
     price > 0 && mrp > price ? Math.round(((mrp - price) / mrp) * 100) : 0;
 
-  let chosenId: Exclude<VideoEditingSkillId, "auto"> | null =
-    input.skillOverride && input.skillOverride !== "auto"
+  let chosenId: Exclude<VideoEditingSkillId, "auto" | "random"> | null =
+    input.skillOverride && input.skillOverride !== "auto" && input.skillOverride !== "random"
       ? input.skillOverride
       : null;
   let selectionReason = chosenId ? `Manual override (${chosenId})` : "";
+
+  if (!chosenId && input.skillOverride === "random") {
+    const eligiblePool =
+      input.shop === "wholesale"
+        ? VIDEO_EDITING_SKILLS
+        : VIDEO_EDITING_SKILLS.filter((s) => s.id !== "wholesale_catalogue");
+    const recent = new Set((input.recentSkillIds || []).filter(Boolean));
+    const fresh = eligiblePool.filter((s) => !recent.has(s.id));
+    const pool =
+      fresh.length > 0
+        ? fresh
+        : eligiblePool.filter((s) => s.id !== input.recentSkillIds?.[0]);
+    const finalPool = pool.length > 0 ? pool : eligiblePool;
+    const picked = finalPool[Math.floor(Math.random() * finalPool.length)] || finalPool[0];
+    chosenId = picked.id;
+    selectionReason = `Random Hollywood Skill rotation (${picked.name})`;
+  }
 
   if (!chosenId) {
     const hay = `${input.title} ${input.category}`.toLowerCase();

@@ -115,7 +115,7 @@ export interface PreparedReel {
   songTitle?: string;
   durationSec?: number;
   themeId?: string;
-  skillId?: Exclude<VideoEditingSkillId, "auto">;
+  skillId?: Exclude<VideoEditingSkillId, "auto" | "random">;
   skillName?: string;
   logoVariant?: Exclude<BrandLogoVariant, "auto">;
   renderEngine?: "path_a_worker" | "cloudinary";
@@ -202,9 +202,9 @@ export function defaultReelsSettings(): ReelsSettings {
     ownerPhone: process.env.REEL_WHATSAPP_OWNER_PHONE?.trim() || DEFAULT_OWNER_WHATSAPP,
     durationSec: 31,
     audioPreset: "tamil_kuthu",
-    songMode: "built_in",
+    songMode: "auto_rotate",
     themePreset: "auto_rotate",
-    skillPreset: "auto",
+    skillPreset: "random",
     logoVariant: "auto",
     voiceEnabled: true,
     voiceName: "Kore",
@@ -534,7 +534,10 @@ export function pickNextReelSong(
       .map((h) => h.songPublicId as string)
   );
   const fresh = activeSongs.filter((s) => !recentSongIds.has(s.publicId));
-  return (fresh.length > 0 ? fresh : activeSongs)[0] || activeSongs[0];
+  const lastSongId = history.find((h) => !h.dryRun && h.songPublicId)?.songPublicId;
+  const fallbackPool = activeSongs.filter((s) => s.publicId !== lastSongId);
+  const pool = fresh.length > 0 ? fresh : fallbackPool.length > 0 ? fallbackPool : activeSongs;
+  return pool[Math.floor(Math.random() * pool.length)] || activeSongs[0];
 }
 
 export async function getPendingInstagramReel(): Promise<PendingInstagramReel | null> {
@@ -844,7 +847,7 @@ function buildActHudSvg(
     return buildStudioReelFrameSvg({
       badgeText,
       headline: hero.title,
-      subheadline: `${hero.category} · Fast Dispatch · Sendurai`,
+      subheadline: `${hero.category} · Pan-India Fast Delivery`,
       kickerText: "TODAY'S TOP PICK · DON'T MISS",
       priceLabel: "FEATURED DEAL PRICE",
       priceLine: focusPriceLine,
@@ -865,7 +868,7 @@ function buildActHudSvg(
       priceLine: focusPriceLine,
       discountBadge: bestDiscount >= 5 ? `SAVE ${bestDiscount}% NOW` : "LIMITED STOCK",
       ctaLine: "DM or WhatsApp: +91 97876 08569",
-      footerLine: "Fast Home Delivery · Sendurai & All TN",
+      footerLine: "Fast Home Delivery · Cash on Delivery",
       theme,
     });
   }
@@ -920,6 +923,10 @@ export async function prepareDailyReel(
     };
   }
 
+  const recentSkillIds = history
+    .filter((h) => !h.dryRun && h.skillId)
+    .slice(0, 3)
+    .map((h) => h.skillId as string);
   const skill: SelectedVideoSkill = selectVideoEditingSkill({
     title: candidate.title,
     category: candidate.category,
@@ -927,8 +934,9 @@ export async function prepareDailyReel(
     kind: candidate.kind,
     price: candidate.price,
     mrp: candidate.mrp,
-    skillOverride: settings.skillPreset || "auto",
+    skillOverride: settings.skillPreset || "random",
     logoOverride: settings.logoVariant || "auto",
+    recentSkillIds,
   });
   const pickedSong = pickNextReelSong(songs, settings, history);
 
@@ -938,7 +946,8 @@ export async function prepareDailyReel(
   const theme = selectReelThemePalette(
     settings.themePreset && settings.themePreset !== "auto_rotate"
       ? settings.themePreset
-      : skill.themeDefault
+      : "auto_rotate",
+    Math.floor(Math.random() * 100)
   );
   const voiceEnabled = settings.voiceEnabled !== false;
   const voiceName = settings.voiceName || "Kore";
@@ -1671,6 +1680,7 @@ export interface StudioRenderJob {
   voiceAudioFormat?: "pcm24k" | "mp3";
   voiceEngineUsed?: string;
   captionBeats?: string[];
+  effectSeed?: number;
 }
 
 /**
@@ -1694,6 +1704,10 @@ export async function buildStudioRenderJob(
     };
   }
 
+  const recentSkillIds = history
+    .filter((h) => !h.dryRun && h.skillId)
+    .slice(0, 3)
+    .map((h) => h.skillId as string);
   const showcase = pickShowcaseSlides(candidate, candidates, settings.sourceMode);
   const skill = selectVideoEditingSkill({
     title: candidate.title,
@@ -1702,13 +1716,15 @@ export async function buildStudioRenderJob(
     kind: candidate.kind,
     price: candidate.price,
     mrp: candidate.mrp,
-    skillOverride: settings.skillPreset || "auto",
+    skillOverride: settings.skillPreset || "random",
     logoOverride: settings.logoVariant || "auto",
+    recentSkillIds,
   });
   const theme = selectReelThemePalette(
     settings.themePreset && settings.themePreset !== "auto_rotate"
       ? settings.themePreset
-      : skill.themeDefault
+      : "auto_rotate",
+    Math.floor(Math.random() * 100)
   );
   const song = pickNextReelSong(songs, settings, history);
   const durationSec = Math.min(45, Math.max(30, Number(settings.durationSec) || 31));
@@ -1777,7 +1793,7 @@ export async function buildStudioRenderJob(
 
   const discPct = skill.discountPct >= 5 ? skill.discountPct : 0;
   const captionBeats = [
-    "VANAKKAM SENDURAI!",
+    "EXCLUSIVE FLASH DROP!",
     candidate.shop === "wholesale" ? "WHOLESALE DEAL!" : "TRENDING OFFER!",
     candidate.price ? `ONLY ₹${candidate.price}!` : "MEGA PRICE DROP!",
     discPct ? `SAVE ${discPct}% OFF!` : "BEST RATE GUARANTEED",
@@ -1810,6 +1826,7 @@ export async function buildStudioRenderJob(
       voiceAudioFormat,
       voiceEngineUsed,
       captionBeats,
+      effectSeed: Math.floor(Math.random() * 1_000_000),
     },
   };
 }

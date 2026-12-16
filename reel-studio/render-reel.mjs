@@ -328,7 +328,7 @@ async function main() {
   job.showcase = hydratedItems;
   job.candidate = { ...job.candidate, dataUrl: hydratedItems[0]?.dataUrl || job.candidate.imageUrl };
 
-  const fps = 24;
+  const fps = 30;
   const durationSec = Number(job.durationSec) || 31.5;
   const totalFrames = Math.round(durationSec * fps);
 
@@ -395,17 +395,17 @@ async function main() {
         "-level",
         "4.0",
         "-crf",
-        "25",
+        "19",
         "-maxrate",
-        "2500k",
+        "6500k",
         "-bufsize",
-        "5000k",
+        "13000k",
         "-preset",
-        "veryfast",
+        "medium",
         "-c:a",
         "aac",
         "-b:a",
-        "128k",
+        "192k",
         "-movflags",
         "+faststart",
         "-shortest",
@@ -437,7 +437,7 @@ async function main() {
       }, t);
       const { data: jpgB64 } = await cdp.send("Page.captureScreenshot", {
         format: "jpeg",
-        quality: 82,
+        quality: 92,
         optimizeForSpeed: true,
         fromSurface: true,
       });
