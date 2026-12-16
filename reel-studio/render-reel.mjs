@@ -200,12 +200,11 @@ async function masterAudioWithFfmpeg({
 
     const fadeOutSt = Math.max(1, durationSec - 1.2).toFixed(2);
     const filter = [
-      `[0:a]aresample=48000,aformat=channel_layouts=stereo,atrim=0:${durationSec},asetpts=PTS-STARTPTS,afade=t=in:st=0:d=0.35,afade=t=out:st=${fadeOutSt}:d=1.2,volume=0.40[mus]`,
-      `[2:a]aresample=48000,aformat=channel_layouts=stereo,dynaudnorm=f=150:g=11:p=0.85,adelay=650|650,apad=whole_dur=${durationSec},volume=1.35[vox]`,
-      `[vox]asplit=2[vox_sc][vox_mix]`,
-      `[mus][vox_sc]sidechaincompress=threshold=0.007:ratio=14:attack=10:release=420:makeup=1[ducked]`,
-      `[1:a]aresample=48000,aformat=channel_layouts=stereo,volume=0.26[sfx]`,
-      `[ducked][vox_mix][sfx]amix=inputs=3:duration=first:normalize=0,alimiter=limit=0.95[outa]`,
+      // Reduce background music cleanly to 28% when AI voiceover is active so speech stays crisp and song stays audible
+      `[0:a]aresample=48000,aformat=channel_layouts=stereo,atrim=0:${durationSec},asetpts=PTS-STARTPTS,afade=t=in:st=0:d=0.35,afade=t=out:st=${fadeOutSt}:d=1.2,volume=0.28[mus]`,
+      `[2:a]aresample=48000,aformat=channel_layouts=stereo,dynaudnorm=f=150:g=11:p=0.85,adelay=650|650,apad=whole_dur=${durationSec},volume=1.25[vox]`,
+      `[1:a]aresample=48000,aformat=channel_layouts=stereo,volume=0.24[sfx]`,
+      `[mus][vox][sfx]amix=inputs=3:duration=first:normalize=0,alimiter=limit=0.95[outa]`,
     ].join(";");
 
     await runFfmpeg(ffmpegBin, [

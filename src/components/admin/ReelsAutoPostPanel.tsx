@@ -336,14 +336,45 @@ export function ReelsAutoPostPanel() {
       const data = await res.json();
       if (data.ok && data.entry) {
         setLastPreviewUrl(data.entry.videoUrl || "");
-        setPendingIg(data.pendingIg || null);
-        if (Array.isArray(data.history)) {
-          setHistory(data.history);
+        let latestPending = data.pendingIg || null;
+        let latestIg = data.entry.instagram;
+        let latestHistory = Array.isArray(data.history) ? data.history : null;
+
+        // If Meta left container IN_PROGRESS right after Step 3/3, auto-finalize in background rounds
+        if (!latestIg?.ok && latestPending?.containerId) {
+          for (let retry = 1; retry <= 3; retry += 1) {
+            setNotice(
+              `Step 3/3: Instagram is finishing video processing — auto-publishing (${retry}/3)...`
+            );
+            await new Promise((r) => setTimeout(r, 6000));
+            const finRes = await fetch("/api/admin/social/reels", {
+              method: "POST",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify({ action: "finalize_ig" }),
+            });
+            const finData = await finRes.json().catch(() => ({}));
+            if (Array.isArray(finData.history)) latestHistory = finData.history;
+            latestPending = finData.pendingIg || null;
+            if (finRes.ok && finData.ok && finData.instagram?.ok) {
+              latestIg = finData.instagram;
+              latestPending = null;
+              break;
+            }
+            if (finData.instagram?.statusCode === "ERROR" || !latestPending) {
+              if (finData.instagram) latestIg = finData.instagram;
+              break;
+            }
+          }
+        }
+
+        setPendingIg(latestPending);
+        if (latestHistory) {
+          setHistory(latestHistory);
           setPage(1);
         }
         setNotice(
           `30s+ Reel triggered for "${data.entry.title}"! IG: ${
-            data.entry.instagram?.ok ? "OK" : data.entry.instagram?.reason || "Pending"
+            latestIg?.ok ? "OK" : latestIg?.reason || "Pending"
           } · FB: ${
             data.entry.facebook?.ok ? "OK" : data.entry.facebook?.reason || "Failed"
           } · WA sent: ${data.entry.whatsapp?.sentCount ?? 0}`
