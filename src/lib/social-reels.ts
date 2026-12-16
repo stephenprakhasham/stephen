@@ -29,7 +29,13 @@ import {
   type MetaSocialPublishResult,
 } from "@/lib/meta-social";
 import { rtdbGet, rtdbSet } from "@/lib/whatsapp-bot";
-import { sendWhatsAppText, sendWhatsAppVideo, type WhatsAppSendResult } from "@/lib/whatsapp-cloud";
+import {
+  sendWhatsAppText,
+  sendWhatsAppVideo,
+  sendWhatsAppVideoById,
+  uploadWhatsAppMedia,
+  type WhatsAppSendResult,
+} from "@/lib/whatsapp-cloud";
 import { listLocalChats } from "@/lib/whatsapp-store";
 import {
   selectVideoEditingSkill,
@@ -1342,16 +1348,60 @@ async function sendReelViaWhatsApp(
     }
   }
 
+  const recipientsList = Array.from(recipients);
+  let uploadedMediaId: string | undefined;
+  if (!dryRun && recipientsList.length > 0 && prepared.videoUrl) {
+    try {
+      const MAX_WA_BYTES = 15.5 * 1024 * 1024;
+      let vidRes = await fetch(prepared.videoUrl, { signal: AbortSignal.timeout(20000) });
+      let buf = vidRes.ok ? Buffer.from(await vidRes.arrayBuffer()) : null;
+      if (
+        (!buf || buf.byteLength > MAX_WA_BYTES) &&
+        prepared.videoUrl.includes("/video/upload/")
+      ) {
+        const waFitUrl = prepared.videoUrl.replace(
+          "/video/upload/",
+          "/video/upload/w_720,vc_h264:main,ac_aac,br_1500k/"
+        );
+        vidRes = await fetch(waFitUrl, { signal: AbortSignal.timeout(25000) });
+        if (vidRes.ok) buf = Buffer.from(await vidRes.arrayBuffer());
+      }
+      if (buf && buf.byteLength > 0 && buf.byteLength <= MAX_WA_BYTES) {
+        const up = await uploadWhatsAppMedia(
+          buf,
+          "video/mp4",
+          "yaga-6am-reel.mp4",
+          dryRun,
+          25000
+        );
+        if (up.ok && up.mediaId && !up.skipped) {
+          uploadedMediaId = up.mediaId;
+        }
+      }
+    } catch {
+      // Fallback to direct link / text link below
+    }
+  }
+
   const results: WhatsAppSendResult[] = [];
   let sentCount = 0;
 
-  for (const phone of recipients) {
+  for (const phone of recipientsList) {
     const isOwner = phone === cleanOwner;
     const ownerHeader = isOwner
       ? `🎬 Today's 6AM Reel Ready! Forward to WhatsApp Status & Channel:\n\n`
       : "";
     const msgCaption = `${ownerHeader}${prepared.caption}`.slice(0, 1024);
-    const res = await sendWhatsAppVideo(phone, prepared.videoUrl, msgCaption, dryRun);
+    let res = uploadedMediaId
+      ? await sendWhatsAppVideoById(phone, uploadedMediaId, msgCaption, dryRun)
+      : await sendWhatsAppVideo(phone, prepared.videoUrl, msgCaption, dryRun);
+    if (!res.ok && isOwner && !dryRun) {
+      res = await sendWhatsAppText(
+        phone,
+        `${ownerHeader}▶ Video MP4: ${prepared.videoUrl}\n\n${prepared.caption}`,
+        dryRun
+      );
+    }
     if (res.ok && !res.skipped) sentCount += 1;
     results.push(res);
 
@@ -1454,8 +1504,39 @@ export async function runDailyReelsPipeline(
 
   const prepared = stitchRes.prepared;
   const igUserId = process.env.IG_USER_ID?.trim() || "";
-  const fbPageId = process.env.FB_PAGE_ID?.trim() || "";
+  const fbPageIds = (process.env.FB_PAGE_ID?.trim() || "")
+    .split(",")
+    .map((id) => id.trim())
+    .filter(Boolean);
   const socialToken = process.env.META_SOCIAL_TOKEN?.trim() || "";
+
+  const publishFbPages = async (): Promise<MetaSocialPublishResult> => {
+    if (!settings.postToFacebook) {
+      return { ok: true, skipped: true, reason: "Facebook disabled in settings" };
+    }
+    if (fbPageIds.length === 0) {
+      return publishFacebookReel({
+        fbPageId: "",
+        accessToken: socialToken,
+        videoUrl: prepared.videoUrl,
+        description: prepared.caption,
+        dryRun,
+      });
+    }
+    const pageResults = await Promise.all(
+      fbPageIds.map((id) =>
+        publishFacebookReel({
+          fbPageId: id,
+          accessToken: socialToken,
+          videoUrl: prepared.videoUrl,
+          description: prepared.caption,
+          dryRun,
+        })
+      )
+    );
+    const primary = pageResults.find((r) => r.ok) || pageResults[0];
+    return pageResults.length > 1 ? { ...primary, raw: pageResults } : primary;
+  };
 
   const [instagram, facebook, whatsapp] = await Promise.all([
     settings.postToInstagram
@@ -1471,19 +1552,7 @@ export async function runDailyReelsPipeline(
           skipped: true,
           reason: "Instagram disabled in settings",
         }),
-    settings.postToFacebook
-      ? publishFacebookReel({
-          fbPageId,
-          accessToken: socialToken,
-          videoUrl: prepared.videoUrl,
-          description: prepared.caption,
-          dryRun,
-        })
-      : Promise.resolve<MetaSocialPublishResult>({
-          ok: true,
-          skipped: true,
-          reason: "Facebook disabled in settings",
-        }),
+    publishFbPages(),
     sendReelViaWhatsApp(prepared, settings, dryRun),
   ]);
 

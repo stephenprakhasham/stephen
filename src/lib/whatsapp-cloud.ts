@@ -230,6 +230,27 @@ export async function sendWhatsAppVideo(
   );
 }
 
+export async function sendWhatsAppVideoById(
+  to: string,
+  mediaId: string,
+  caption?: string,
+  dryRun = false
+): Promise<WhatsAppSendResult> {
+  return callWhatsAppMessagesApi(
+    {
+      messaging_product: "whatsapp",
+      recipient_type: "individual",
+      to,
+      type: "video",
+      video: {
+        id: mediaId,
+        ...(caption ? { caption: caption.slice(0, 1024) } : {}),
+      },
+    },
+    dryRun
+  );
+}
+
 /**
  * Sends a pre-approved Meta template message.
  * Required to re-open a conversation outside the 24-hour customer service window.
@@ -362,7 +383,8 @@ export async function uploadWhatsAppMedia(
   buffer: Buffer,
   mimeType = "audio/mpeg",
   filename = "yaga-tamil-voice.mp3",
-  dryRun = false
+  dryRun = false,
+  timeoutMs = 10000
 ): Promise<WhatsAppMediaUploadResult> {
   const token = process.env.WHATSAPP_TOKEN;
   const phoneNumberId = process.env.WHATSAPP_PHONE_NUMBER_ID;
@@ -387,7 +409,7 @@ export async function uploadWhatsAppMedia(
         method: "POST",
         headers: { Authorization: `Bearer ${token}` },
         body: form,
-        signal: AbortSignal.timeout(10000),
+        signal: AbortSignal.timeout(timeoutMs),
       }
     );
     const data = (await res.json().catch(() => ({}))) as {
