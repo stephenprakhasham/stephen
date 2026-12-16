@@ -546,8 +546,11 @@ async function runTests() {
       salesPrompt.includes("lookup_yaga_catalog") &&
       salesPrompt.includes("send_whatsapp_product_live") &&
       salesPrompt.includes("update_or_confirm_order") &&
+      salesPrompt.includes("check_order_status") &&
       salesPrompt.includes("{customer_phone}") &&
       salesPrompt.includes("{customer_address}") &&
+      salesPrompt.includes("{customer_history}") &&
+      salesPrompt.includes("{delivery_eta}") &&
       salesPrompt.includes("{order_channel}") &&
       salesPrompt.includes("L.A.E.C.") &&
       salesPrompt.includes("{customer_name}") &&
@@ -739,6 +742,113 @@ async function runTests() {
         mem5.tree.orders["ord-combo-up-1"]?.items?.length === 2
     ),
     JSON.stringify(addConfirmRes)
+  );
+
+  console.log("\n[12] Delivery ETA, buying guides, VIP memory & check_order_status tool");
+  checkEqual(
+    "Sendurai pincode gets 1-2 day express ETA",
+    knowledge.estimateIndiaDeliveryEta("Sendurai 624403").etaWindow,
+    "1–2 working days"
+  );
+  checkEqual(
+    "Chennai pincode gets 1-3 day TN ETA",
+    knowledge.estimateIndiaDeliveryEta("Chennai 600001").etaWindow,
+    "1–3 working days"
+  );
+  checkEqual(
+    "Bengaluru pincode gets 2-4 day South India ETA",
+    knowledge.estimateIndiaDeliveryEta("Bengaluru 560001").etaWindow,
+    "2–4 working days"
+  );
+  checkEqual(
+    "Mumbai pincode gets 4-6 day Pan-India ETA",
+    knowledge.estimateIndiaDeliveryEta("Mumbai 400001").etaWindow,
+    "4–6 working days"
+  );
+
+  const specCheck = await knowledge.answerVoiceCatalogToolQuery(
+    { query: "CMF Neckband bluetooth charging specs", pincodeOrAddress: "Chennai 600001" },
+    { loadKnowledge: async () => mockCatalog, loadRules: async () => stubRules }
+  );
+  check(
+    "Catalog tool returns audio buying guide, TN delivery ETA & controlled negotiation tip",
+    Boolean(
+      specCheck.buyingGuide?.title.includes("Audio") &&
+        specCheck.deliveryEta?.etaWindow === "1–3 working days" &&
+        specCheck.negotiationTip.includes("Rs.60")
+    ),
+    JSON.stringify(specCheck)
+  );
+
+  const mem6 = createMemoryStore({
+    orders: {
+      "ord-hist-old-1": {
+        id: "ord-hist-old-1",
+        customerName: "Prakhasham",
+        customerPhone: "7406624874",
+        customerAddress: "Sendurai 624403",
+        status: "delivered",
+        total: 499,
+        createdAt: dayIst - 86_400_000 * 5,
+        items: [{ name: "Power Bank", qty: 1, price: 499 }],
+      },
+      "ord-hist-old-2": {
+        id: "ord-hist-old-2",
+        customerName: "Prakhasham",
+        customerPhone: "7406624874",
+        customerAddress: "Sendurai 624403",
+        status: "confirmed",
+        total: 399,
+        createdAt: dayIst - 86_400_000 * 2,
+        items: [{ name: "CMF Neckband Pro", qty: 1, price: 399 }],
+      },
+      "ord-hist-curr-3": {
+        id: "ord-hist-curr-3",
+        customerName: "Prakhasham",
+        customerPhone: "7406624874",
+        customerAddress: "Sendurai 624403",
+        status: "new",
+        total: 1199,
+        createdAt: dayIst,
+        items: [{ name: "Audio Kit", qty: 1, price: 1199 }],
+      },
+    },
+    whatsapp: {
+      chats: {
+        "917406624874": {
+          profile: { lastCategory: "Earbuds" },
+        },
+      },
+    },
+  });
+  sales.setVoiceStorageForTests(mem6.port);
+
+  const vipMem = await sales.buildCustomerVoiceMemory({
+    phone: "7406624874",
+    currentOrderId: "ord-hist-curr-3",
+    address: "Sendurai 624403",
+  });
+  check(
+    "Customer voice memory recognizes VIP repeat buyer, WhatsApp interest & express ETA",
+    Boolean(
+      vipMem.previousOrdersCount === 2 &&
+        vipMem.historySummary.includes("VIP repeat buyer") &&
+        vipMem.historySummary.includes("Earbuds") &&
+        vipMem.deliveryEtaSummary.includes("1–2 working days")
+    ),
+    JSON.stringify(vipMem)
+  );
+
+  const orderLookup = await sales.lookupCustomerOrdersForVoice({ phone: "7406624874" });
+  check(
+    "Order status lookup returns newest-first matching orders with Tamil status",
+    Boolean(
+      orderLookup.ok &&
+        orderLookup.foundCount === 3 &&
+        orderLookup.orders[0]?.orderId === "ord-hist-curr-3" &&
+        orderLookup.orders[1]?.statusTamil.includes("Confirmed")
+    ),
+    JSON.stringify(orderLookup)
   );
 
   sales.setVoiceStorageForTests(null);

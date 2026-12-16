@@ -14,6 +14,12 @@ import {
   type KnowledgeProduct,
   type WholeSiteKnowledge,
 } from "@/lib/whatsapp-knowledge";
+import {
+  estimateIndiaDeliveryEta,
+  type IndiaDeliveryEta,
+} from "@/lib/voice-provider";
+
+export { estimateIndiaDeliveryEta, type IndiaDeliveryEta };
 
 const SITE_ORIGIN = process.env.NEXT_PUBLIC_SITE_URL || "https://yagagroup.vercel.app";
 const STORE_PHONE = "+91 97876 08569";
@@ -52,6 +58,76 @@ export interface VoiceCatalogToolInput {
   query?: string;
   topic?: string;
   scope?: "all" | "wholesale" | "retail";
+  pincodeOrAddress?: string;
+}
+
+export const CATEGORY_BUYING_GUIDES: Array<{
+  id: string;
+  keywords: RegExp;
+  title: string;
+  guidance: string;
+}> = [
+  {
+    id: "audio",
+    keywords: /(earbud|neckband|airpod|headphone|headset|speaker|audio|bluetooth)/i,
+    title: "Audio (Earbuds, Neckbands & Bluetooth)",
+    guidance:
+      "Works universally with all Android & iOS Bluetooth smartphones; USB Type-C fast charging on current models; covered by brand warranty and 3-day replacement against manufacturing defects. Recommend Audio Kit (₹1,199) for savings + free shipping.",
+  },
+  {
+    id: "power",
+    keywords: /(charger|adapter|cable|type-c|power bank|usb|pd|car kit|power kit)/i,
+    title: "Chargers, Cables & Power Banks",
+    guidance:
+      "Supports safe fast-charging across Type-C / Android / USB devices as listed per SKU; surge-protected branded accessories with 1-yr manufacturer warranty & 3-day replacement. Suggest Car Kit (₹1,299) or Power Kit (₹1,499) for best value.",
+  },
+  {
+    id: "jewellery",
+    keywords: /(jewel|necklace|earring|jhumka|bangle|bracelet|ring|pendant|gold|valayal|kammal)/i,
+    title: "YAGA Gold & Fashion Jewellery",
+    guidance:
+      "Daily-wear & festive stone/gold-plated finishes curated for long shine; store in a dry box away from direct perfume or harsh water; eligible for 3-day replacement if damaged or mismatched on delivery.",
+  },
+  {
+    id: "lights_gadgets",
+    keywords: /(light|lamp|led|idol|ganesha|showpiece|watch|smartwatch|toy|car|helicopter|gift)/i,
+    title: "Hot Deals Lights, Showpieces, Smartwatches & Gifts",
+    guidance:
+      "Every piece is quality-checked at Sendurai before dispatch, packed safely for pan-India courier, and backed by 3-day replacement. Quote only exact specs present in product description.",
+  },
+  {
+    id: "wholesale",
+    keywords: /(wholesale|bulk|dealer|shop|moq|resell|qty|carton|box)/i,
+    title: "YAGA Wholesale & B2B Supply",
+    guidance:
+      "MOQ slab pricing starts well below retail MRP for mobile shops & resellers; dispatch via courier/transport across Tamil Nadu and India; bulk 5+ or ₹2,500+ inquiries get owner callback for best dealer slab.",
+  },
+];
+
+export const NEGOTIATION_CONCESSION_PLAYBOOK = [
+  "CONTROLLED NEGOTIATION RULES (PROTECT MARGIN):",
+  "- Never cut single-unit Hot Deal prices below catalog price (already heavily discounted below MRP).",
+  "- Concession Ladder for Bargaining Callers:",
+  "  1. Anchor exact MRP savings (e.g. Save Rs.300-600 vs MRP) + 100% zero-risk COD.",
+  "  2. Free-Shipping Win: Under Rs.499? Offer instant Rs.60 shipping waiver if buyer adds a small cable/accessory or combo to cross Rs.499.",
+  "  3. Multi-Piece / Bulk (3+ pcs or shopkeeper): Mention Yaga Wholesale MOQ slab savings (`lookup_yaga_catalog` scope='wholesale') or offer an owner callback for bulk rate.",
+].join("\n");
+
+/**
+ * Matches category buying/compatibility/warranty tips for a voice query.
+ */
+export function resolveCategoryBuyingGuide(
+  query: string,
+  matchedCategory?: string
+): { title: string; guidance: string } | null {
+  const hay = `${query} ${matchedCategory || ""}`.trim();
+  if (!hay) return null;
+  for (const g of CATEGORY_BUYING_GUIDES) {
+    if (g.keywords.test(hay)) {
+      return { title: g.title, guidance: g.guidance };
+    }
+  }
+  return null;
 }
 
 export interface VoiceCatalogProductSummary {
@@ -82,6 +158,9 @@ export interface VoiceCatalogToolResult {
   categoriesAvailable: string[];
   bundleKits: Array<{ name: string; items: string; priceInr: number; originalPriceInr: number }>;
   digitalPackages: Array<{ name: string; price: string }>;
+  buyingGuide?: { title: string; guidance: string } | null;
+  deliveryEta: IndiaDeliveryEta;
+  negotiationTip: string;
   upsellHint: string;
   voiceAnswerHint: string;
 }
@@ -206,6 +285,14 @@ export async function answerVoiceCatalogToolQuery(
 
   const companyFacts = buildTopicFacts(topic);
   const categoriesAvailable = knowledge.hotDealsCategories.slice(0, 12).map((c) => c.name);
+  const buyingGuide = resolveCategoryBuyingGuide(query, matchedProducts[0]?.category);
+  const deliveryEta = estimateIndiaDeliveryEta(input.pincodeOrAddress);
+  const negotiationTip =
+    scope === "wholesale" || topic === "wholesale"
+      ? "Never slash retail single price arbitrarily; quote Wholesale MOQ slab savings or offer owner callback for 5+ units."
+      : topPrice > 0 && topPrice < FREE_DELIVERY_MIN_INR
+      ? `Hold catalog price Rs.${topPrice}; instead offer to save the Rs.${SHIPPING_FEE_INR} delivery fee by adding a Rs.${FREE_DELIVERY_MIN_INR - topPrice}+ item or combo.`
+      : "Anchor exact MRP savings + 1-yr brand warranty + 3-day replacement + 100% zero-advance COD.";
 
   let voiceAnswerHint = companyFacts;
   if (matchedProducts.length > 0) {
@@ -218,7 +305,9 @@ export async function answerVoiceCatalogToolQuery(
         return `${p.name} — ${pricePart}${mrpPart}${moqPart}`;
       })
       .join(" | ");
-    voiceAnswerHint = `Matched live items: ${itemBrief}. ${upsellHint} ${companyFacts}`;
+    voiceAnswerHint = `Matched live items: ${itemBrief}. ${buyingGuide ? `${buyingGuide.guidance} ` : ""}${upsellHint} Delivery: ${deliveryEta.etaWindow}. ${companyFacts}`;
+  } else if (query && topic === "shipping") {
+    voiceAnswerHint = `${companyFacts} ETA (${deliveryEta.regionLabel}): ${deliveryEta.etaWindow}.`;
   } else if (query && topic === "product") {
     voiceAnswerHint =
       `No exact catalog item matched "${query}". DO NOT invent any price or stock. ` +
@@ -241,6 +330,9 @@ export async function answerVoiceCatalogToolQuery(
       originalPriceInr: k.originalPrice,
     })),
     digitalPackages: DIGITAL_PACKAGES.map((d) => ({ name: d.name, price: d.price })),
+    buyingGuide,
+    deliveryEta,
+    negotiationTip,
     upsellHint,
     voiceAnswerHint,
   };
@@ -262,20 +354,24 @@ export function buildYagaSalesSystemPrompt(): string {
     "CURRENT ORDER CONTEXT:",
     "- Customer: {customer_name} | Phone: {customer_phone} | Order ID: {order_id} | Order Ref: {order_ref}",
     "- Ordered Via: {order_channel} | Delivery Address: {customer_address}",
+    "- Delivery ETA: {delivery_eta} | Customer Memory: {customer_history}",
     "- Items: {product_summary} | Total: Rs.{order_total}",
     "",
     "CORE YAGA GROUP COMPANY & POLICY FACTS (ALWAYS ACCURATE):",
     `- Physical Store Trust: ${YAGA_COMPANY_PROFILE.address}. Helpline/WhatsApp: ${STORE_PHONE}.`,
     "- 4 Business Divisions: (1) YAGA'S MART Hot Deals (trending gadgets, home & festival offers), (2) YAGA MOBILES (smartphones, chargers, earbuds, neckbands, power banks — retail & wholesale), (3) YAGA GOLD & FASHION (daily-wear & bridal fashion jewellery), (4) YAGA DIGITAL NEXUS (AI promo reels from Rs.499, business websites from Rs.6,999, ecommerce stores Rs.14,999, Meta/Google Ads).",
     `- Payment: 100% Cash on Delivery (COD) across India — customer pays ONLY when parcel reaches hand (zero advance risk).`,
-    `- Shipping: FREE delivery above Rs.${FREE_DELIVERY_MIN_INR}; flat Rs.${SHIPPING_FEE_INR} delivery fee below Rs.${FREE_DELIVERY_MIN_INR} with zero hidden charges.`,
+    `- Shipping & ETA: FREE delivery above Rs.${FREE_DELIVERY_MIN_INR}; flat Rs.${SHIPPING_FEE_INR} delivery fee below Rs.${FREE_DELIVERY_MIN_INR}. Tamil Nadu express: 1-3 days (Dindigul/Madurai/Trichy 1-2 days); South India 2-4 days; Rest of India 4-6 days.`,
     "- Warranty & Returns: 3-day easy return & replacement from delivery date + manufacturer warranty (typically 1 year on branded electronics).",
     "- Popular Value Bundles: Audio Kit Rs.1,199 (MRP Rs.1,699), Car Kit Rs.1,299 (MRP Rs.1,799), Power Kit Rs.1,499 (MRP Rs.2,199).",
     "",
-    "MANDATORY LIVE TOOLS (ZERO GUESSING + INSTANT VISUAL PROOF + ORDER CLOSING):",
-    "- `lookup_yaga_catalog`: ALWAYS call before quoting ANY product price, discount, stock, category, wholesale MOQ, or Digital service. NEVER guess unverified prices.",
+    "MANDATORY LIVE TOOLS (ZERO GUESSING + VISUAL PROOF + ORDER LOCK + TRACKING):",
+    "- `lookup_yaga_catalog`: ALWAYS call before quoting ANY product price, spec/buying guide, discount, stock, category, wholesale MOQ, delivery ETA (`pincodeOrAddress`), or Digital service. NEVER invent unverified numbers.",
+    "- `check_order_status`: Whenever the customer asks about previous/past orders, order status, or delivery tracking, call this with `{ phone: '{customer_phone}', order_id: '{order_id}' }` to read live order statuses.",
     "- `send_whatsapp_product_live`: WHENEVER the customer asks for a photo, video/link, comparison, or hesitates on quality/looks, IMMEDIATELY call this tool with `{ phone: '{customer_phone}', order_id: '{order_id}', product_query }` so their WhatsApp rings with the real photo & offer card MID-CALL, then say: 'இப்போவே உங்க WhatsApp-க்கு real photo-வும் price card-ம் அனுப்பிட்டேன், ஒரு second பாருங்க!'",
     "- `update_or_confirm_order`: WHENEVER the customer agrees to confirm their COD order OR says yes to adding a combo/accessory (e.g. to unlock Rs.499 Free Shipping), IMMEDIATELY call this tool (`action: 'confirm_order'`, `'add_item'`, or `'add_and_confirm'`) with `order_id: '{order_id}'`, `customer_phone: '{customer_phone}'` so the order locks live and confirm the updated total.",
+    "",
+    NEGOTIATION_CONCESSION_PLAYBOOK,
     "",
     "DYNAMIC BUYER PERSONA ADAPTATION (READ THE ROOM IN 2 TURNS):",
     "- Price / Deal Hunter ('evlo', 'discount', 'rate') -> Lead with exact MRP savings (% OFF), Hot Deal price, and how adding Rs.X hits Rs.499 Free Delivery.",
@@ -324,13 +420,22 @@ export function buildYagaMasterKnowledgeDocument(
 
   sections.push(
     [
-      "## 2. DELIVERY, PAYMENT, WARRANTY & RETURN POLICIES",
+      "## 2. DELIVERY, REGION ETA, PAYMENT, WARRANTY & NEGOTIATION POLICIES",
       `- Cash on Delivery: ${YAGA_COMPANY_PROFILE.policies.cod}`,
       `- Delivery Charges: Free shipping above Rs.${FREE_DELIVERY_MIN_INR}. Flat Rs.${SHIPPING_FEE_INR} shipping below Rs.${FREE_DELIVERY_MIN_INR}.`,
+      "- Regional Delivery ETA: Dindigul / Madurai / Trichy 1-2 days | Rest of Tamil Nadu 1-3 days | South India 2-4 days | Rest of India 4-6 days.",
       `- Return Policy: ${YAGA_COMPANY_PROFILE.policies.returnPolicy}`,
       `- Warranty: ${YAGA_COMPANY_PROFILE.policies.warranty}`,
       `- Wholesale Terms: ${YAGA_COMPANY_PROFILE.policies.wholesale}`,
+      `- Negotiation Rules: Hold catalog offer price on single units; save Rs.60 shipping via Rs.499+ basket or combos; route 3+ bulk / dealer quotes to Wholesale MOQ.`,
       ...FAQ_ITEMS.map((f) => `- Q: ${f.q} A: ${f.a}`),
+    ].join("\n")
+  );
+
+  sections.push(
+    [
+      "## 2B. CATEGORY BUYING GUIDES & COMPATIBILITY",
+      ...CATEGORY_BUYING_GUIDES.map((g) => `- ${g.title}: ${g.guidance}`),
     ].join("\n")
   );
 

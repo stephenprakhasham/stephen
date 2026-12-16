@@ -23,6 +23,76 @@ export interface VoiceTranscriptEntry {
   occurredAt: number;
 }
 
+export interface IndiaDeliveryEta {
+  regionLabel: string;
+  etaWindow: string;
+  codAvailable: boolean;
+  freeDeliveryAboveInr: number;
+  note: string;
+}
+
+/**
+ * Estimates realistic Indian delivery window from city/district name or 6-digit pincode.
+ */
+export function estimateIndiaDeliveryEta(pincodeOrAddress?: string): IndiaDeliveryEta {
+  const raw = String(pincodeOrAddress || "").trim();
+  const pinMatch = raw.match(/\b([1-8]\d{5})\b/);
+  const pin = pinMatch ? pinMatch[1] : "";
+  const low = raw.toLowerCase();
+
+  if (
+    /^(624|625|620|621)/.test(pin) ||
+    /(sendurai|natham|dindigul|madurai|trichy|tiruchirappalli|karur|theni)/.test(low)
+  ) {
+    return {
+      regionLabel: "Dindigul / Central & South Tamil Nadu Local Express",
+      etaWindow: "1–2 working days",
+      codAvailable: true,
+      freeDeliveryAboveInr: 499,
+      note: "Fast express dispatch directly from our Sendurai (Dindigul) hub — reaches within 1–2 working days.",
+    };
+  }
+
+  if (
+    /^6[0-4]/.test(pin) ||
+    /(chennai|coimbatore|salem|erode|tiruppur|vellore|tirunelveli|tamil\s*nadu|puducherry|pondicherry)/.test(
+      low
+    )
+  ) {
+    return {
+      regionLabel: "Tamil Nadu & Puducherry",
+      etaWindow: "1–3 working days",
+      codAvailable: true,
+      freeDeliveryAboveInr: 499,
+      note: "Reaches most Tamil Nadu & Puducherry addresses within 1–3 working days.",
+    };
+  }
+
+  if (
+    /^5\d{5}/.test(pin) ||
+    /^6[7-9]\d{4}/.test(pin) ||
+    /(bengaluru|bangalore|karnataka|hyderabad|telangana|andhra|kerala|kochi|trivandrum)/.test(low)
+  ) {
+    return {
+      regionLabel: "South India (KA / KL / AP / TS)",
+      etaWindow: "2–4 working days",
+      codAvailable: true,
+      freeDeliveryAboveInr: 499,
+      note: "Express South India courier reaches within 2–4 working days with pan-India COD.",
+    };
+  }
+
+  return {
+    regionLabel: raw ? "Pan-India Courier" : "Tamil Nadu & Pan-India",
+    etaWindow: raw ? "4–6 working days" : "2–4 working days (1–2 days within TN)",
+    codAvailable: true,
+    freeDeliveryAboveInr: 499,
+    note: raw
+      ? "Pan-India courier typically delivers in 4–6 working days outside South India, with 100% COD."
+      : "Delivered in 1–3 days across Tamil Nadu and 3–6 working days across India.",
+  };
+}
+
 export interface VoiceCallRequest {
   callId: string;
   orderId: string;
@@ -31,6 +101,8 @@ export interface VoiceCallRequest {
   customerPhone: string;
   phoneMasked: string;
   customerAddress?: string;
+  customerHistorySummary?: string;
+  deliveryEtaSummary?: string;
   productSummary: string;
   approvedOrderTotal: number;
   currency: "INR";
@@ -470,6 +542,11 @@ class BolnaVoiceProvider implements VoiceProvider {
           customer_address:
             request.customerAddress?.trim() ||
             "Delivery address recorded at checkout (ask customer to confirm pincode/street if needed)",
+          customer_history:
+            request.customerHistorySummary?.trim() || "New checkout customer",
+          delivery_eta:
+            request.deliveryEtaSummary?.trim() ||
+            estimateIndiaDeliveryEta(request.customerAddress).etaWindow,
           order_channel: "YAGA Hot Deals Website (yagagroup.vercel.app)",
           product_summary: request.productSummary,
           order_total: String(request.approvedOrderTotal),

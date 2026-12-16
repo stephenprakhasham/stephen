@@ -24,8 +24,12 @@ export async function GET(req: NextRequest) {
     const query = req.nextUrl.searchParams.get("query")?.trim() || "";
     const topic = req.nextUrl.searchParams.get("topic")?.trim() || "";
     const scope = normalizeScope(req.nextUrl.searchParams.get("scope"));
+    const pincodeOrAddress =
+      req.nextUrl.searchParams.get("pincode")?.trim() ||
+      req.nextUrl.searchParams.get("address")?.trim() ||
+      undefined;
 
-    const result = await answerVoiceCatalogToolQuery({ query, topic, scope });
+    const result = await answerVoiceCatalogToolQuery({ query, topic, scope, pincodeOrAddress });
     return NextResponse.json({ ok: true, ...result });
   } catch (err) {
     return NextResponse.json(
@@ -53,8 +57,13 @@ export async function POST(req: NextRequest) {
     const scope = normalizeScope(
       extractVoiceToolStringField(body, "scope") || req.nextUrl.searchParams.get("scope")
     );
+    const pincodeOrAddress =
+      extractVoiceToolStringField(body, "pincodeOrAddress") ||
+      extractVoiceToolStringField(body, "pincode") ||
+      extractVoiceToolStringField(body, "address") ||
+      undefined;
 
-    const result = await answerVoiceCatalogToolQuery({ query, topic, scope });
+    const result = await answerVoiceCatalogToolQuery({ query, topic, scope, pincodeOrAddress });
     return NextResponse.json({ ok: true, ...result });
   } catch (err) {
     return NextResponse.json(

@@ -12,6 +12,7 @@ import {
 import {
   buildTamilGreetingPrompt,
   classifyTamilCustomerReply,
+  estimateIndiaDeliveryEta,
   formatApprovedInr,
   getVoiceProvider,
   getVoiceTelephonyReadiness,
@@ -810,6 +811,15 @@ export async function dispatchRealMobileVoiceCall(
   const nowMs = options.nowMs ?? Date.now();
   const callId = `vc_${crypto.randomUUID().replace(/-/g, "").slice(0, 14)}`;
 
+  const memory = await buildCustomerVoiceMemory({
+    phone: targetPhone,
+    currentOrderId: orderId,
+    address: qItem.customerAddress,
+  }).catch(() => ({
+    historySummary: "Checkout customer",
+    deliveryEtaSummary: estimateIndiaDeliveryEta(qItem.customerAddress).etaWindow,
+  }));
+
   const provider = getVoiceProvider(chosenProvider);
   const res = await provider.createOutboundCall({
     callId,
@@ -819,6 +829,8 @@ export async function dispatchRealMobileVoiceCall(
     customerPhone: targetPhone,
     phoneMasked: masked,
     customerAddress: qItem.customerAddress,
+    customerHistorySummary: memory.historySummary,
+    deliveryEtaSummary: memory.deliveryEtaSummary,
     productSummary: qItem.productSummary,
     approvedOrderTotal: qItem.approvedOrderTotal,
     currency: "INR",
@@ -1794,5 +1806,152 @@ export async function applyVoiceOrderAddOrConfirm(input: {
     voiceConfirmHint: shouldConfirm
       ? `Order #${orderId.slice(0, 8)} is now CONFIRMED at ₹${totalInr}. ${shippingNote} Thank the customer warmly in Tamil and let them know WhatsApp confirmation is sent.`
       : `Added ${addedItem?.name} to order #${orderId.slice(0, 8)}; updated total is ₹${totalInr}. ${shippingNote} Ask the customer if they want to confirm COD now.`,
+  };
+}
+
+/**
+ * Summarizes repeat buyer order history & recent WhatsApp topic for instant AI personalization.
+ */
+export async function buildCustomerVoiceMemory(input: {
+  phone: string;
+  currentOrderId?: string;
+  address?: string;
+}): Promise<{
+  previousOrdersCount: number;
+  lastWhatsAppCategory?: string;
+  historySummary: string;
+  deliveryEtaSummary: string;
+}> {
+  const normalizedPhone = normalizeIndianPhone(input.phone);
+  const eta = estimateIndiaDeliveryEta(input.address);
+
+  const [ordersMap, waChat] = await Promise.all([
+    activeStorage.get<Record<string, HotDealsOrder | null>>("orders").catch(() => null),
+    normalizedPhone
+      ? activeStorage
+          .get<{
+            profile?: { lastCategory?: string; lastMessage?: string };
+          }>(`whatsapp/chats/${safeKey(normalizedPhone)}`)
+          .catch(() => null)
+      : Promise.resolve(null),
+  ]);
+
+  const pastOrders = normalizedPhone
+    ? Object.entries(ordersMap || {})
+        .filter(([id, o]) => {
+          if (!o || id === input.currentOrderId) return false;
+          return normalizeIndianPhone(o.customerPhone) === normalizedPhone;
+        })
+        .map(([, o]) => o!)
+        .sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0))
+    : [];
+
+  const waCat = waChat?.profile?.lastCategory?.trim();
+  const parts: string[] = [];
+  if (pastOrders.length >= 2) {
+    parts.push(`VIP repeat buyer (${pastOrders.length} prior YAGA orders; latest: ${summarizeOrderItems(pastOrders[0])})`);
+  } else if (pastOrders.length === 1) {
+    parts.push(`Returning buyer (1 prior order: ${summarizeOrderItems(pastOrders[0])})`);
+  } else {
+    parts.push("First-time order customer");
+  }
+  if (waCat) {
+    parts.push(`recent WhatsApp interest: ${waCat}`);
+  }
+
+  return {
+    previousOrdersCount: pastOrders.length,
+    lastWhatsAppCategory: waCat,
+    historySummary: parts.join("; "),
+    deliveryEtaSummary: `${eta.etaWindow} (${eta.regionLabel})`,
+  };
+}
+
+function formatOrderStatusTamil(status: string): string {
+  const s = status.trim().toLowerCase();
+  if (s === "confirmed") return "உறுதி செய்யப்பட்டது (Confirmed - Packing/Dispatch Queue)";
+  if (s === "dispatched" || s === "shipped") return "அனுப்பப்பட்டுவிட்டது (Dispatched / In Transit)";
+  if (s === "delivered" || s === "completed") return "டெலிவரி முடிந்தது (Delivered)";
+  if (s === "cancelled" || s === "canceled") return "ரத்து செய்யப்பட்டது (Cancelled)";
+  return "புதிய ஆர்டர் (Pending Confirmation)";
+}
+
+/**
+ * Live Bolna voice tool handler (`check_order_status`): lets callers ask about
+ * their existing or past YAGA orders and delivery ETA using mobile number or order ID.
+ */
+export async function lookupCustomerOrdersForVoice(input: {
+  phone?: string;
+  orderId?: string;
+}): Promise<{
+  ok: boolean;
+  foundCount: number;
+  orders: Array<{
+    orderId: string;
+    orderRef: string;
+    status: string;
+    statusTamil: string;
+    productSummary: string;
+    totalInr: number;
+    deliveryEta: string;
+  }>;
+  voiceConfirmHint: string;
+}> {
+  const cleanOrderId = isValidOrderId(input.orderId) ? input.orderId.trim() : "";
+  const normalizedPhone = normalizeIndianPhone(input.phone);
+
+  if (!cleanOrderId && !normalizedPhone) {
+    return {
+      ok: false,
+      foundCount: 0,
+      orders: [],
+      voiceConfirmHint:
+        "Need customer mobile number or Order ID to look up orders. Ask the customer for their 10-digit mobile number.",
+    };
+  }
+
+  const ordersMap = await activeStorage.get<Record<string, HotDealsOrder | null>>("orders");
+  const matched: Array<{ id: string; order: HotDealsOrder }> = [];
+
+  for (const [id, o] of Object.entries(ordersMap || {})) {
+    if (!o) continue;
+    const idMatches = cleanOrderId && (id === cleanOrderId || id.toLowerCase().startsWith(cleanOrderId.toLowerCase()));
+    const phoneMatches = normalizedPhone && normalizeIndianPhone(o.customerPhone) === normalizedPhone;
+    if (idMatches || phoneMatches) {
+      matched.push({ id, order: o });
+    }
+  }
+
+  matched.sort((a, b) => (b.order.createdAt || 0) - (a.order.createdAt || 0));
+  const top = matched.slice(0, 3).map(({ id, order }) => {
+    const status = String(order.status || "new");
+    const eta = estimateIndiaDeliveryEta(order.customerAddress);
+    return {
+      orderId: id,
+      orderRef: `#${id.slice(0, 8)}`,
+      status,
+      statusTamil: formatOrderStatusTamil(status),
+      productSummary: summarizeOrderItems(order),
+      totalInr: computeAuthoritativeOrderTotal(order),
+      deliveryEta: `${eta.etaWindow} (${eta.regionLabel})`,
+    };
+  });
+
+  if (top.length === 0) {
+    return {
+      ok: true,
+      foundCount: 0,
+      orders: [],
+      voiceConfirmHint:
+        "No matching order found for that mobile number/Order ID. Tell the customer politely and ask if they ordered under a different mobile number.",
+    };
+  }
+
+  const latest = top[0];
+  return {
+    ok: true,
+    foundCount: matched.length,
+    orders: top,
+    voiceConfirmHint: `Found ${matched.length} order(s). Latest: ${latest.orderRef} (${latest.productSummary}, ₹${latest.totalInr}) — status is ${latest.statusTamil}, ETA ${latest.deliveryEta}. Share cleanly in Tamil.`,
   };
 }
