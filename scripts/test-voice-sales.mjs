@@ -903,10 +903,14 @@ async function runTests() {
 
   const leadCallsCaptured = [];
   const origFetch7 = globalThis.fetch;
+  provider.clearBolnaWalletCacheForTests();
   globalThis.fetch = async (url, init) => {
     const target = String(url);
-    leadCallsCaptured.push({ url: target, body: String(init?.body || "") });
+    if (target.endsWith("/me")) {
+      return { ok: true, status: 200, json: async () => ({ wallet: 500 }) };
+    }
     if (target.includes("api.bolna.ai/call")) {
+      leadCallsCaptured.push({ url: target, body: String(init?.body || "") });
       return { ok: true, status: 200, json: async () => ({ execution_id: "bolna_lead_exec_777" }) };
     }
     return { ok: false, status: 404, json: async () => ({}) };
@@ -995,6 +999,152 @@ async function runTests() {
   delete process.env.BOLNA_AGENT_ID;
   delete process.env.OWNER_WHATSAPP_PHONE;
   globalThis.fetch = origFetch7;
+
+  console.log("\n[14] Live Bolna wallet balance, webhook cost capture, low-credit guard & stale call reconciler");
+  checkEqual(
+    "extractProviderCallCost parses Bolna total_cost cleanly",
+    provider.extractProviderCallCost({ total_cost: 8.25 }),
+    8.25
+  );
+  const parsedTurns = provider.parseBolnaTranscriptText("assistant: வணக்கம்\nuser: ஆமாம் confirm பண்ணுங்க");
+  check(
+    "parseBolnaTranscriptText separates assistant vs customer turns",
+    parsedTurns.length === 2 && parsedTurns[0].speaker === "agent" && parsedTurns[1].speaker === "customer",
+    JSON.stringify(parsedTurns)
+  );
+  const safeAgentPromptTranscript = provider.inferOutcomeFromProviderPayload("bolna", {
+    status: "completed",
+    transcript: "assistant: ஆமாம் சொல்லுங்க, இல்லனா COD கேளுங்க.\nuser: அப்புறம் பாப்போம்",
+  });
+  check(
+    "inferOutcomeFromProviderPayload ignores agent's own ஆமாம் prompt & classifies only user line",
+    safeAgentPromptTranscript?.outcome !== "confirmed",
+    JSON.stringify(safeAgentPromptTranscript)
+  );
+
+  const mem8 = createMemoryStore({
+    voice: {
+      config: {
+        enabled: true,
+        provider: "bolna",
+        callingHoursIst: { start: 9, end: 20 },
+        maxAttempts: 2,
+        dailyCallLimit: 10,
+      },
+      queue: {
+        "ord-stale-1": {
+          orderId: "ord-stale-1",
+          idempotencyKey: "voice_order_confirm_ord-stale-1",
+          customerName: "Surya",
+          customerPhone: "917406624874",
+          phoneMasked: "+91 ******4874",
+          productSummary: "Earbuds x 1",
+          approvedOrderTotal: 399,
+          orderStatusAtQueue: "new",
+          status: "calling",
+          eligibilityReason: "eligible",
+          consentStatus: "granted",
+          attempts: 1,
+          maxAttempts: 2,
+          scheduledAt: dayIst - 300_000,
+          lastCallId: "vc_stale_1",
+          createdAt: dayIst - 300_000,
+          updatedAt: dayIst - 300_000,
+        },
+      },
+      logs: {
+        vc_stale_1: {
+          callId: "vc_stale_1",
+          queueId: "ord-stale-1",
+          orderId: "ord-stale-1",
+          provider: "bolna",
+          providerCallId: "bolna_exec_stale_1",
+          phoneMasked: "+91 ******4874",
+          customerName: "Surya",
+          mode: "instant_lead",
+          status: "initiated",
+          durationSeconds: 0,
+          summary: "Initiated",
+          humanHandoffRequired: false,
+          transcript: [],
+          costAmount: 0,
+          costCurrency: "CREDITS",
+          istDateKey: sales.computeIstTimeParts(dayIst).dateKey,
+          createdAt: dayIst - 300_000,
+          endedAt: dayIst - 300_000,
+        },
+      },
+    },
+    orders: {
+      "ord-stale-1": {
+        id: "ord-stale-1",
+        customerName: "Surya",
+        customerPhone: "7406624874",
+        status: "new",
+        total: 399,
+        items: [{ name: "Earbuds", qty: 1, price: 399 }],
+        callConsent: { granted: true },
+      },
+    },
+  });
+  sales.setVoiceStorageForTests(mem8.port);
+  provider.clearBolnaWalletCacheForTests();
+
+  const origFetch8 = globalThis.fetch;
+  let mockWalletAmount = 500;
+  globalThis.fetch = async (url) => {
+    const target = String(url);
+    if (target.endsWith("/me")) {
+      return { ok: true, status: 200, json: async () => ({ wallet: mockWalletAmount }) };
+    }
+    if (target.includes("/executions/bolna_exec_stale_1")) {
+      return {
+        ok: true,
+        status: 200,
+        json: async () => ({
+          status: "completed",
+          conversation_duration: 64,
+          total_cost: 6.5,
+          transcript: "assistant: வணக்கம்!\nuser: ஆமாம் confirm பண்ணுங்க சார்",
+        }),
+      };
+    }
+    return { ok: false, status: 404, json: async () => ({}) };
+  };
+  process.env.BOLNA_API_KEY = "stub_bolna_key";
+  process.env.VOICE_CALLS_ENABLED = "true";
+
+  const rec = await sales.reconcileStaleVoiceCalls({ staleAfterMs: 60_000, nowMs: dayIst });
+  const snap8 = await sales.getVoiceAdminSnapshot(dayIst, { refreshWallet: true });
+  check(
+    "Stale call reconciler recovers missed webhook, saves 6.5 credits & confirms order",
+    Boolean(
+      rec.reconciled === 1 &&
+        mem8.tree.orders["ord-stale-1"]?.status === "confirmed" &&
+        mem8.tree.voice.logs.vc_stale_1?.costAmount === 6.5 &&
+        snap8.walletStatus?.walletCredits === 500 &&
+        snap8.stats.creditsUsedToday === 6.5 &&
+        snap8.stats.creditsUsedTotal === 6.5
+    ),
+    JSON.stringify({ rec, stats: snap8.stats, wallet: snap8.walletStatus, log: mem8.tree.voice.logs.vc_stale_1 })
+  );
+
+  mockWalletAmount = 5;
+  provider.clearBolnaWalletCacheForTests();
+  const lowCreditLead = await sales.enqueueLeadForVoiceCall(
+    { leadId: "lead-low-bal", name: "Test", phone: "7406624874", consent: true },
+    { nowMs: dayIst, tryInstantDispatch: true }
+  );
+  check(
+    "Low-credit guard safely pauses instant dispatch when Bolna wallet < 10 credits",
+    lowCreditLead.instantDispatched === false && lowCreditLead.instantReason === "bolna_low_credits",
+    JSON.stringify(lowCreditLead)
+  );
+
+  delete process.env.BOLNA_API_KEY;
+  delete process.env.VOICE_CALLS_ENABLED;
+  provider.clearBolnaWalletCacheForTests();
+  globalThis.fetch = origFetch8;
 
   sales.setVoiceStorageForTests(null);
   await fs.rm(TMP_DIR, { recursive: true, force: true });

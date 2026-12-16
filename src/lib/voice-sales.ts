@@ -13,6 +13,8 @@ import {
   buildTamilGreetingPrompt,
   classifyTamilCustomerReply,
   estimateIndiaDeliveryEta,
+  fetchBolnaExecutionDetail,
+  fetchBolnaWalletStatus,
   formatApprovedInr,
   getVoiceProvider,
   getVoiceTelephonyReadiness,
@@ -118,7 +120,7 @@ export interface VoiceCallLog {
   transcript: VoiceTranscriptEntry[];
   whatsappResult?: WhatsAppSendResult;
   costAmount: number;
-  costCurrency: "INR";
+  costCurrency: "INR" | "CREDITS";
   istDateKey: string;
   createdAt: number;
   endedAt: number;
@@ -460,6 +462,8 @@ export async function applyCallOutcome(input: {
   durationSeconds?: number;
   transcript?: VoiceTranscriptEntry[];
   mode: VoiceCallLog["mode"];
+  costAmount?: number;
+  costCurrency?: "INR" | "CREDITS";
   nowMs?: number;
   sendWhatsApp?: boolean;
   whatsappDryRun?: boolean;
@@ -656,8 +660,11 @@ export async function applyCallOutcome(input: {
     humanHandoffRequired: humanHandoff,
     transcript: input.transcript || [],
     whatsappResult,
-    costAmount: input.provider === "mock" ? 0 : 0,
-    costCurrency: "INR",
+    costAmount:
+      typeof input.costAmount === "number" && Number.isFinite(input.costAmount) && input.costAmount >= 0
+        ? Math.round(input.costAmount * 100) / 100
+        : 0,
+    costCurrency: input.costCurrency || (input.provider === "bolna" ? "CREDITS" : "INR"),
     istDateKey: ist.dateKey,
     createdAt: nowMs,
     endedAt: nowMs,
@@ -1250,6 +1257,21 @@ export async function processVoiceQueue(options: {
   }
 
   await syncNewOrdersToVoiceQueue(nowMs);
+  await reconcileStaleVoiceCalls({ nowMs }).catch(() => null);
+
+  if (config.provider === "bolna") {
+    const wallet = await fetchBolnaWalletStatus({ nowMs });
+    if (wallet.ok && wallet.lowBalance) {
+      return {
+        ok: true,
+        paused: true,
+        reason: "bolna_low_credits",
+        walletCredits: wallet.walletCredits,
+        processed: 0,
+        results: [],
+      };
+    }
+  }
 
   const usedToday = await countCallsToday(nowMs);
   const remaining = Math.max(0, config.dailyCallLimit - usedToday);
@@ -1350,16 +1372,31 @@ export async function markHumanFollowUpResolved(orderId: string, note = ""): Pro
   });
 }
 
-export async function getVoiceAdminSnapshot(nowMs = Date.now()) {
-  const [config, queue, logs, ordersMap] = await Promise.all([
+export async function getVoiceAdminSnapshot(
+  nowMs = Date.now(),
+  options: { refreshWallet?: boolean } = {}
+) {
+  const [config, queue, logs, ordersMap, walletStatus] = await Promise.all([
     getVoiceConfig(),
     listVoiceQueue(),
     listVoiceLogs(),
     activeStorage.get<Record<string, HotDealsOrder | null>>("orders"),
+    fetchBolnaWalletStatus({ forceRefresh: Boolean(options.refreshWallet), nowMs }),
   ]);
 
   const ist = computeIstTimeParts(nowMs, config.callingHoursIst.start, config.callingHoursIst.end);
   const callsToday = logs.filter((l) => l.istDateKey === ist.dateKey).length;
+  const creditsUsedToday = Math.round(
+    logs
+      .filter((l) => l.istDateKey === ist.dateKey)
+      .reduce((s, l) => s + (Number(l.costAmount) || 0), 0) * 100
+  ) / 100;
+  const creditsUsedTotal = Math.round(
+    logs.reduce((s, l) => s + (Number(l.costAmount) || 0), 0) * 100
+  ) / 100;
+  const paidLogsCount = logs.filter((l) => (Number(l.costAmount) || 0) > 0).length;
+  const avgCostPerCall =
+    paidLogsCount > 0 ? Math.round((creditsUsedTotal / paidLogsCount) * 100) / 100 : 0;
   const orders = Object.values(ordersMap || {})
     .filter((o): o is HotDealsOrder => Boolean(o && o.id))
     .sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0));
@@ -1388,11 +1425,16 @@ export async function getVoiceAdminSnapshot(nowMs = Date.now()) {
     inCallingWindowIst: ist.inCallingWindow,
     istHour: ist.hour,
     stageCostInr: 0,
+    creditsUsedToday,
+    creditsUsedTotal,
+    avgCostPerCall,
+    callingInProgressCount: queue.filter((q) => q.status === "calling").length,
   };
 
   return {
     config,
     telephonyReadiness: getVoiceTelephonyReadiness(),
+    walletStatus,
     stats,
     queue,
     logs: logs.slice(0, 100),
@@ -2101,6 +2143,13 @@ export async function tryInstantVoiceDispatchForQueueItem(
     return { attempted: false, ok: false, reason: "daily_call_limit_reached" };
   }
 
+  if (config.provider === "bolna") {
+    const wallet = await fetchBolnaWalletStatus({ nowMs });
+    if (wallet.ok && wallet.lowBalance) {
+      return { attempted: false, ok: false, reason: "bolna_low_credits" };
+    }
+  }
+
   const dispatched = await dispatchRealMobileVoiceCall(item.orderId, {
     provider: config.provider,
     mode: "instant_lead",
@@ -2297,4 +2346,68 @@ export async function enqueueLeadForVoiceCall(
     queueId,
     item,
   };
+}
+
+/**
+ * Polls Bolna execution logs for calls stuck in `calling` past `staleAfterMs`
+ * (e.g. if a webhook was missed), capturing final status, transcript & real credits.
+ */
+export async function reconcileStaleVoiceCalls(options: {
+  staleAfterMs?: number;
+  nowMs?: number;
+  limit?: number;
+} = {}): Promise<{ checked: number; reconciled: number }> {
+  if (!process.env.BOLNA_API_KEY?.trim()) {
+    return { checked: 0, reconciled: 0 };
+  }
+
+  const nowMs = options.nowMs ?? Date.now();
+  const staleAfterMs = options.staleAfterMs ?? 180_000;
+  const maxBatch = options.limit ?? 8;
+
+  const [queue, logs] = await Promise.all([listVoiceQueue(), listVoiceLogs()]);
+  const logByCallId = new Map(logs.map((l) => [l.callId, l]));
+
+  const pendingCalls = queue
+    .filter(
+      (q) =>
+        q.status === "calling" &&
+        q.lastCallId &&
+        nowMs - (q.updatedAt || q.createdAt || 0) >= staleAfterMs
+    )
+    .slice(0, maxBatch);
+
+  let checked = 0;
+  let reconciled = 0;
+
+  for (const qItem of pendingCalls) {
+    const callLog = logByCallId.get(qItem.lastCallId!);
+    if (!callLog || callLog.provider !== "bolna" || !callLog.providerCallId) continue;
+
+    checked += 1;
+    const detail = await fetchBolnaExecutionDetail(callLog.providerCallId);
+    if (!detail.ok || !detail.terminal) continue;
+
+    const applied = await applyCallOutcome({
+      orderId: qItem.orderId,
+      callId: callLog.callId,
+      eventId: `reconcile_${callLog.providerCallId}`,
+      provider: "bolna",
+      providerCallId: callLog.providerCallId,
+      outcome: detail.outcome || "unclear",
+      summary: detail.summary || `Reconciled Bolna status: ${detail.status || "completed"}`,
+      customerIntent: detail.intent,
+      durationSeconds: detail.durationSeconds,
+      transcript: detail.transcript,
+      costAmount: detail.totalCostCredits,
+      costCurrency: "CREDITS",
+      mode: "queue_cron",
+      nowMs,
+    });
+    if (applied.ok && !applied.duplicate) {
+      reconciled += 1;
+    }
+  }
+
+  return { checked, reconciled };
 }

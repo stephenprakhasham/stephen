@@ -2,7 +2,9 @@ import { NextRequest, NextResponse } from "next/server";
 import { requireWhatsAppAdmin } from "@/lib/whatsapp-auth";
 import { safeTokenMatch } from "@/lib/whatsapp-cloud";
 import {
-  classifyTamilCustomerReply,
+  extractProviderCallCost,
+  inferOutcomeFromProviderPayload,
+  parseBolnaTranscriptText,
   type VoiceCallScenario,
   type VoiceProviderId,
 } from "@/lib/voice-provider";
@@ -86,79 +88,6 @@ function mapCustomFieldValue(raw: string, key: string): string {
   return m ? m[1].trim() : "";
 }
 
-function inferOutcomeFromProviderPayload(
-  provider: VoiceProviderId,
-  body: Record<string, unknown>
-): { outcome: VoiceCallScenario | "failed"; summary: string; intent?: string } | null {
-  if (provider === "exotel") {
-    const digits = String(body.digits || body.Digits || "").replace(/["']/g, "").trim();
-    const status = String(body.Status || body.DialCallStatus || "").toLowerCase();
-    if (digits === "1") {
-      return { outcome: "confirmed", summary: "Customer pressed 1 on mobile call (Confirmed)", intent: "dtmf_1_confirm" };
-    }
-    if (digits === "2") {
-      return { outcome: "declined", summary: "Customer pressed 2 on mobile call (Cancel/Review)", intent: "dtmf_2_decline" };
-    }
-    if (digits === "9") {
-      return { outcome: "human_handoff", summary: "Customer pressed 9 to talk to human representative", intent: "dtmf_9_human" };
-    }
-    if (status === "busy") return { outcome: "busy", summary: "Exotel mobile line busy", intent: "busy" };
-    if (status === "no-answer" || status === "no_answer") {
-      return { outcome: "no_answer", summary: "Exotel mobile call not answered", intent: "no_answer" };
-    }
-    if (status === "failed" || status === "canceled") {
-      return { outcome: "failed", summary: `Exotel call ${status}`, intent: status };
-    }
-    if (status === "completed") {
-      return { outcome: "unclear", summary: "Exotel call ended without keypad confirmation", intent: "no_dtmf" };
-    }
-    return null;
-  }
-
-  if (provider === "bolna") {
-    const status = String(body.status || "").toLowerCase();
-    const extracted =
-      (body.extracted_data as Record<string, unknown> | undefined) ||
-      (body.extractedData as Record<string, unknown> | undefined);
-    const extractedOutcome = String(
-      extracted?.outcome || extracted?.order_status || extracted?.decision || ""
-    ).toLowerCase();
-    const transcriptStr = String(body.transcript || "");
-    const summaryStr = String(body.summary || "").trim();
-
-    if (/confirm/i.test(extractedOutcome)) {
-      return { outcome: "confirmed", summary: summaryStr || "Customer confirmed order via Bolna Tamil AI", intent: "bolna_confirmed" };
-    }
-    if (/declin|cancel|reject/i.test(extractedOutcome)) {
-      return { outcome: "declined", summary: summaryStr || "Customer declined via Bolna Tamil AI", intent: "bolna_declined" };
-    }
-    if (/human|handoff|agent/i.test(extractedOutcome)) {
-      return { outcome: "human_handoff", summary: summaryStr || "Customer asked for human agent", intent: "bolna_human" };
-    }
-    if (status === "busy") return { outcome: "busy", summary: "Customer mobile line busy (Bolna)", intent: "busy" };
-    if (status === "no-answer" || status === "no_answer") return { outcome: "no_answer", summary: "No answer (Bolna)", intent: "no_answer" };
-    if (status === "failed" || status === "call-disconnected") {
-      return { outcome: "failed", summary: summaryStr || `Bolna status: ${status}`, intent: status };
-    }
-    if (transcriptStr) {
-      const classified = classifyTamilCustomerReply(transcriptStr, 2);
-      if (classified.outcome !== "clarify" && classified.outcome !== "question") {
-        return {
-          outcome: classified.outcome,
-          summary: summaryStr || `Bolna transcript classified (${classified.intent})`,
-          intent: classified.intent,
-        };
-      }
-      return {
-        outcome: "unclear",
-        summary: summaryStr || "Bolna call completed without clear final decision",
-        intent: classified.intent,
-      };
-    }
-  }
-  return null;
-}
-
 async function handleWebhook(
   req: NextRequest,
   context: { params: Promise<{ provider: string }> },
@@ -236,6 +165,8 @@ async function handleWebhook(
   const telephony = (body.telephony_data as Record<string, unknown> | undefined) || {};
   const durationSeconds =
     Number(body.durationSeconds || body.conversation_duration || telephony.duration || body.CallDuration) || 0;
+  const costAmount = extractProviderCallCost(body);
+  const transcript = parseBolnaTranscriptText(body.transcript);
 
   const result = await applyCallOutcome({
     orderId,
@@ -250,6 +181,9 @@ async function handleWebhook(
         ? body.customerIntent.slice(0, 120)
         : inferred?.intent,
     durationSeconds,
+    transcript,
+    costAmount,
+    costCurrency: provider === "bolna" ? "CREDITS" : "INR",
     mode: "webhook",
   });
 
