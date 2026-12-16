@@ -710,15 +710,15 @@ export function mixMasterReelAudioWav(input: MasterAudioMixInput): {
     envFollow =
       absV > envFollow ? envFollow * 0.78 + absV * 0.22 : envFollow * 0.996 + absV * 0.004;
     const speechActive = Math.min(1, envFollow * 4.5);
-    const duck = hasVoice ? Math.max(0.14, 1 - speechActive * 0.86) : 1;
-    const sfxDuck = hasVoice ? Math.max(0.22, 1 - speechActive * 0.78) : 1;
+    const duck = hasVoice ? Math.max(0.75, 1 - speechActive * 0.25) : 1;
+    const sfxDuck = hasVoice ? Math.max(0.55, 1 - speechActive * 0.45) : 1;
 
     const fade = Math.min(1, t / 0.08) * Math.min(1, (dur - t) / 0.6);
     const bed =
       input.voiceOnly && hasVoice
         ? sfx * 0.35 * sfxDuck
         : (kick + perc + lead + bass) * duck + sfx * 0.55 * sfxDuck;
-    const musicGain = hasVoice ? (input.voiceOnly ? 1.0 : 0.45) : 0.72;
+    const musicGain = hasVoice ? (input.voiceOnly ? 1.0 : 0.28) : 0.72;
     const mixed = Math.tanh((bed * musicGain + voiceSample) * fade) * 0.94;
     const sampleInt = Math.round(Math.max(-1, Math.min(1, mixed)) * 32767);
     pcmOut.writeInt16LE(sampleInt, i * 4);

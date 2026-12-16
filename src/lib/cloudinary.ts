@@ -580,7 +580,7 @@ export function buildStitchedMasterVideoUrl(opts: StitchMasterReelOptions): stri
   const audioDur = Math.min(48, Math.max(30, Math.round((opts.totalDurationSec ?? 31.5) * 10) / 10));
   if (opts.backingSongPublicId && opts.backingSongPublicId !== opts.audioPublicId) {
     const cleanBacking = toCloudinaryLayerId(opts.backingSongPublicId);
-    chain.push(`l_video:${cleanBacking}/e_volume:12/fl_layer_apply,so_0,du_${audioDur}`);
+    chain.push(`l_video:${cleanBacking}/e_volume:28/fl_layer_apply,so_0,du_${audioDur}`);
   }
   if (opts.audioPublicId) {
     const cleanAudio = toCloudinaryLayerId(opts.audioPublicId);

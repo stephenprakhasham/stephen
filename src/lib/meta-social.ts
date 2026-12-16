@@ -207,7 +207,7 @@ export async function finalizeInstagramReelContainer(
       igUserId: input.igUserId,
       accessToken: input.accessToken,
       containerId: input.containerId,
-      maxPollAttempts: input.maxPollAttempts ?? 10,
+      maxPollAttempts: input.maxPollAttempts ?? 15,
       pollIntervalMs: input.pollIntervalMs ?? 3000,
     });
   } catch (err) {
@@ -271,7 +271,7 @@ export async function publishInstagramReel(
       igUserId: input.igUserId,
       accessToken: input.accessToken,
       containerId: createData.id,
-      maxPollAttempts: input.maxPollAttempts ?? 8,
+      maxPollAttempts: input.maxPollAttempts ?? 15,
       pollIntervalMs: input.pollIntervalMs ?? 3000,
     });
   } catch (err) {
