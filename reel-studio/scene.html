@@ -3,10 +3,10 @@
 <head>
 <meta charset="utf-8" />
 <meta name="viewport" content="width=1080,height=1920,initial-scale=1" />
-<title>YAGA Cinema V3 Viral Motion Studio</title>
+<title>YAGA Cinema V4 Hollywood Motion Studio</title>
 <link rel="preconnect" href="https://fonts.googleapis.com" />
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-<link href="https://fonts.googleapis.com/css2?family=Cinzel:wght@700;900&family=Montserrat:wght@600;800;900&family=Noto+Sans+Tamil:wght@600;800&family=Oswald:wght@700&family=Playfair+Display:ital,wght@0,700;1,700&family=Space+Grotesk:wght@700&display=swap" rel="stylesheet" />
+<link href="https://fonts.googleapis.com/css2?family=Anton&family=Bebas+Neue&family=Cinzel:wght@700;900&family=Montserrat:wght@700;800;900&family=Noto+Sans+Tamil:wght@700;900&family=Oswald:wght@700&family=Playfair+Display:ital,wght@0,700;0,900;1,900&family=Space+Grotesk:wght@700&display=swap" rel="stylesheet" />
 <style>
   * { box-sizing: border-box; margin: 0; padding: 0; }
   html, body {
@@ -378,44 +378,50 @@
   }
   #kickerBadge {
     display: inline-block;
-    padding: 8px 24px;
-    border-radius: 99px;
-    background: rgba(8, 6, 16, 0.78);
-    border: 1.5px solid var(--highlight, #fde047);
-    font-size: 19px;
-    font-weight: 800;
-    letter-spacing: 3.2px;
-    color: var(--highlight, #fde047);
+    padding: 9px 28px;
+    border-radius: 12px;
+    background: linear-gradient(90deg, var(--accent, #ff7900), var(--secondary, #ffd000));
+    border: 2px solid rgba(255,255,255,0.75);
+    font-family: 'Bebas Neue', 'Oswald', 'Montserrat', sans-serif;
+    font-size: 25px;
+    font-weight: 900;
+    letter-spacing: 4px;
+    color: #090510;
     text-transform: uppercase;
-    margin-bottom: 10px;
+    transform: skewX(-8deg);
+    box-shadow: 0 12px 28px rgba(0,0,0,0.78), 0 0 26px var(--accentGlow, rgba(255,140,0,0.45));
+    margin-bottom: 12px;
   }
   #mainTitle {
     font-family: 'Montserrat', 'Noto Sans Tamil', sans-serif;
-    font-size: 52px;
+    font-size: 62px;
     font-weight: 900;
-    line-height: 1.12;
-    color: #fff;
-    text-shadow: 0 8px 28px rgba(0,0,0,0.92), 0 0 36px rgba(0,0,0,0.75);
+    line-height: 1.07;
+    letter-spacing: 0.5px;
+    color: #ffffff;
+    -webkit-text-stroke: 2px rgba(0,0,0,0.68);
+    text-shadow: 0 4px 0 #000, 0 12px 28px rgba(0,0,0,0.96), 0 0 44px var(--accentGlow, rgba(255,140,0,0.55));
     display: -webkit-box;
     -webkit-line-clamp: 2;
     -webkit-box-orient: vertical;
     overflow: hidden;
   }
   #subTitle {
-    margin-top: 8px;
+    margin-top: 10px;
     font-size: 23px;
-    font-weight: 700;
-    color: #f3f4f6;
-    letter-spacing: 1px;
-    text-shadow: 0 4px 18px rgba(0,0,0,0.9);
+    font-weight: 800;
+    color: #fef3c7;
+    letter-spacing: 1.8px;
+    text-transform: uppercase;
+    text-shadow: 0 3px 12px rgba(0,0,0,0.95);
   }
   #discountRing {
     position: absolute;
     top: 416px;
     right: 38px;
-    width: 190px;
-    height: 76px;
-    border-radius: 99px;
+    width: 196px;
+    height: 78px;
+    border-radius: 16px;
     border: 3px solid var(--highlight, #fde047);
     opacity: 0;
     pointer-events: none;
@@ -425,24 +431,26 @@
     position: absolute;
     top: 416px;
     right: 38px;
-    padding: 15px 30px;
-    border-radius: 99px;
-    background: linear-gradient(135deg, #ef4444, #b91c1c);
-    border: 4px solid var(--highlight, #fde047);
-    font-size: 31px;
+    padding: 13px 28px;
+    border-radius: 16px;
+    background: linear-gradient(135deg, #ef4444, #991b1b);
+    border: 3.5px solid var(--highlight, #fde047);
+    font-family: 'Anton', 'Oswald', 'Montserrat', sans-serif;
+    font-size: 34px;
     font-weight: 900;
-    letter-spacing: 1.5px;
+    letter-spacing: 2px;
     color: #fff;
-    box-shadow: 0 18px 42px rgba(0,0,0,0.75);
+    text-shadow: 0 3px 0 rgba(0,0,0,0.85);
+    box-shadow: 0 18px 42px rgba(0,0,0,0.85), 0 0 28px rgba(239,68,68,0.55);
     z-index: 10;
   }
 
-  /* Word-by-Word Beat-Synced Kinetic Viral Captions */
+  /* Word-by-Word Beat-Synced Hollywood Trailer Kinetic Captions */
   #kineticPop {
     position: absolute;
-    left: 56px;
-    right: 56px;
-    bottom: 432px;
+    left: 44px;
+    right: 44px;
+    bottom: 422px;
     text-align: center;
     z-index: 11;
     pointer-events: none;
@@ -451,24 +459,27 @@
     display: inline-flex;
     flex-wrap: wrap;
     justify-content: center;
-    gap: 10px;
-    padding: 12px 28px;
-    border-radius: 22px;
-    background: rgba(8, 5, 16, 0.88);
-    border: 3px solid var(--highlight, #fde047);
-    font-family: 'Oswald', 'Montserrat', 'Noto Sans Tamil', sans-serif;
-    font-size: 48px;
+    align-items: center;
+    gap: 12px;
+    padding: 8px 18px;
+    font-family: 'Anton', 'Oswald', 'Montserrat', 'Noto Sans Tamil', sans-serif;
+    font-size: 62px;
     font-weight: 700;
-    letter-spacing: 1.5px;
+    letter-spacing: 2.2px;
     color: #ffffff;
     text-transform: uppercase;
-    box-shadow: 0 16px 40px rgba(0,0,0,0.8), 0 0 32px var(--accentGlow, rgba(255,140,0,0.45));
+    -webkit-text-stroke: 2.5px rgba(0,0,0,0.85);
+    text-shadow: 0 5px 0 #000000, 0 14px 34px rgba(0,0,0,0.95);
   }
-  .kWord { display: inline-block; padding: 0 6px; border-radius: 10px; transition: none; }
+  .kWord { display: inline-block; padding: 2px 10px; border-radius: 14px; transition: none; }
   .kWord.hot {
     background: linear-gradient(135deg, var(--highlight, #fde047), var(--accent, #ff7900));
-    color: #110804;
-    transform: scale(1.08);
+    color: #0b0610;
+    -webkit-text-stroke: 0px transparent;
+    text-shadow: none;
+    padding: 2px 18px;
+    box-shadow: 0 10px 28px rgba(0,0,0,0.85), 0 0 34px var(--accentGlow, rgba(255,140,0,0.75));
+    transform: scale(1.16) rotate(-2deg);
   }
 
   /* Bottom Pricing & CTA Card */
@@ -479,16 +490,16 @@
     bottom: 72px;
     display: flex;
     flex-direction: column;
-    gap: 15px;
+    gap: 14px;
     align-items: center;
   }
   #priceCard {
     width: 100%;
-    padding: 20px 32px;
+    padding: 18px 34px;
     border-radius: 32px;
-    background: linear-gradient(145deg, rgba(12,8,20,0.95), rgba(26,14,32,0.94));
+    background: linear-gradient(145deg, rgba(10,6,20,0.96), rgba(28,14,38,0.95));
     border: 3px solid var(--highlight, #fde047);
-    box-shadow: 0 24px 60px rgba(0,0,0,0.85);
+    box-shadow: 0 24px 64px rgba(0,0,0,0.90), 0 0 38px var(--accentGlow, rgba(255,140,0,0.38));
     display: flex;
     align-items: center;
     justify-content: space-between;
@@ -507,13 +518,15 @@
     box-shadow: 0 0 12px #ef4444;
   }
   #offerPriceText {
-    font-family: 'Oswald', 'Montserrat', sans-serif;
-    font-size: 74px;
+    font-family: 'Anton', 'Oswald', 'Montserrat', sans-serif;
+    font-size: 92px;
     font-weight: 700;
-    line-height: 1;
-    background: linear-gradient(135deg, #ffffff, var(--highlight, #fde047));
+    letter-spacing: 1px;
+    line-height: 0.96;
+    background: linear-gradient(180deg, #ffffff 12%, var(--highlight, #fde047) 58%, var(--accent, #ff7900) 100%);
     -webkit-background-clip: text;
     -webkit-text-fill-color: transparent;
+    filter: drop-shadow(0 6px 0 rgba(0,0,0,0.95)) drop-shadow(0 0 24px var(--accentGlow, rgba(255,140,0,0.45)));
   }
   #trustRow { display: flex; gap: 14px; flex-wrap: wrap; justify-content: center; }
   .trustPill {
@@ -583,6 +596,38 @@
     pointer-events: none;
     mix-blend-mode: overlay;
   }
+  #filmVignette {
+    position: absolute;
+    inset: 0;
+    z-index: 7;
+    pointer-events: none;
+    background: radial-gradient(circle at 50% 47%, transparent 48%, rgba(0,0,0,0.70) 100%);
+  }
+  #anamorphicFlare {
+    position: absolute;
+    left: -10%;
+    top: 44%;
+    width: 120%;
+    height: 14px;
+    border-radius: 99px;
+    background: linear-gradient(90deg, transparent 5%, rgba(56,189,248,0.85) 35%, #ffffff 50%, rgba(253,224,71,0.85) 65%, transparent 95%);
+    filter: blur(5px);
+    opacity: 0;
+    z-index: 15;
+    pointer-events: none;
+    mix-blend-mode: screen;
+  }
+  .cineBar {
+    position: absolute;
+    left: 0;
+    right: 0;
+    height: 0px;
+    background: #000000;
+    z-index: 14;
+    pointer-events: none;
+  }
+  #cineBarTop { top: 0; }
+  #cineBarBot { bottom: 0; }
 </style>
 </head>
 <body>
@@ -590,6 +635,10 @@
   <div id="bgBlurWrap"><canvas id="bgBlurCanvas" width="270" height="480"></canvas></div>
   <div id="bgShade"></div>
   <canvas id="fxCanvas" width="1080" height="1920"></canvas>
+  <div id="filmVignette"></div>
+  <div id="anamorphicFlare"></div>
+  <div id="cineBarTop" class="cineBar"></div>
+  <div id="cineBarBot" class="cineBar"></div>
 
   <div id="camRig">
     <div id="outgoingCard" class="cinemaCard" style="display:none">
@@ -666,7 +715,7 @@
     <div id="headlineWrap">
       <div id="kickerBadge">FLASH OFFER</div>
       <div id="mainTitle">YAGA SPECIAL DEAL</div>
-      <div id="subTitle">Sendurai · Fast Dispatch</div>
+      <div id="subTitle">Flash Delivery · Cash on Delivery</div>
     </div>
 
     <div id="discountRing"></div>
@@ -694,7 +743,7 @@
         </svg>
         <span>Order WhatsApp: +91 97876 08569</span>
       </div>
-      <div id="footerLine">yagagroup.vercel.app · Sendurai, Dindigul</div>
+      <div id="footerLine">yagagroup.vercel.app · All-India Fast Delivery</div>
     </div>
   </div>
 
@@ -735,7 +784,21 @@
     return x < 0.5 ? 4*x*x*x : 1 - Math.pow(-2*x + 2, 3)/2;
   };
 
-  const TRANSITION_MODES = ["whip_left", "circle_iris", "diag_slice", "whip_right", "card_flip_3d", "zoom_punch_portal"];
+  const ALL_TRANSITIONS = [
+    "whip_left",
+    "circle_iris",
+    "diag_slice",
+    "whip_right",
+    "card_flip_3d",
+    "zoom_crash_portal",
+    "whip_up",
+    "split_shutter",
+    "flash_prism_rgb",
+    "curtain_split",
+  ];
+  let ACTIVE_TRANSITIONS = [...ALL_TRANSITIONS];
+  let ACT2_LAYOUTS = ["bento", "diag", "cascade"];
+  let COLOR_GRADE = "contrast(1.12) saturate(1.22)";
   let JOB = null;
   let CUT_TIMES = [];
   let PARTICLES = [];
@@ -746,6 +809,25 @@
   let FLARE_SPRITE = null;
   let LAST_BLUR_SRC = "";
   const BLUR_CACHE = new Map();
+
+  function mulberry32(seed) {
+    let a = (Number(seed) || Date.now()) >>> 0;
+    return function() {
+      a |= 0;
+      a = (a + 0x6D2B79F5) | 0;
+      let t = Math.imul(a ^ (a >>> 15), 1 | a);
+      t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+      return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+    };
+  }
+  function seededShuffle(arr, rng) {
+    const copy = [...arr];
+    for (let i = copy.length - 1; i > 0; i--) {
+      const j = Math.floor(rng() * (i + 1));
+      [copy[i], copy[j]] = [copy[j], copy[i]];
+    }
+    return copy;
+  }
 
   function updateBlurredBg(src) {
     if (!src || src === LAST_BLUR_SRC) return;
@@ -844,13 +926,33 @@
     root.setProperty("--accentGlow", (th.accent || "#ff7900") + "66");
 
     const mainTitle = document.getElementById("mainTitle");
-    if (sk.typographyStyle === "editorial_serif") {
+    if (sk.typographyStyle === "hollywood_impact") {
+      mainTitle.style.fontFamily = "'Anton', 'Bebas Neue', 'Oswald', 'Noto Sans Tamil', sans-serif";
+      mainTitle.style.fontSize = "68px";
+      mainTitle.style.letterSpacing = "2px";
+    } else if (sk.typographyStyle === "editorial_serif") {
       mainTitle.style.fontFamily = "'Playfair Display', 'Noto Sans Tamil', serif";
     } else if (sk.typographyStyle === "flash_bold") {
-      mainTitle.style.fontFamily = "'Oswald', 'Noto Sans Tamil', sans-serif";
+      mainTitle.style.fontFamily = "'Oswald', 'Anton', 'Noto Sans Tamil', sans-serif";
     } else if (sk.typographyStyle === "tech_clean") {
       mainTitle.style.fontFamily = "'Space Grotesk', 'Noto Sans Tamil', sans-serif";
+    } else {
+      mainTitle.style.fontFamily = "'Montserrat', 'Noto Sans Tamil', sans-serif";
     }
+
+    // Per-render seeded randomization of transitions, Act 2 layouts & cinema LUT grade
+    const rng = mulberry32(job.effectSeed || Date.now());
+    ACTIVE_TRANSITIONS = seededShuffle(ALL_TRANSITIONS, rng);
+    ACT2_LAYOUTS = seededShuffle(["bento", "diag", "cascade"], rng);
+    const luts = [
+      "contrast(1.14) saturate(1.24)",
+      "contrast(1.16) saturate(1.18) hue-rotate(-5deg)",
+      "contrast(1.12) saturate(1.28) sepia(0.08)",
+      "contrast(1.15) saturate(1.22) brightness(1.03)",
+    ];
+    COLOR_GRADE = sk.cameraMotion === "drone_orbital_glide" || sk.cameraMotion === "cinematic_rack_focus"
+      ? "contrast(1.11) saturate(1.20) sepia(0.08)"
+      : luts[Math.floor(rng() * luts.length)];
 
     const shopWord = job.candidate.shop === "wholesale" ? "YAGA WHOLESALE" : "YAGA'S MART";
     setText(document.getElementById("cornerBrandSub"), shopWord);
@@ -1001,10 +1103,32 @@
     const callL = document.getElementById("calloutLeft");
     const callR = document.getElementById("calloutRight");
 
-    // 5-Act Layout Story Arc across 30s+
-    const showBento = items.length >= 2 && t >= 8.5 && t < 13.5;
-    const showDiag = items.length >= 2 && t >= 13.5 && t < 18.5;
-    const showCascade = items.length >= 2 && t >= 18.5 && t < 24.0;
+    // 5-Act Randomized Story Arc across 30s+ (shuffled per render via ACT2_LAYOUTS)
+    let act2Mode = "";
+    if (items.length >= 2 && t >= 8.5 && t < 13.5) act2Mode = ACT2_LAYOUTS[0];
+    else if (items.length >= 2 && t >= 13.5 && t < 18.5) act2Mode = ACT2_LAYOUTS[1];
+    else if (items.length >= 2 && t >= 18.5 && t < 24.0) act2Mode = ACT2_LAYOUTS[2];
+
+    const showBento = act2Mode === "bento";
+    const showDiag = act2Mode === "diag";
+    const showCascade = act2Mode === "cascade";
+    const slotStart = t < 13.5 ? 8.5 : (t < 18.5 ? 13.5 : 18.5);
+
+    // Cinema letterbox bars + Anamorphic optical flare on hook & cuts
+    const barHeight = (t < 0.95 || t >= dur - 5.2 || sk.cameraMotion === "anamorphic_dolly_push")
+      ? Math.round(lerp(56, 26, Math.abs(Math.sin(t * 0.45))))
+      : (act2Mode ? 0 : 24);
+    document.getElementById("cineBarTop").style.height = barHeight + "px";
+    document.getElementById("cineBarBot").style.height = barHeight + "px";
+
+    const flareEl = document.getElementById("anamorphicFlare");
+    if (t < 0.95 || dtCut < 0.45) {
+      const fk = t < 0.95 ? easeOutExpo(1 - Math.abs(t - 0.42) / 0.55) : Math.pow(1 - dtCut / 0.45, 2);
+      flareEl.style.opacity = clamp(fk * 0.85).toFixed(3);
+      flareEl.style.transform = `translateY(${((cutIdx % 3 - 1) * 140).toFixed(0)}px) scaleX(${lerp(0.6, 1.35, 1 - fk).toFixed(2)})`;
+    } else {
+      flareEl.style.opacity = "0";
+    }
 
     // Beat flash + cut impact camera punch
     let shakeX = 0, shakeY = 0, flashOp = 0;
@@ -1031,7 +1155,7 @@
       callR.style.display = "none";
       bentoWrap.style.display = "grid";
 
-      const bu = t - 8.5;
+      const bu = Math.max(0, t - slotStart);
       const focusIdx = Math.floor(bu / 1.25) % 4;
       [0, 1, 2, 3].forEach((idx) => {
         const it = items[idx % items.length];
@@ -1055,7 +1179,7 @@
       callR.style.display = "none";
       diagWrap.style.display = "block";
 
-      const du = clamp((t - 13.5) / 5.0);
+      const du = clamp((t - slotStart) / 5.0);
       const itemA = items[1 % items.length];
       const itemB = items[2 % items.length];
       setImg(document.getElementById("diagImgA"), itemA.dataUrl);
@@ -1064,7 +1188,7 @@
       setText(document.getElementById("diagTagB"), itemB.price ? `${itemB.title.slice(0, 18)} · ₹${itemB.price}` : itemB.title.slice(0, 22));
       document.getElementById("diagImgA").style.transform = `scale(${lerp(1.20, 1.05, du).toFixed(3)}) translateX(${lerp(-26, 26, du).toFixed(1)}px)`;
       document.getElementById("diagImgB").style.transform = `scale(${lerp(1.05, 1.22, du).toFixed(3)}) translateX(${lerp(26, -26, du).toFixed(1)}px)`;
-      diagWrap.style.transform = `translate3d(${shakeX.toFixed(1)}px, ${shakeY.toFixed(1)}px, 0) scale(${lerp(0.94, 1.02, easeOutExpo(clamp((t - 13.5) / 0.42))).toFixed(3)})`;
+      diagWrap.style.transform = `translate3d(${shakeX.toFixed(1)}px, ${shakeY.toFixed(1)}px, 0) scale(${lerp(0.94, 1.02, easeOutExpo(clamp((t - slotStart) / 0.42))).toFixed(3)})`;
     } else if (showCascade) {
       outCard.style.display = "none";
       inCard.style.display = "none";
@@ -1076,7 +1200,7 @@
       cascadeWrap.style.display = "flex";
 
       // True 3D Coverflow Rotation across the 3 cards every ~1.8s
-      const cu = t - 18.5;
+      const cu = Math.max(0, t - slotStart);
       const frontSlot = Math.floor(cu / 1.8) % 3;
       [0, 1, 2].forEach((idx) => {
         const it = items[(idx + 1) % items.length];
@@ -1117,20 +1241,41 @@
         callR.style.transform = `scale(${pinP.toFixed(3)}) translateX(${lerp(60, 0, pinP).toFixed(1)}px)`;
       }
 
-      // True 0.40s overlapping transitions
-      const trWindow = 0.40;
+      // True 0.42s overlapping Hollywood transitions (randomized order per render)
+      const trWindow = 0.42;
       const inTransition = t >= 0.95 && cutIdx > 0 && dtCut < trWindow;
-      const trMode = TRANSITION_MODES[cutIdx % TRANSITION_MODES.length];
+      const trMode = ACTIVE_TRANSITIONS[cutIdx % ACTIVE_TRANSITIONS.length];
       const tp = easeOutExpo(dtCut / trWindow);
 
-      // Distinct camera motion for ALL 5 Editing Skills
+      // Distinct camera motion for ALL 8 Cinema Editing Skills
       const dir = cutIdx % 2 === 0 ? 1 : -1;
       let camScale = 1.0, imgScale = 1.06, rotY = 0, rotX = 0, rotZ = 0, tx = 0, ty = 0, imgTx = 0, imgTy = 0, clip = "none", blur = 0;
 
       if (isHookBlur) {
-        camScale = lerp(1.36, 1.08, easeOutExpo(t / 0.95));
-        imgScale = lerp(1.24, 1.06, easeOutExpo(t / 0.95));
-        blur = lerp(14, 0, clamp(t / 0.85));
+        camScale = lerp(1.42, 1.08, easeOutExpo(t / 0.95));
+        imgScale = lerp(1.28, 1.06, easeOutExpo(t / 0.95));
+        blur = lerp(16, 0, clamp(t / 0.85));
+      } else if (sk.cameraMotion === "anamorphic_dolly_push") {
+        // IMAX Anamorphic Blockbuster: Deep dolly crash-in + silky horizon tilt
+        const ramp = easeOutExpo(u);
+        camScale = lerp(1.28, 1.04, ramp) + beatPulse * 0.03;
+        imgScale = lerp(1.06, 1.24, easeInOut(u));
+        rotY = dir * lerp(-4.5, 4.5, u);
+        rotZ = dir * lerp(2.2, -0.8, ramp);
+      } else if (sk.cameraMotion === "glitch_whip_slam") {
+        // Cyber Glitch Trailer Slam: Snappy speed-ramp slams + Dutch snap
+        const ramp = easeOutExpo(u);
+        camScale = lerp(1.32, 1.0, ramp) + beatPulse * 0.048;
+        imgScale = dir > 0 ? lerp(1.30, 1.04, ramp) : lerp(1.04, 1.28, ramp);
+        rotZ = dir * lerp(4.8, 0, ramp);
+        rotY = dir * lerp(8, -3, ramp);
+      } else if (sk.cameraMotion === "cinematic_rack_focus") {
+        // Hollywood Golden Slow-Mo: Optical rack-focus settle + float glide
+        camScale = lerp(1.02, 1.10, easeInOut(u));
+        imgScale = lerp(1.16, 1.03, easeOutExpo(u));
+        rotY = dir * lerp(-6, 6, easeInOut(u));
+        rotX = lerp(3.5, -2.2, u);
+        blur = u < 0.25 ? lerp(6, 0, u / 0.25) : 0;
       } else if (sk.cameraMotion === "drone_orbital_glide") {
         // Luxury Velvet: 3D figure-8 orbital arc
         camScale = lerp(1.01, 1.07, u);
@@ -1171,12 +1316,17 @@
           outCard.style.transform = `translate3d(${(-1150 * tp).toFixed(1)}px, 0, 0) rotate(${(-5 * tp).toFixed(1)}deg)`;
           outCard.style.filter = `blur(${(14 * tp).toFixed(1)}px)`;
           tx = lerp(1150, 0, tp);
-          blur = 14 * (1 - tp);
+          blur = Math.max(blur, 14 * (1 - tp));
         } else if (trMode === "whip_right") {
           outCard.style.transform = `translate3d(${(1150 * tp).toFixed(1)}px, 0, 0) rotate(${(5 * tp).toFixed(1)}deg)`;
           outCard.style.filter = `blur(${(14 * tp).toFixed(1)}px)`;
           tx = lerp(-1150, 0, tp);
-          blur = 14 * (1 - tp);
+          blur = Math.max(blur, 14 * (1 - tp));
+        } else if (trMode === "whip_up") {
+          outCard.style.transform = `translate3d(0, ${(-1400 * tp).toFixed(1)}px, 0) scale(${lerp(1, 0.9, tp).toFixed(2)})`;
+          outCard.style.filter = `blur(${(14 * tp).toFixed(1)}px)`;
+          ty = lerp(1200, 0, tp);
+          blur = Math.max(blur, 14 * (1 - tp));
         } else if (trMode === "circle_iris") {
           outCard.style.transform = `scale(${lerp(1, 0.92, tp).toFixed(3)})`;
           clip = `circle(${Math.round(tp * 135)}% at 50% 50%)`;
@@ -1184,6 +1334,14 @@
           outCard.style.transform = `scale(1)`;
           const d = Math.round(tp * 220);
           clip = `polygon(0 0, ${d}% 0, ${Math.max(0, d - 120)}% 100%, 0 100%)`;
+        } else if (trMode === "split_shutter") {
+          outCard.style.transform = `scale(${lerp(1, 1.08, tp).toFixed(3)})`;
+          const gap = Math.round(tp * 52);
+          clip = `inset(${Math.max(0, 50 - gap)}% 0 ${Math.max(0, 50 - gap)}% 0)`;
+        } else if (trMode === "curtain_split") {
+          outCard.style.transform = `scale(${lerp(1, 0.94, tp).toFixed(3)})`;
+          const side = Math.max(0, Math.round((1 - tp) * 50));
+          clip = `inset(0 ${side}% 0 ${side}%)`;
         } else if (trMode === "card_flip_3d") {
           if (tp < 0.5) {
             outCard.style.opacity = "1";
@@ -1194,6 +1352,10 @@
             inCard.style.opacity = "1";
             rotY = lerp(90, 0, (tp - 0.5) * 2);
           }
+        } else if (trMode === "flash_prism_rgb") {
+          outCard.style.transform = `scale(${lerp(1, 1.4, tp).toFixed(3)})`;
+          outCard.style.opacity = String(1 - tp);
+          camScale = lerp(1.36, camScale, tp);
         } else {
           outCard.style.transform = `scale(${lerp(1, 1.85, tp).toFixed(3)})`;
           outCard.style.opacity = String(1 - tp);
@@ -1201,11 +1363,11 @@
           camScale = lerp(0.74, camScale, tp);
         }
 
-        if (dtCut < 0.22 && !isFullBleed && sk.cameraMotion !== "steady_showcase") {
+        if ((dtCut < 0.24 || sk.cameraMotion === "glitch_whip_slam") && !isFullBleed && sk.cameraMotion !== "steady_showcase") {
           rgbWrap.style.display = "block";
           setImg(document.getElementById("rgbRed"), activeItem.dataUrl);
           setImg(document.getElementById("rgbCyan"), activeItem.dataUrl);
-          const off = (1 - dtCut / 0.22) * 24;
+          const off = dtCut < 0.24 ? (1 - dtCut / 0.24) * 26 : beatPulse * 10;
           document.getElementById("rgbRed").style.transform = `translate(${(-off).toFixed(1)}px, 0)`;
           document.getElementById("rgbCyan").style.transform = `translate(${off.toFixed(1)}px, 0)`;
         } else {
@@ -1221,10 +1383,7 @@
       inCard.style.filter = blur > 0.3 ? `blur(${blur.toFixed(1)}px)` : "none";
       inCard.style.transform = `translate3d(${(tx + shakeX).toFixed(1)}px, ${(ty + shakeY).toFixed(1)}px, 0) rotate(${rotZ.toFixed(2)}deg) rotateY(${rotY.toFixed(2)}deg) rotateX(${rotX.toFixed(2)}deg) scale(${camScale.toFixed(3)})`;
       document.getElementById("inImg").style.transform = `translate3d(${imgTx.toFixed(1)}px, ${imgTy.toFixed(1)}px, 0) scale(${imgScale.toFixed(3)})`;
-      document.getElementById("inImg").style.filter =
-        sk.cameraMotion === "drone_orbital_glide"
-          ? "contrast(1.06) saturate(1.14) sepia(0.06)"
-          : "contrast(1.08) saturate(1.16)";
+      document.getElementById("inImg").style.filter = COLOR_GRADE;
       document.getElementById("bgBlurWrap").style.transform = `scale(${(1.22 + (1.08 - camScale) * 0.5).toFixed(3)}) rotate(${(-rotY * 0.45).toFixed(2)}deg)`;
       inCard.querySelector(".cardSheen").style.transform = `translateX(${lerp(-125, 145, u).toFixed(1)}%)`;
     }
@@ -1252,7 +1411,7 @@
       setText(actPill, showBento ? "BENTO PICKS" : (showCascade ? "3D SHOWCASE" : (showDiag ? "2-UP COMPARE" : `PICK ${(cutIdx % items.length) + 1} OF ${items.length}`)));
       setText(kicker, showBento ? "4-IN-1 MEGA DEALS" : (showCascade ? "TOP TRENDING COLLECTION" : (showDiag ? "SIDE-BY-SIDE FLASH" : `TRENDING · ${displayItem.category.toUpperCase()}`)));
       setText(titleEl, (showBento || showDiag || showCascade) ? `${hero.category.toUpperCase()} DEALS` : displayItem.title.toUpperCase());
-      setText(subEl, `${items.length} Handpicked Offers · Sendurai`);
+      setText(subEl, `${items.length} Handpicked Offers · Cash on Delivery`);
     } else {
       setText(actPill, "ORDER NOW");
       setText(kicker, "LIMITED STOCK · FAST DELIVERY");

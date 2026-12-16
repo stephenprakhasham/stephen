@@ -1263,6 +1263,32 @@ async function testDailyReelsAutoPost(audioMixer, cloudinary, metaSocial, skills
   checkEqual("Video Skills assigns neon_hyper_cut to RC Toys", skToy.id, "neon_hyper_cut");
   checkEqual("Video Skills assigns wholesale_catalogue to wholesale items", skWholesale.id, "wholesale_catalogue");
 
+  const skRand = skills.selectVideoEditingSkill({
+    title: "Random Test Product",
+    category: "Deals",
+    shop: "hot_deals",
+    kind: "product",
+    price: 299,
+    mrp: 599,
+    skillOverride: "random",
+    recentSkillIds: [
+      "neon_hyper_cut",
+      "luxury_velvet",
+      "tech_macro_grid",
+      "mega_flash_urgency",
+      "cyber_glitch_trailerslam",
+      "hollywood_golden_slowmo",
+    ],
+  });
+  checkEqual("Random skill skips recent skills and selects unplayed Hollywood skill", skRand.id, "imax_anamorphic_blockbuster");
+
+  const tanglishNoLoc = audioMixer.buildFallbackVoiceScript({ title: "Smart Watch", category: "Tech", shop: "hot_deals", price: 499, mrp: 999 }, []);
+  const tamilNoLoc = audioMixer.buildNativeTamilReelScript({ title: "Smart Watch", category: "Tech", shop: "hot_deals", price: 499, mrp: 999 }, []);
+  check(
+    "Voiceover scripts omit Sendurai at the start and end",
+    !/sendurai/i.test(tanglishNoLoc) && !tamilNoLoc.includes("செந்துறை")
+  );
+
   const song1 = { id: "s1", title: "Kuthu 1", publicId: "yaga-audio/k1", secureUrl: "https://res.cloudinary.com/demo/video/upload/k1.mp3", active: true, createdAt: 100 };
   const song2 = { id: "s2", title: "Melody 2", publicId: "yaga-audio/m2", secureUrl: "https://res.cloudinary.com/demo/video/upload/m2.mp3", active: true, createdAt: 200 };
   const songPicked = reels.pickNextReelSong([song2, song1], { ...s, songMode: "auto_rotate" }, [{ dryRun: false, songPublicId: "yaga-audio/m2" }]);

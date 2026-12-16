@@ -64,6 +64,10 @@ export async function GET(req: Request) {
     getPreparedReel(),
   ]);
   const nextCandidate = pickNextReelCandidate(candidates, settings.sourceMode, history);
+  const recentSkillIds = history
+    .filter((h) => !h.dryRun && h.skillId)
+    .slice(0, 3)
+    .map((h) => h.skillId as string);
   const predictedSkill = nextCandidate
     ? selectVideoEditingSkill({
         title: nextCandidate.title,
@@ -72,8 +76,9 @@ export async function GET(req: Request) {
         kind: nextCandidate.kind,
         price: nextCandidate.price,
         mrp: nextCandidate.mrp,
-        skillOverride: settings.skillPreset || "auto",
+        skillOverride: settings.skillPreset || "random",
         logoOverride: settings.logoVariant || "auto",
+        recentSkillIds,
       })
     : null;
   const nextSong = pickNextReelSong(songs, settings, history);
@@ -217,7 +222,7 @@ export async function POST(req: Request) {
         };
     const script = next
       ? await generatePromoVoiceScript(heroSummary, [], false)
-      : "Vanakkam Sendurai! YAGA'S MART-il inraiya Mega Flash Offer! Cash on Delivery vasadhiyudan udanadiyaga WhatsApp number 97876 08569-il order pannunga!";
+      : "Vanakkam! YAGA'S MART-il inraiya Mega Flash Offer! Cash on Delivery vasadhiyudan udanadiyaga WhatsApp number 97876 08569-il order pannunga!";
     const tamilScript = buildNativeTamilReelScript(heroSummary, []);
     const voiceRes = await synthesizeReelVoiceoverAudio({
       script,

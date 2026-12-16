@@ -37,11 +37,11 @@ export function buildFallbackVoiceScript(
     .join(", ");
 
   return [
-    `Vanakkam Sendurai! YAGA'S MART-il inraiya Mega Flash Offer!`,
+    `Vanakkam! YAGA'S MART-il inraiya Mega Flash Offer!`,
     `${hero.title}, ${pricePart}!`,
     bestPct >= 5 ? `${bestPct} percent varai adhigapatcha thallupadi!` : "",
     extraNames ? `Melum ${extraNames} ellam best price-il ready stock!` : "",
-    `Cash on Delivery vasadhiyudan, udanadiyaga WhatsApp number ${STORE_PHONE_SPEECH}-il order pannunga! YAGA GROUP, Sendurai.`,
+    `Cash on Delivery vasadhiyudan, udanadiyaga WhatsApp number ${STORE_PHONE_SPEECH}-il order pannunga! YAGA GROUP.`,
   ]
     .filter(Boolean)
     .join(" ");
@@ -78,11 +78,11 @@ export function buildNativeTamilReelScript(
   const shopLabel = hero.shop === "wholesale" ? "யாகா ஹோல்சேல்" : "யாகாஸ் மார்ட்";
 
   return [
-    `வணக்கம் செந்துறை! ${shopLabel} இல் இன்றைய மெகா ஃபிளாஷ் ஆஃபர்!`,
+    `வணக்கம்! ${shopLabel} இல் இன்றைய மெகா ஃபிளாஷ் ஆஃபர்!`,
     `${cleanTitle}, ${pricePart}!`,
     bestPct >= 5 ? `${bestPct} சதவீதம் வரை அதிரடி தள்ளுபடி!` : "",
     extraNames ? `மேலும் ${extraNames} எல்லாம் ரெடி ஸ்டாக்கில் இருக்கு!` : "",
-    `Cash on Delivery வசதியுடன், உடனடியாக வாட்ஸ்அப் நம்பர் ${STORE_PHONE_SPEECH} இல் ஆர்டர் பண்ணுங்க! யாகா குரூப், செந்துறை.`,
+    `Cash on Delivery வசதியுடன், உடனடியாக வாட்ஸ்அப் நம்பர் ${STORE_PHONE_SPEECH} இல் ஆர்டர் பண்ணுங்க! யாகா குரூப்.`,
   ]
     .filter(Boolean)
     .join(" ");
@@ -112,7 +112,8 @@ export async function generatePromoVoiceScript(
     .join("; ");
 
   const prompt = [
-    "Write a high-energy 20-second promo voiceover script (about 42-50 words) in natural spoken Tanglish (Tamil words in English letters + crisp English product names) for YAGA'S MART, Sendurai, Dindigul.",
+    "Write a high-energy 20-second promo voiceover script (about 42-50 words) in natural spoken Tanglish (Tamil words in English letters + crisp English product names) for YAGA'S MART.",
+    "Do NOT mention Sendurai or any city name at the start or end — start directly with a punchy 'Vanakkam!' hook.",
     "Must sound like a friendly, punchy Tamil Reels anchor. Strictly use ONLY the real products & prices below — do not invent prices.",
     `Featured items: ${productLines}`,
     `Call to action: Order on WhatsApp ${STORE_PHONE_SPEECH}, website yagagroup.vercel.app, Cash on Delivery available.`,

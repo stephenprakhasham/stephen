@@ -47,7 +47,17 @@ interface ReelsSettings {
   songMode?: "auto_rotate" | "pin_song" | "built_in";
   pinnedSongId?: string;
   themePreset?: "auto_rotate" | "royal_gold" | "cyber_emerald" | "crimson_luxe" | "midnight_cyan";
-  skillPreset?: "auto" | "neon_hyper_cut" | "luxury_velvet" | "tech_macro_grid" | "mega_flash_urgency" | "wholesale_catalogue";
+  skillPreset?:
+    | "auto"
+    | "random"
+    | "neon_hyper_cut"
+    | "luxury_velvet"
+    | "tech_macro_grid"
+    | "mega_flash_urgency"
+    | "wholesale_catalogue"
+    | "imax_anamorphic_blockbuster"
+    | "cyber_glitch_trailerslam"
+    | "hollywood_golden_slowmo";
   logoVariant?: "auto" | "royal_crest" | "neon_crest" | "minimal_luxe";
   voiceEnabled?: boolean;
   voiceName?: "Kore" | "Puck" | "Aoede" | "Fenrir";
@@ -672,23 +682,27 @@ export function ReelsAutoPostPanel() {
             <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "10px" }}>
               <label style={{ display: "grid", gap: "4px", fontSize: "13px" }}>
                 <span>Video Editing Skill Profile</span>
-                <select
-                  value={settings.skillPreset || "auto"}
-                  onChange={(e) =>
-                    setSettings({
-                      ...settings,
-                      skillPreset: e.target.value as ReelsSettings["skillPreset"],
-                    })
-                  }
-                  style={{ padding: "8px", borderRadius: "8px", border: "1px solid #d1d5db" }}
-                >
-                  <option value="auto">Auto-Select Best Skill (AI Director)</option>
-                  <option value="neon_hyper_cut">Neon Hyper-Cut (Fast Beats · Shake)</option>
-                  <option value="luxury_velvet">Luxury Velvet Showcase (Drone · Gold)</option>
-                  <option value="tech_macro_grid">Tech Macro Grid (Split Screen · Cyan)</option>
-                  <option value="mega_flash_urgency">Mega Flash Urgency (Discount Slam)</option>
-                  <option value="wholesale_catalogue">Wholesale Trade Reel (B2B Grid)</option>
-                </select>
+                  <select
+                    value={settings.skillPreset || "random"}
+                    onChange={(e) =>
+                      setSettings({
+                        ...settings,
+                        skillPreset: e.target.value as ReelsSettings["skillPreset"],
+                      })
+                    }
+                    style={{ padding: "8px", borderRadius: "8px", border: "1px solid #d1d5db" }}
+                  >
+                    <option value="random">Random Hollywood Mix (Rotate All Skills)</option>
+                    <option value="auto">Auto-Match Product Category (AI Director)</option>
+                    <option value="imax_anamorphic_blockbuster">IMAX Anamorphic Blockbuster (2.39:1 Flare)</option>
+                    <option value="cyber_glitch_trailerslam">Cyber Glitch Trailer Slam (RGB · Speed Ramp)</option>
+                    <option value="hollywood_golden_slowmo">Hollywood Golden Slow-Mo (Rack Focus · Gold)</option>
+                    <option value="neon_hyper_cut">Neon Hyper-Cut (Fast Beats · Shake)</option>
+                    <option value="luxury_velvet">Luxury Velvet Showcase (Drone · Gold)</option>
+                    <option value="tech_macro_grid">Tech Macro Grid (Split Screen · Cyan)</option>
+                    <option value="mega_flash_urgency">Mega Flash Urgency (Discount Slam)</option>
+                    <option value="wholesale_catalogue">Wholesale Trade Reel (B2B Grid)</option>
+                  </select>
               </label>
               <label style={{ display: "grid", gap: "4px", fontSize: "13px" }}>
                 <span>YAGA Brand Logo Style</span>
