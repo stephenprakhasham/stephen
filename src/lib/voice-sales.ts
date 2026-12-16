@@ -14,6 +14,7 @@ import {
   classifyTamilCustomerReply,
   formatApprovedInr,
   getVoiceProvider,
+  getVoiceTelephonyReadiness,
   type TamilReplyClassification,
   type TamilReplyOrderContext,
   type VoiceCallScenario,
@@ -239,7 +240,11 @@ function sanitizeVoiceConfig(raw?: Partial<VoiceConfig> | null): VoiceConfig {
   const safeStart = Number.isFinite(start) ? Math.max(6, Math.min(21, Math.round(start))) : 9;
   const safeEnd = Number.isFinite(end) ? Math.max(safeStart + 1, Math.min(22, Math.round(end))) : 20;
   const provider: VoiceProviderId =
-    raw?.provider === "sarvam" || raw?.provider === "vapi" || raw?.provider === "retell"
+    raw?.provider === "bolna" ||
+    raw?.provider === "exotel" ||
+    raw?.provider === "sarvam" ||
+    raw?.provider === "vapi" ||
+    raw?.provider === "retell"
       ? raw.provider
       : "mock";
 
@@ -730,6 +735,160 @@ export async function simulateMockCallForOrder(
   });
 }
 
+export async function resolveOrderContextByProviderCallId(
+  providerCallId: string
+): Promise<{ orderId: string; callId: string; provider: VoiceProviderId } | null> {
+  const clean = String(providerCallId || "").trim();
+  if (!clean) return null;
+  return activeStorage.get<{ orderId: string; callId: string; provider: VoiceProviderId }>(
+    `voice/calls/${safeKey(clean)}`
+  );
+}
+
+/**
+ * Places a real outbound mobile call through an enabled Stage B trial telephony
+ * provider (`bolna` 2-way Tamil AI or `exotel` IVR + Chirp 3 HD). Always guarded
+ * off unless `VOICE_CALLS_ENABLED === "true"`.
+ */
+export async function dispatchRealMobileVoiceCall(
+  orderId: string,
+  options: {
+    provider?: VoiceProviderId;
+    overridePhone?: string;
+    allowMissingConsentOverride?: boolean;
+    nowMs?: number;
+    mode?: VoiceCallLog["mode"];
+  } = {}
+): Promise<{
+  ok: boolean;
+  provider?: VoiceProviderId;
+  providerCallId?: string;
+  phoneMasked?: string;
+  reason?: string;
+  callLog?: VoiceCallLog;
+}> {
+  if (!isValidOrderId(orderId)) {
+    return { ok: false, reason: "invalid_order_id" };
+  }
+
+  const config = await getVoiceConfig();
+  const chosenProvider: VoiceProviderId =
+    options.provider && options.provider !== "mock"
+      ? options.provider
+      : config.provider !== "mock"
+      ? config.provider
+      : "bolna";
+
+  if (process.env.VOICE_CALLS_ENABLED !== "true") {
+    return {
+      ok: false,
+      provider: chosenProvider,
+      reason: 'Real outbound calls are locked off (set VOICE_CALLS_ENABLED="true" in Vercel).',
+    };
+  }
+
+  const enqueue = await enqueueOrderForVoiceCall(orderId, {
+    nowMs: options.nowMs,
+    allowMissingConsentOverride: options.allowMissingConsentOverride ?? true,
+    allowExistingOrderStatus: true,
+    forceRequeue: true,
+  });
+  if (!enqueue.ok || !enqueue.item) {
+    return { ok: false, provider: chosenProvider, reason: enqueue.reason || "enqueue_failed" };
+  }
+
+  const qItem = enqueue.item;
+  const targetPhone = normalizeIndianPhone(options.overridePhone || qItem.customerPhone);
+  if (!targetPhone) {
+    return { ok: false, provider: chosenProvider, reason: "invalid_phone" };
+  }
+  const masked = maskPhoneNumber(targetPhone);
+  const nowMs = options.nowMs ?? Date.now();
+  const callId = `vc_${crypto.randomUUID().replace(/-/g, "").slice(0, 14)}`;
+
+  const provider = getVoiceProvider(chosenProvider);
+  const res = await provider.createOutboundCall({
+    callId,
+    orderId,
+    orderReference: `#${orderId.slice(0, 8)}`,
+    customerName: qItem.customerName,
+    customerPhone: targetPhone,
+    phoneMasked: masked,
+    customerAddress: qItem.customerAddress,
+    productSummary: qItem.productSummary,
+    approvedOrderTotal: qItem.approvedOrderTotal,
+    currency: "INR",
+  });
+
+  if (res.status === "failed") {
+    const failedOutcome = await applyCallOutcome({
+      orderId,
+      callId,
+      eventId: `ev_${callId}`,
+      provider: chosenProvider,
+      providerCallId: res.providerCallId,
+      outcome: "failed",
+      summary: res.error || "Outbound mobile call failed to start",
+      mode: options.mode || "simulator",
+      nowMs,
+    });
+    return {
+      ok: false,
+      provider: chosenProvider,
+      reason: res.error || "Outbound call failed",
+      callLog: failedOutcome.callLog,
+    };
+  }
+
+  const { dateKey } = computeIstTimeParts(nowMs);
+  const initialLog: VoiceCallLog = {
+    callId,
+    queueId: qItem.idempotencyKey,
+    orderId,
+    provider: chosenProvider,
+    providerCallId: res.providerCallId,
+    phoneMasked: masked,
+    customerName: qItem.customerName,
+    mode: options.mode || "simulator",
+    status: "initiated",
+    durationSeconds: 0,
+    summary: res.summary || `Outbound call initiated via ${chosenProvider}`,
+    customerIntent: res.customerIntent || "awaiting_webhook",
+    humanHandoffRequired: false,
+    transcript: [],
+    costAmount: 0,
+    costCurrency: "INR",
+    istDateKey: dateKey,
+    createdAt: nowMs,
+    endedAt: nowMs,
+  };
+
+  await Promise.all([
+    activeStorage.set(`voice/logs/${safeKey(callId)}`, initialLog),
+    activeStorage.set(`voice/calls/${safeKey(res.providerCallId)}`, {
+      orderId,
+      callId,
+      provider: chosenProvider,
+      createdAt: nowMs,
+    }),
+    activeStorage.patch(`voice/queue/${safeKey(orderId)}`, {
+      status: "calling",
+      attempts: (qItem.attempts || 0) + 1,
+      lastCallId: callId,
+      lastSummary: initialLog.summary,
+      updatedAt: nowMs,
+    }),
+  ]);
+
+  return {
+    ok: true,
+    provider: chosenProvider,
+    providerCallId: res.providerCallId,
+    phoneMasked: masked,
+    callLog: initialLog,
+  };
+}
+
 /**
  * Uses Gemini (with 4.5s timeout) to answer open-ended Tamil/Tanglish order
  * questions when deterministic keyword matching did not hit a known FAQ/intent.
@@ -1039,6 +1198,21 @@ export async function processVoiceQueue(options: {
       continue;
     }
 
+    if (config.provider === "bolna" || config.provider === "exotel") {
+      const liveCall = await dispatchRealMobileVoiceCall(item.orderId, {
+        provider: config.provider,
+        mode: "queue_cron",
+        nowMs,
+      });
+      results.push({
+        orderId: item.orderId,
+        ok: liveCall.ok,
+        outcome: liveCall.ok ? "initiated" : "failed",
+        reason: liveCall.reason,
+      });
+      continue;
+    }
+
     const sim = await simulateMockCallForOrder(item.orderId, {
       scenario: "confirmed",
       mode: "queue_cron",
@@ -1118,6 +1292,7 @@ export async function getVoiceAdminSnapshot(nowMs = Date.now()) {
 
   return {
     config,
+    telephonyReadiness: getVoiceTelephonyReadiness(),
     stats,
     queue,
     logs: logs.slice(0, 100),

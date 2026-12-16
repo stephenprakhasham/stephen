@@ -455,6 +455,85 @@ async function runTests() {
   checkEqual("WhatsApp Voice session cleared after completion", mem4.tree.voice.whatsappSessions["917406624874"], null);
   checkEqual("Tamil audio sent for all 3 WhatsApp voice turns", mem4.waAudioSent.length, 3);
 
+  console.log("\n[9] Trial Real Mobile Providers (Bolna AI & Exotel)");
+  delete process.env.VOICE_CALLS_ENABLED;
+  const bolnaBlocked = await provider.getVoiceProvider("bolna").createOutboundCall({
+    callId: "c_b1",
+    orderId: "ord-wa-voice-1",
+    orderReference: "#ord-wa-v",
+    customerName: "Stephen",
+    customerPhone: "917406624874",
+    phoneMasked: "+91 ******4874",
+    productSummary: "LED Elder Tree",
+    approvedOrderTotal: 940,
+    currency: "INR",
+  });
+  check("Bolna blocked safely when VOICE_CALLS_ENABLED unset", bolnaBlocked.status === "failed");
+
+  const origFetch = globalThis.fetch;
+  const capturedCalls = [];
+  globalThis.fetch = async (url, init = {}) => {
+    const target = String(url);
+    capturedCalls.push({ url: target, body: init.body ? String(init.body) : "" });
+    if (target.includes("api.bolna.ai/call")) {
+      return { ok: true, status: 200, json: async () => ({ execution_id: "bolna_exec_991" }) };
+    }
+    if (target.includes("Calls/connect.json")) {
+      return { ok: true, status: 200, json: async () => ({ Call: { Sid: "exo_sid_882", Status: "queued" } }) };
+    }
+    return { ok: false, status: 404, json: async () => ({}) };
+  };
+
+  process.env.VOICE_CALLS_ENABLED = "true";
+  process.env.BOLNA_API_KEY = "stub_bolna_key";
+  process.env.BOLNA_AGENT_ID = "stub_agent_1";
+  const bolnaDispatch = await sales.dispatchRealMobileVoiceCall("ord-wa-voice-1", {
+    provider: "bolna",
+    overridePhone: "7406624874",
+    nowMs: dayIst,
+  });
+  check(
+    "Bolna trial dispatches E.164 +91 call & maps execution_id",
+    Boolean(
+      bolnaDispatch.ok &&
+        bolnaDispatch.providerCallId === "bolna_exec_991" &&
+        capturedCalls[0]?.body.includes("+917406624874") &&
+        mem4.tree.voice.calls["bolna_exec_991"]?.orderId === "ord-wa-voice-1"
+    ),
+    JSON.stringify(bolnaDispatch)
+  );
+
+  process.env.EXOTEL_ACCOUNT_SID = "yagasid1";
+  process.env.EXOTEL_API_KEY = "exokey";
+  process.env.EXOTEL_API_TOKEN = "exotok";
+  process.env.EXOTEL_CALLER_ID = "08047111111";
+  process.env.EXOTEL_FLOW_URL = "http://my.exotel.com/yagasid1/exoml/start_voice/101";
+  const exotelDispatch = await sales.dispatchRealMobileVoiceCall("ord-wa-voice-1", {
+    provider: "exotel",
+    overridePhone: "7406624874",
+    nowMs: dayIst,
+  });
+  check(
+    "Exotel trial dispatches connect.json & maps CallSid",
+    Boolean(
+      exotelDispatch.ok &&
+        exotelDispatch.providerCallId === "exo_sid_882" &&
+        capturedCalls[1]?.url.includes("/Accounts/yagasid1/Calls/connect.json") &&
+        mem4.tree.voice.calls["exo_sid_882"]?.orderId === "ord-wa-voice-1"
+    ),
+    JSON.stringify(exotelDispatch)
+  );
+
+  delete process.env.VOICE_CALLS_ENABLED;
+  delete process.env.BOLNA_API_KEY;
+  delete process.env.BOLNA_AGENT_ID;
+  delete process.env.EXOTEL_ACCOUNT_SID;
+  delete process.env.EXOTEL_API_KEY;
+  delete process.env.EXOTEL_API_TOKEN;
+  delete process.env.EXOTEL_CALLER_ID;
+  delete process.env.EXOTEL_FLOW_URL;
+  globalThis.fetch = origFetch;
+
   sales.setVoiceStorageForTests(null);
   await fs.rm(TMP_DIR, { recursive: true, force: true });
 

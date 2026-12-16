@@ -8,6 +8,7 @@ import { understandVoiceWithGemini } from "@/lib/whatsapp-bot";
 import { requireWhatsAppAdmin } from "@/lib/whatsapp-auth";
 import { type VoiceCallScenario, type VoiceTranscriptEntry } from "@/lib/voice-provider";
 import {
+  dispatchRealMobileVoiceCall,
   enqueueOrderForVoiceCall,
   getVoiceAdminSnapshot,
   markHumanFollowUpResolved,
@@ -72,6 +73,7 @@ type VoiceAdminBody =
   | { action: "tts"; text: string; voice?: TamilNeuralVoiceName; rate?: string }
   | { action: "transcribe_audio"; base64: string; mimeType?: string }
   | { action: "start_whatsapp_voice"; orderId: string; phone?: string; dryRun?: boolean }
+  | { action: "call_mobile_live"; orderId: string; phone?: string; provider?: "bolna" | "exotel" }
   | { action: "retry_queue"; orderId: string }
   | { action: "resolve_handoff"; orderId: string; note?: string }
   | { action: "process_due"; forceIgnoreKillSwitch?: boolean; dryRunWhatsApp?: boolean };
@@ -176,6 +178,20 @@ export async function POST(req: Request) {
     return NextResponse.json(
       { ...waRes, ...snapshot },
       { status: waRes.ok ? 200 : 400 }
+    );
+  }
+
+  if (body.action === "call_mobile_live") {
+    const callRes = await dispatchRealMobileVoiceCall(body.orderId, {
+      provider: body.provider,
+      overridePhone: body.phone,
+      allowMissingConsentOverride: true,
+      mode: "simulator",
+    });
+    const snapshot = await getVoiceAdminSnapshot();
+    return NextResponse.json(
+      { ...callRes, ...snapshot },
+      { status: callRes.ok ? 200 : 400 }
     );
   }
 
