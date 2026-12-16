@@ -126,6 +126,7 @@ export interface PreparedReel {
 
 export interface PendingInstagramReel {
   containerId: string;
+  igUserId?: string;
   historyId: string;
   candidateKey: string;
   title: string;
@@ -1266,7 +1267,13 @@ export async function finalizePendingInstagramReel(
     };
   }
 
-  const igUserId = process.env.IG_USER_ID?.trim() || "";
+  const igUserId =
+    pending.igUserId?.trim() ||
+    (process.env.IG_USER_ID?.trim() || "")
+      .split(",")
+      .map((id) => id.trim())
+      .filter(Boolean)[0] ||
+    "";
   const socialToken = process.env.META_SOCIAL_TOKEN?.trim() || "";
 
   const igRes = await finalizeInstagramReelContainer({
@@ -1503,12 +1510,49 @@ export async function runDailyReelsPipeline(
   }
 
   const prepared = stitchRes.prepared;
-  const igUserId = process.env.IG_USER_ID?.trim() || "";
+  const igUserIds = (process.env.IG_USER_ID?.trim() || "")
+    .split(",")
+    .map((id) => id.trim())
+    .filter(Boolean);
   const fbPageIds = (process.env.FB_PAGE_ID?.trim() || "")
     .split(",")
     .map((id) => id.trim())
     .filter(Boolean);
   const socialToken = process.env.META_SOCIAL_TOKEN?.trim() || "";
+
+  let igAccountResults: Array<{ igUserId: string; res: MetaSocialPublishResult }> = [];
+  const publishIgAccounts = async (): Promise<MetaSocialPublishResult> => {
+    if (!settings.postToInstagram) {
+      return { ok: true, skipped: true, reason: "Instagram disabled in settings" };
+    }
+    if (igUserIds.length === 0) {
+      const r = await publishInstagramReel({
+        igUserId: "",
+        accessToken: socialToken,
+        videoUrl: prepared.videoUrl,
+        caption: prepared.caption,
+        dryRun,
+      });
+      igAccountResults = [{ igUserId: "", res: r }];
+      return r;
+    }
+    igAccountResults = await Promise.all(
+      igUserIds.map(async (id) => ({
+        igUserId: id,
+        res: await publishInstagramReel({
+          igUserId: id,
+          accessToken: socialToken,
+          videoUrl: prepared.videoUrl,
+          caption: prepared.caption,
+          dryRun,
+        }),
+      }))
+    );
+    const primary = igAccountResults.find((x) => x.res.ok)?.res || igAccountResults[0].res;
+    return igAccountResults.length > 1
+      ? { ...primary, raw: igAccountResults.map((x) => ({ igUserId: x.igUserId, ...x.res })) }
+      : primary;
+  };
 
   const publishFbPages = async (): Promise<MetaSocialPublishResult> => {
     if (!settings.postToFacebook) {
@@ -1539,19 +1583,7 @@ export async function runDailyReelsPipeline(
   };
 
   const [instagram, facebook, whatsapp] = await Promise.all([
-    settings.postToInstagram
-      ? publishInstagramReel({
-          igUserId,
-          accessToken: socialToken,
-          videoUrl: prepared.videoUrl,
-          caption: prepared.caption,
-          dryRun,
-        })
-      : Promise.resolve<MetaSocialPublishResult>({
-          ok: true,
-          skipped: true,
-          reason: "Instagram disabled in settings",
-        }),
+    publishIgAccounts(),
     publishFbPages(),
     sendReelViaWhatsApp(prepared, settings, dryRun),
   ]);
@@ -1588,15 +1620,17 @@ export async function runDailyReelsPipeline(
       saveReelHistoryEntry(entry),
       savePreparedReel(null),
     ];
-    if (
-      instagram &&
-      !instagram.ok &&
-      instagram.containerId &&
-      (instagram.pendingContainer || /IN_PROGRESS/i.test(instagram.reason || ""))
-    ) {
+    const pendingIgItem = igAccountResults.find(
+      (x) =>
+        !x.res.ok &&
+        x.res.containerId &&
+        (x.res.pendingContainer || /IN_PROGRESS/i.test(x.res.reason || ""))
+    );
+    if (pendingIgItem && pendingIgItem.res.containerId) {
       writes.push(
         savePendingInstagramReel({
-          containerId: instagram.containerId,
+          containerId: pendingIgItem.res.containerId,
+          igUserId: pendingIgItem.igUserId || undefined,
           historyId: entry.id,
           candidateKey: entry.candidateKey,
           title: entry.title,
