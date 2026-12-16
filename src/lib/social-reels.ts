@@ -106,6 +106,7 @@ export interface PreparedReel {
   candidate: ReelCandidate;
   caption: string;
   videoUrl: string;
+  waVideoUrl?: string;
   cloudinaryPublicId?: string;
   segmentPublicIds?: string[];
   audioPublicId?: string;
@@ -1356,19 +1357,20 @@ async function sendReelViaWhatsApp(
   }
 
   const recipientsList = Array.from(recipients);
+  const waSourceUrl = prepared.waVideoUrl || prepared.videoUrl;
   let uploadedMediaId: string | undefined;
-  if (!dryRun && recipientsList.length > 0 && prepared.videoUrl) {
+  if (!dryRun && recipientsList.length > 0 && waSourceUrl) {
     try {
       const MAX_WA_BYTES = 15.5 * 1024 * 1024;
-      let vidRes = await fetch(prepared.videoUrl, { signal: AbortSignal.timeout(20000) });
+      let vidRes = await fetch(waSourceUrl, { signal: AbortSignal.timeout(20000) });
       let buf = vidRes.ok ? Buffer.from(await vidRes.arrayBuffer()) : null;
       if (
         (!buf || buf.byteLength > MAX_WA_BYTES) &&
-        prepared.videoUrl.includes("/video/upload/")
+        waSourceUrl.includes("/video/upload/")
       ) {
-        const waFitUrl = prepared.videoUrl.replace(
+        const waFitUrl = waSourceUrl.replace(
           "/video/upload/",
-          "/video/upload/w_720,vc_h264:main,ac_aac,br_1500k/"
+          "/video/upload/w_720,vc_h264:baseline,ac_aac,br_1200k/"
         );
         vidRes = await fetch(waFitUrl, { signal: AbortSignal.timeout(25000) });
         if (vidRes.ok) buf = Buffer.from(await vidRes.arrayBuffer());
@@ -1401,7 +1403,7 @@ async function sendReelViaWhatsApp(
     const msgCaption = `${ownerHeader}${prepared.caption}`.slice(0, 1024);
     let res = uploadedMediaId
       ? await sendWhatsAppVideoById(phone, uploadedMediaId, msgCaption, dryRun)
-      : await sendWhatsAppVideo(phone, prepared.videoUrl, msgCaption, dryRun);
+      : await sendWhatsAppVideo(phone, waSourceUrl, msgCaption, dryRun);
     if (!res.ok && isOwner && !dryRun) {
       res = await sendWhatsAppText(
         phone,
@@ -1415,7 +1417,7 @@ async function sendReelViaWhatsApp(
     if (isOwner && res.ok && !res.skipped) {
       await sendWhatsAppText(
         phone,
-        `📋 Copy caption for Status / Channel:\n\n${prepared.caption}`,
+        `📋 Copy caption for Status / Channel:\n\n${prepared.caption}\n\n🔗 Direct MP4: ${prepared.videoUrl}`,
         dryRun
       );
     }

@@ -61,6 +61,7 @@ interface WebhookStatusPayload {
     code?: number;
     title?: string;
     message?: string;
+    error_data?: { details?: string };
   }>;
 }
 
@@ -133,12 +134,18 @@ export async function POST(req: Request) {
         for (const st of value.statuses || []) {
           if (!st.id || !st.status) continue;
           const firstError = st.errors?.[0];
+          const errDetail = [
+            firstError?.message || firstError?.title,
+            firstError?.error_data?.details,
+          ]
+            .filter(Boolean)
+            .join(" — ");
           const statusResult = await handleWhatsAppStatusUpdate({
             messageId: st.id,
             recipientId: st.recipient_id,
             status: st.status,
             errorCode: firstError?.code,
-            errorMessage: firstError?.message || firstError?.title,
+            errorMessage: errDetail || undefined,
           });
           statusResults.push({ messageId: st.id, status: st.status, ...statusResult });
         }
