@@ -1181,6 +1181,9 @@ async function runTests() {
         provider: "bolna",
         outreachMode: "whatsapp_first",
         highValueAutoCallMinInr: 2000,
+        responseCallDelayMinutes: 0,
+        autoVoiceOnWaEnquiry: true,
+        callOnAnyWaResponse: false,
         waInitTemplateName: "yaga_voice_intro_v1",
         slaHours: 2,
         callingHoursIst: { start: 9, end: 20 },
@@ -1440,6 +1443,82 @@ async function runTests() {
       mem9.tree.voice.queue["lead_lead-tmrw-1"]?.scheduledAt === targetAdminCallMs &&
       mem9.tree.voice.queue["lead_lead-tmrw-1"]?.status === "callback_requested",
     JSON.stringify({ metaArmRes, q: mem9.tree.voice.queue["lead_lead-tmrw-1"] })
+  );
+
+  console.log("\n[16] WhatsApp Enquiry & Website Order -> Auto Voice Note -> Response -> 1-Hour Delayed Call");
+  await sales.saveVoiceConfig({
+    enabled: true,
+    provider: "bolna",
+    outreachMode: "whatsapp_first",
+    highValueAutoCallMinInr: 2000,
+    responseCallDelayMinutes: 60,
+    autoVoiceOnWaEnquiry: true,
+    callOnAnyWaResponse: true,
+    dailyCallLimit: 25,
+    whatsappDryRun: false,
+  });
+  const preSec16Dials = bolnaDialCount;
+  const preSec16Audio = mem9.waAudioSent.length;
+
+  // 16a: WhatsApp Enquiry arrives -> automatically sends Tamil Voice Message once per 24h (0 calls dialed)
+  const waEnq = await sales.triggerAutoVoiceMessageForWhatsAppEnquiry({
+    waId: "919876543230",
+    customerName: "Anitha",
+    enquiryText: "LED showpiece rate enna?",
+    division: "hot_deals",
+    dryRun: false,
+    nowMs: dayIst,
+  });
+  const waEnqDup = await sales.triggerAutoVoiceMessageForWhatsAppEnquiry({
+    waId: "919876543230",
+    customerName: "Anitha",
+    enquiryText: "Color options irukka?",
+    division: "hot_deals",
+    dryRun: false,
+    nowMs: dayIst + 60_000,
+  });
+  check(
+    "WhatsApp enquiry sends auto Tamil Voice Note once per 24h with zero immediate mobile calls",
+    waEnq.sent === true &&
+      waEnq.queueItem?.status === "awaiting_wa_response" &&
+      waEnq.queueItem?.outreachStage === "wa_voice" &&
+      mem9.waAudioSent.length === preSec16Audio + 1 &&
+      waEnqDup.sent === false &&
+      waEnqDup.reason === "already_sent_24h" &&
+      bolnaDialCount === preSec16Dials,
+    JSON.stringify({ waEnq, waEnqDup, bolnaDialCount })
+  );
+
+  // 16b: Customer responds to voice note ("Ok thank you, delivery details?") -> schedules direct call for +60 mins (NOT T=0!)
+  const waRespMs = dayIst + 120_000;
+  const respPromote = await sales.handleWhatsAppEngagementForCustomer({
+    waId: "919876543230",
+    customerText: "Ok thank you, delivery details?",
+    dryRun: false,
+    nowMs: waRespMs,
+  });
+  const cronAt30m = await sales.processVoiceQueue({ nowMs: waRespMs + 30 * 60_000 });
+  const cronAt61m = await sales.processVoiceQueue({ nowMs: waRespMs + 61 * 60_000 });
+  check(
+    "Response schedules direct mobile call for +1 hour (no call at T=0 or T+30m, auto-dials at T+61m)",
+    respPromote.handled === true &&
+      respPromote.decision === "promote_to_call" &&
+      respPromote.callDispatched === false &&
+      respPromote.scheduledAtMs === waRespMs + 60 * 60_000 &&
+      cronAt30m.processed === 0 &&
+      cronAt61m.processed >= 1 &&
+      bolnaDialCount === preSec16Dials + 1,
+    JSON.stringify({ respPromote, cronAt30m, cronAt61m, bolnaDialCount })
+  );
+
+  // 16c: Evening response at 19:30 IST (+60m = 20:30 IST) snaps cleanly to 9:00 AM next day
+  const eveningIst = Date.UTC(2026, 3, 20, 19, 30, 0) - 330 * 60 * 1000;
+  const evDelayed = sales.computeDelayedCallIstMs(eveningIst, 60, { start: 9, end: 20 });
+  const evParts = sales.computeIstTimeParts(evDelayed.scheduledAtMs, 9, 20);
+  check(
+    "1-hour delay crossing 8 PM IST snaps cleanly to 9:00 AM IST next morning",
+    evParts.hour === 9 && evParts.minute === 0 && evDelayed.scheduledAtMs > eveningIst + 60 * 60_000,
+    JSON.stringify({ evDelayed, evParts })
   );
 
   delete process.env.BOLNA_API_KEY;

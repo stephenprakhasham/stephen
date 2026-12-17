@@ -49,6 +49,7 @@ import {
   handleWhatsAppEngagementForCustomer,
   handleWhatsAppVoiceOrderReply,
   startWhatsAppVoiceOrderSession,
+  triggerAutoVoiceMessageForWhatsAppEnquiry,
   type HotDealsOrder,
 } from "@/lib/voice-sales";
 import {
@@ -1681,9 +1682,46 @@ Return ONLY JSON: { "transcript": "exact spoken text or empty string if silent/n
   return null;
 }
 
+const ENQUIRY_AUTO_VOICE_ACTIONS = new Set([
+  "product_search",
+  "wholesale_info",
+  "christmas_special",
+  "hot_deals_overview",
+  "digital_nexus",
+  "ai_fallback",
+]);
+
 export async function handleIncomingWhatsAppMessage(
   msg: IncomingWhatsAppMessage,
-  options: { dryRun?: boolean; logChat?: boolean } = {}
+  options: { dryRun?: boolean; logChat?: boolean; forceVoiceEnquiry?: boolean } = {}
+): Promise<BotHandleResult> {
+  const result = await routeIncomingWhatsAppMessage(msg, options);
+  const dryRun = Boolean(options.dryRun);
+  if (
+    (!dryRun || options.forceVoiceEnquiry) &&
+    !isBotAdminPhone(msg.from) &&
+    ENQUIRY_AUTO_VOICE_ACTIONS.has(result.action)
+  ) {
+    const division =
+      result.action === "wholesale_info"
+        ? "wholesale"
+        : result.action === "digital_nexus"
+        ? "digital"
+        : "hot_deals";
+    await triggerAutoVoiceMessageForWhatsAppEnquiry({
+      waId: msg.from,
+      customerName: msg.senderName,
+      enquiryText: msg.text,
+      division,
+      dryRun,
+    }).catch(() => null);
+  }
+  return result;
+}
+
+async function routeIncomingWhatsAppMessage(
+  msg: IncomingWhatsAppMessage,
+  options: { dryRun?: boolean; logChat?: boolean; forceVoiceEnquiry?: boolean } = {}
 ): Promise<BotHandleResult> {
   const dryRun = Boolean(options.dryRun);
   const shouldLog = options.logChat ?? !dryRun;
@@ -1963,9 +2001,11 @@ export async function handleIncomingWhatsAppMessage(
     return { action: "bot_paused_for_human", botPaused: true, sendResults };
   }
 
-  // 4.5 Priority #1 WhatsApp-Voice -> Willingness-to-Close Auto-Call Gate
+  // 4.5 Priority #1 WhatsApp-Voice -> 1h Delayed Auto-Call Gate
   const explicitStaffAsk =
-    cmd === "menu_agent" || /\b(agent|human|staff|manager)\b/i.test(cmd);
+    cmd === "menu_agent" ||
+    cmd === "menu_order" ||
+    /\b(agent|human|staff|manager|track|order\s*status)\b/i.test(cmd);
   if (!explicitStaffAsk) {
     const waEngage = await handleWhatsAppEngagementForCustomer({
       waId,

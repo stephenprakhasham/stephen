@@ -1825,7 +1825,7 @@ if (window.self === window.top) {
             <label style="display:grid;gap:4px;font-size:13px;font-weight:700">
               <span>Outreach Priority Funnel</span>
               <select id="voiceOutreachMode">
-                <option value="whatsapp_first" selected>WhatsApp Voice #1 → Auto-Call on Willingness (Recommended)</option>
+                <option value="whatsapp_first" selected>WhatsApp Voice #1 → Auto-Call 1h After Customer Response (Recommended)</option>
                 <option value="direct_call">Direct AI Mobile Call Immediately</option>
               </select>
             </label>
@@ -1862,14 +1862,26 @@ if (window.self === window.top) {
             </div>
             <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px">
               <label style="display:grid;gap:4px;font-size:13px;font-weight:700">
+                <span>Response Auto-Call Delay (Mins)</span>
+                <input id="voiceResponseDelayMins" type="number" min="0" max="360" value="60">
+              </label>
+              <label style="display:grid;gap:4px;font-size:13px;font-weight:700">
                 <span>Auto-Call Min Order (₹)</span>
                 <input id="voiceHighValueMin" type="number" min="0" max="100000" value="2000">
               </label>
-              <label style="display:grid;gap:4px;font-size:13px;font-weight:700">
-                <span>Follow-Up SLA (Hours)</span>
-                <input id="voiceSlaHours" type="number" min="1" max="72" value="2">
-              </label>
             </div>
+            <label style="display:grid;gap:4px;font-size:13px;font-weight:700">
+              <span>Follow-Up SLA (Hours)</span>
+              <input id="voiceSlaHours" type="number" min="1" max="72" value="2">
+            </label>
+            <label style="display:flex;align-items:center;gap:8px;font-size:13px;font-weight:700;cursor:pointer">
+              <input id="voiceAutoWaEnquiry" type="checkbox" checked style="width:16px;height:16px;accent-color:#16a34a">
+              Auto-Send Tamil Voice Note on New WhatsApp Enquiries
+            </label>
+            <label style="display:flex;align-items:center;gap:8px;font-size:13px;font-weight:700;cursor:pointer">
+              <input id="voiceCallOnAnyResponse" type="checkbox" checked style="width:16px;height:16px;accent-color:#16a34a">
+              Schedule Direct Auto-Call After Delay on Any Response to Voice Note
+            </label>
             <label style="display:grid;gap:4px;font-size:13px;font-weight:700">
               <span>Meta Utility Template (Cold Web Leads)</span>
               <input id="voiceWaInitTpl" type="text" maxlength="80" placeholder="Optional e.g. yaga_voice_intro_v1">
@@ -4787,6 +4799,9 @@ function renderVoiceSnapshot(data){
   if($("voiceMaxAttempts")) $("voiceMaxAttempts").value=cfg.maxAttempts ?? 2;
   if($("voiceDailyLimit")) $("voiceDailyLimit").value=cfg.dailyCallLimit ?? 25;
   if($("voiceHighValueMin")) $("voiceHighValueMin").value=cfg.highValueAutoCallMinInr ?? 2000;
+  if($("voiceResponseDelayMins")) $("voiceResponseDelayMins").value=cfg.responseCallDelayMinutes ?? 60;
+  if($("voiceAutoWaEnquiry")) $("voiceAutoWaEnquiry").checked=cfg.autoVoiceOnWaEnquiry!==false;
+  if($("voiceCallOnAnyResponse")) $("voiceCallOnAnyResponse").checked=cfg.callOnAnyWaResponse!==false;
   if($("voiceSlaHours")) $("voiceSlaHours").value=cfg.slaHours ?? 2;
   if($("voiceWaInitTpl")) $("voiceWaInitTpl").value=cfg.waInitTemplateName || "";
   if($("voiceAutoWa")) $("voiceAutoWa").checked=!!cfg.autoWhatsAppOnConfirm;
@@ -4954,6 +4969,9 @@ if($("voiceConfigForm")){
         maxAttempts:Number($("voiceMaxAttempts")?.value||2),
         dailyCallLimit:Number($("voiceDailyLimit")?.value||25),
         highValueAutoCallMinInr:Number($("voiceHighValueMin")?.value||2000),
+        responseCallDelayMinutes:Number($("voiceResponseDelayMins")?.value ?? 60),
+        autoVoiceOnWaEnquiry:!($("voiceAutoWaEnquiry")&&!$("voiceAutoWaEnquiry").checked),
+        callOnAnyWaResponse:!($("voiceCallOnAnyResponse")&&!$("voiceCallOnAnyResponse").checked),
         slaHours:Number($("voiceSlaHours")?.value||2),
         waInitTemplateName:($("voiceWaInitTpl")?.value||"").trim(),
         autoWhatsAppOnConfirm:!!($("voiceAutoWa")&&$("voiceAutoWa").checked),
