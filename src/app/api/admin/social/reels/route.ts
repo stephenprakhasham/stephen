@@ -17,6 +17,7 @@ import {
   buildFallbackReelCaption,
   deleteReelSong,
   dispatchGitHubRenderWorkflow,
+  getCustomReelQueue,
   getMetaSocialStatus,
   getPendingInstagramReel,
   getPreparedReel,
@@ -28,9 +29,12 @@ import {
   pickNextReelSong,
   resolveReelVoiceForRun,
   runDailyReelsPipeline,
+  saveCustomReelQueue,
   saveReelsSettings,
   stitchDailyReel,
   toggleReelSong,
+  type CustomReelMediaItem,
+  type CustomReelQueue,
   type PreparedReel,
   type ReelsSettings,
 } from "@/lib/social-reels";
@@ -56,13 +60,14 @@ export async function GET(req: Request) {
     return unauthorizedOrError(err);
   }
 
-  const [settings, history, candidates, pendingIg, songs, prepared] = await Promise.all([
+  const [settings, history, candidates, pendingIg, songs, prepared, customQueue] = await Promise.all([
     getReelsSettings(),
     listReelHistory(),
     listReelCandidates(),
     getPendingInstagramReel(),
     listReelSongs(),
     getPreparedReel(),
+    getCustomReelQueue(),
   ]);
   const nextCandidate = pickNextReelCandidate(candidates, settings.sourceMode, history);
   const recentSkillIds = history
@@ -80,6 +85,7 @@ export async function GET(req: Request) {
         skillOverride: settings.skillPreset || "random",
         logoOverride: settings.logoVariant || "auto",
         recentSkillIds,
+        hasCustomVideo: Boolean(customQueue?.media?.some((m) => m.type === "video")),
       })
     : null;
   const nextSong = pickNextReelSong(songs, settings, history);
@@ -89,6 +95,15 @@ export async function GET(req: Request) {
     status: getMetaSocialStatus(),
     settings,
     eligibleCount: candidates.length,
+    candidates: candidates.map((c) => ({
+      candidateKey: c.candidateKey,
+      title: c.title,
+      shop: c.shop,
+      kind: c.kind,
+      category: c.category,
+      price: c.price,
+    })),
+    customQueue,
     nextCandidate,
     nextCaptionPreview: nextCandidate ? buildFallbackReelCaption(nextCandidate) : "",
     predictedSkill,
@@ -122,6 +137,9 @@ export async function POST(req: Request) {
       | "register_song"
       | "toggle_song"
       | "delete_song"
+      | "sign_media_upload"
+      | "save_custom_queue"
+      | "clear_custom_queue"
       | "dispatch_worker";
     settings?: Partial<ReelsSettings>;
     prepared?: PreparedReel;
@@ -130,6 +148,14 @@ export async function POST(req: Request) {
     renderVideo?: boolean;
     audioSource?: string;
     name?: string;
+    mediaType?: "video" | "image";
+    customQueue?: {
+      candidateKey?: string;
+      customTitle?: string;
+      customPrice?: number;
+      customCategory?: string;
+      media?: CustomReelMediaItem[];
+    };
     song?: {
       id?: string;
       title?: string;
@@ -363,6 +389,76 @@ export async function POST(req: Request) {
     await deleteReelSong(id);
     const songs = await listReelSongs();
     return NextResponse.json({ ok: true, songs });
+  }
+
+  if (body.action === "sign_media_upload") {
+    const cfg = getCloudinaryConfig();
+    if (!cfg) {
+      return NextResponse.json(
+        { ok: false, error: "Cloudinary credentials are not configured." },
+        { status: 500 }
+      );
+    }
+    const resourceType = body.mediaType === "video" ? "video" : "image";
+    const timestamp = Math.floor(Date.now() / 1000);
+    const cleanName = String(body.name || resourceType)
+      .replace(/\.[a-z0-9]+$/i, "")
+      .replace(/[^a-zA-Z0-9_-]/g, "_")
+      .slice(0, 32);
+    const publicId = `${cleanName || resourceType}_${Date.now().toString(36)}`;
+    const folder = "yaga-reels-custom";
+    const signature = signCloudinaryParams(
+      { folder, overwrite: true, public_id: publicId, timestamp },
+      cfg.apiSecret
+    );
+    return NextResponse.json({
+      ok: true,
+      cloudName: cfg.cloudName,
+      apiKey: cfg.apiKey,
+      resourceType,
+      uploadUrl: `https://api.cloudinary.com/v1_1/${encodeURIComponent(cfg.cloudName)}/${resourceType}/upload`,
+      folder,
+      publicId,
+      timestamp,
+      signature,
+    });
+  }
+
+  if (body.action === "save_custom_queue") {
+    const rawMedia = Array.isArray(body.customQueue?.media) ? body.customQueue?.media : [];
+    const validMedia: CustomReelMediaItem[] = rawMedia
+      .filter((m) => m && (m.type === "video" || m.type === "image") && typeof m.url === "string" && m.url.startsWith("https://"))
+      .slice(0, 8)
+      .map((m, idx) => ({
+        id: m.id || `cm_${Date.now().toString(36)}_${idx}`,
+        type: m.type,
+        url: m.url.trim(),
+        publicId: m.publicId ? String(m.publicId).trim() : undefined,
+        title: m.title ? String(m.title).trim().slice(0, 80) : undefined,
+        durationSec: m.durationSec ? Number(m.durationSec) : undefined,
+      }));
+    if (validMedia.length === 0) {
+      return NextResponse.json(
+        { ok: false, error: "Upload at least one valid video (.mp4/.mov) or image (.jpg/.png)." },
+        { status: 400 }
+      );
+    }
+    const queue: CustomReelQueue = {
+      id: `cq_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 6)}`,
+      candidateKey: body.customQueue?.candidateKey ? String(body.customQueue.candidateKey).trim() : undefined,
+      customTitle: body.customQueue?.customTitle ? String(body.customQueue.customTitle).trim().slice(0, 100) : undefined,
+      customPrice: body.customQueue?.customPrice ? Number(body.customQueue.customPrice) : undefined,
+      customCategory: body.customQueue?.customCategory ? String(body.customQueue.customCategory).trim().slice(0, 50) : undefined,
+      media: validMedia,
+      createdAt: Date.now(),
+    };
+    await saveCustomReelQueue(queue);
+    return NextResponse.json({ ok: true, customQueue: queue });
+  }
+
+  if (body.action === "clear_custom_queue") {
+    await saveCustomReelQueue(null);
+    return NextResponse.json({ ok: true, customQueue: null });
   }
 
   if (body.action === "dispatch_worker") {

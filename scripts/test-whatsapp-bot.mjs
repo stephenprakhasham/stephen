@@ -1296,7 +1296,31 @@ async function testDailyReelsAutoPost(audioMixer, cloudinary, metaSocial, skills
       "hollywood_golden_slowmo",
     ],
   });
-  checkEqual("Random skill skips recent skills and selects unplayed Hollywood skill", skRand.id, "imax_anamorphic_blockbuster");
+  check(
+    "Random skill skips recent skills and selects an unplayed trending skill",
+    Boolean(
+      skRand?.id &&
+        ![
+          "neon_hyper_cut",
+          "luxury_velvet",
+          "tech_macro_grid",
+          "mega_flash_urgency",
+          "cyber_glitch_trailerslam",
+          "hollywood_golden_slowmo",
+          "wholesale_catalogue",
+        ].includes(skRand.id)
+    ),
+    JSON.stringify(skRand?.id)
+  );
+
+  const skCustomVid = skills.selectVideoEditingSkill({
+    title: "AI Flow Bangles",
+    category: "Bangles",
+    shop: "hot_deals",
+    kind: "product",
+    hasCustomVideo: true,
+  });
+  checkEqual("Custom AI video selects velocity_beat_freeze skill", skCustomVid.id, "velocity_beat_freeze");
 
   const tanglishNoLoc = audioMixer.buildFallbackVoiceScript({ title: "Smart Watch", category: "Tech", shop: "hot_deals", price: 499, mrp: 999 }, []);
   const tamilNoLoc = audioMixer.buildNativeTamilReelScript({ title: "Smart Watch", category: "Tech", shop: "hot_deals", price: 499, mrp: 999 }, []);

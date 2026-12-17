@@ -10,7 +10,11 @@ export type VideoEditingSkillId =
   | "wholesale_catalogue"
   | "imax_anamorphic_blockbuster"
   | "cyber_glitch_trailerslam"
-  | "hollywood_golden_slowmo";
+  | "hollywood_golden_slowmo"
+  | "depth_kinetic_poster"
+  | "velocity_beat_freeze"
+  | "analog_luxury_halation"
+  | "glass_3d_orbit";
 
 export type BrandLogoVariant =
   | "auto"
@@ -34,7 +38,11 @@ export type CameraMotionStyle =
   | "steady_showcase"
   | "anamorphic_dolly_push"
   | "glitch_whip_slam"
-  | "cinematic_rack_focus";
+  | "cinematic_rack_focus"
+  | "depth_parallax_pedestal"
+  | "velocity_speed_ramp"
+  | "halation_bloom_glide"
+  | "glass_orbit_split";
 
 export type LightLeakStyle =
   | "rgb_prism"
@@ -42,7 +50,9 @@ export type LightLeakStyle =
   | "cyan_scan"
   | "ember_spark"
   | "clean_grid"
-  | "anamorphic_cyan";
+  | "anamorphic_cyan"
+  | "warm_halation"
+  | "glass_specular";
 
 export interface VideoEditingSkillProfile {
   id: Exclude<VideoEditingSkillId, "auto" | "random">;
@@ -190,6 +200,70 @@ export const VIDEO_EDITING_SKILLS: VideoEditingSkillProfile[] = [
     sfxStyle: "pop_groove",
     cloudinaryTransitions: ["fade", "circleopen", "wipetl", "diagbl", "fadegrays"],
   },
+  {
+    id: "depth_kinetic_poster",
+    name: "Behind-Product Depth Poster",
+    tagline: "Giant kinetic background text scrolling behind the product + triplet drop micro-cuts",
+    logoVariant: "neon_crest",
+    typographyStyle: "hollywood_impact",
+    themeDefault: "midnight_cyan",
+    pacingMs: 1450,
+    cameraMotion: "depth_parallax_pedestal",
+    shakeStrength: 0.65,
+    parallaxDepth: 1.0,
+    lightLeakStyle: "glass_specular",
+    splitScreenAct2: true,
+    sfxStyle: "flash_sfx",
+    cloudinaryTransitions: ["circleopen", "squeezeh", "diagtl", "pixelize", "wipetr"],
+  },
+  {
+    id: "velocity_beat_freeze",
+    name: "Velocity Speed-Ramp & Beat Freeze",
+    tagline: "1.8x speed-ramp crash into 0.5x slow-mo hero reveal + 6-frame freeze flash & triplet cuts",
+    logoVariant: "neon_crest",
+    typographyStyle: "cyber_kinetic",
+    themeDefault: "crimson_luxe",
+    pacingMs: 1400,
+    cameraMotion: "velocity_speed_ramp",
+    shakeStrength: 0.85,
+    parallaxDepth: 0.95,
+    lightLeakStyle: "rgb_prism",
+    splitScreenAct2: true,
+    sfxStyle: "flash_sfx",
+    cloudinaryTransitions: ["squeezeh", "pixelize", "diagbr", "hlslice", "circleopen"],
+  },
+  {
+    id: "analog_luxury_halation",
+    name: "Kodak Luxury Halation Bloom",
+    tagline: "Warm gold analog highlight bloom, 16mm grain shimmer & seamless match-zoom portals",
+    logoVariant: "royal_crest",
+    typographyStyle: "editorial_serif",
+    themeDefault: "royal_gold",
+    pacingMs: 1750,
+    cameraMotion: "halation_bloom_glide",
+    shakeStrength: 0.35,
+    parallaxDepth: 1.0,
+    lightLeakStyle: "warm_halation",
+    splitScreenAct2: true,
+    sfxStyle: "tamil_kuthu",
+    cloudinaryTransitions: ["fade", "circleopen", "wipetr", "diagbl", "fadegrays"],
+  },
+  {
+    id: "glass_3d_orbit",
+    name: "Apple 3D Glass & Laser Split",
+    tagline: "Floating 3D frosted glass spec pills, glossy specular sweep & glowing macro split beam",
+    logoVariant: "minimal_luxe",
+    typographyStyle: "tech_clean",
+    themeDefault: "cyber_emerald",
+    pacingMs: 1600,
+    cameraMotion: "glass_orbit_split",
+    shakeStrength: 0.48,
+    parallaxDepth: 0.9,
+    lightLeakStyle: "glass_specular",
+    splitScreenAct2: true,
+    sfxStyle: "pop_groove",
+    cloudinaryTransitions: ["hlslice", "vdslice", "squeezev", "wipetl", "circleopen"],
+  },
 ];
 
 export function listVideoEditingSkills(): VideoEditingSkillProfile[] {
@@ -206,6 +280,7 @@ export interface SkillSelectionInput {
   skillOverride?: VideoEditingSkillId;
   logoOverride?: BrandLogoVariant;
   recentSkillIds?: string[];
+  hasCustomVideo?: boolean;
 }
 
 export interface SelectedVideoSkill extends VideoEditingSkillProfile {
@@ -251,7 +326,12 @@ export function selectVideoEditingSkill(
 
   if (!chosenId) {
     const hay = `${input.title} ${input.category}`.toLowerCase();
-    if (input.shop === "wholesale") {
+    if (input.hasCustomVideo) {
+      chosenId = input.recentSkillIds?.includes("velocity_beat_freeze")
+        ? "depth_kinetic_poster"
+        : "velocity_beat_freeze";
+      selectionReason = "Matched uploaded AI video clip with Velocity Speed-Ramp / Depth Poster";
+    } else if (input.shop === "wholesale") {
       chosenId = "wholesale_catalogue";
       selectionReason = "Matched Wholesale B2B catalogue mode";
     } else if (

@@ -1572,6 +1572,10 @@ if (window.self === window.top) {
                 <span>Video Editing Skill Profile</span>
                 <select id="reelSkillPreset">
                   <option value="auto">Auto-Select Best Skill (AI Director)</option>
+                  <option value="depth_kinetic_poster">Depth-Mask Kinetic Poster (Giant 3D Text · Parallax)</option>
+                  <option value="velocity_beat_freeze">Viral Velocity Beat-Freeze (1.8x Speed-Ramp · Triplet)</option>
+                  <option value="analog_luxury_halation">Analog Luxury Halation (Kodak Bloom · Portal Zoom)</option>
+                  <option value="glass_3d_orbit">3D Glassmorphism & Laser Wipe (Floating Specs · Macro)</option>
                   <option value="neon_hyper_cut">Neon Hyper-Cut (Fast Beats · Glitch · Shake)</option>
                   <option value="luxury_velvet">Luxury Velvet Showcase (Drone Parallax · Gold)</option>
                   <option value="tech_macro_grid">Tech Macro Grid (Split Screen · Clean Cyan)</option>
@@ -1681,6 +1685,56 @@ if (window.self === window.top) {
               5:52 AM → <code>/api/social/cron/daily-reels?stage=stitch</code> (Bake static 30s+ master MP4)<br>
               6:00 AM → <code>/api/social/cron/daily-reels?stage=publish</code> (Instagram + Facebook + WhatsApp)<br>
               6:02 AM → <code>/api/social/cron/daily-reels?stage=ig-finalize</code> (Safety finalize if IG still encoding)
+            </div>
+          </div>
+        </div>
+        <div class="reel-card" style="margin-top:16px;border:1.5px solid #cbd5e1;background:linear-gradient(135deg,#fff,#f8fafc)">
+          <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap">
+            <div>
+              <strong>🎬 Hybrid AI Studio (Upload Google Flow AI Clips + Photos)</strong>
+              <div style="font-size:12px;color:#475569;margin-top:2px">Upload <code>.mp4 / .mov / .webm</code> AI video clips &amp;/or product photos (up to 8 files). System adds <b>YAGA'S MART 1.65s Logo Intro + Offer Rate (No MRP) + Male/Female Tamil Voiceover + Song + Viral Effects</b> and posts to IG, FB &amp; WhatsApp.</div>
+            </div>
+            <button type="button" id="reelClearCustomQueueBtn" class="btn-secondary hidden" style="padding:6px 11px;font-size:12px;color:#b91c1c;border-color:#fca5a5">✕ Clear Queue</button>
+          </div>
+          <div style="display:grid;grid-template-columns:1.2fr 1fr;gap:12px;margin-top:12px">
+            <div style="display:grid;gap:8px">
+              <label style="display:grid;gap:4px;font-size:12.5px;font-weight:700">
+                <span>Search &amp; Bind Catalog Product (for Price, Caption &amp; Link)</span>
+                <input id="reelCustomProductSearch" type="text" placeholder="Type product name or category to filter…">
+                <select id="reelCustomProductSelect">
+                  <option value="">-- Custom / Uploaded Media Standalone --</option>
+                </select>
+              </label>
+              <div style="display:grid;grid-template-columns:1.5fr 0.8fr 1fr;gap:8px">
+                <label style="display:grid;gap:3px;font-size:12px;font-weight:700">
+                  <span>Custom Title Override</span>
+                  <input id="reelCustomTitle" type="text" placeholder="Optional product title" maxlength="100">
+                </label>
+                <label style="display:grid;gap:3px;font-size:12px;font-weight:700">
+                  <span>Offer Rate (₹)</span>
+                  <input id="reelCustomPrice" type="number" min="1" placeholder="e.g. 470">
+                </label>
+                <label style="display:grid;gap:3px;font-size:12px;font-weight:700">
+                  <span>Category</span>
+                  <input id="reelCustomCategory" type="text" placeholder="e.g. Gift Item" maxlength="40">
+                </label>
+              </div>
+            </div>
+            <div style="display:grid;gap:8px;align-content:start">
+              <label style="display:grid;gap:4px;font-size:12.5px;font-weight:700">
+                <span>Upload AI Videos (.mp4/.mov/.webm) &amp; Photos (.jpg/.png/.webp)</span>
+                <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">
+                  <input id="reelCustomMediaFiles" type="file" accept="video/mp4,video/quicktime,video/webm,image/jpeg,image/png,image/webp,image/*" multiple style="flex:1;min-width:180px;font-size:12px">
+                  <button type="button" id="reelCustomMediaUploadBtn" class="btn-secondary" style="white-space:nowrap;font-weight:700">⬆ Upload Clips &amp; Photos</button>
+                </div>
+              </label>
+              <div id="reelCustomMediaList" style="display:flex;flex-wrap:wrap;gap:8px;padding:8px;min-height:54px;border-radius:10px;border:1px dashed #cbd5e1;background:#fff;font-size:12px;color:#64748b;align-items:center">
+                No custom media queued — auto-selecting catalog deals.
+              </div>
+              <div style="display:flex;gap:8px;flex-wrap:wrap">
+                <button type="button" id="reelSaveCustomQueueBtn" class="btn-secondary" style="flex:1;font-weight:700">📅 Save Queue for 6:00 AM</button>
+                <button type="button" id="reelPostCustomNowBtn" class="admin-action" style="flex:1.2;font-weight:800;background:linear-gradient(110deg,#7c3aed,#4f46e5)!important">🚀 Render &amp; Post Hybrid Reel Now</button>
+              </div>
             </div>
           </div>
         </div>
@@ -3863,6 +3917,8 @@ async function refreshReelsAdmin(){
     lastReelsAdminData = data;
     showReelsNotice("");
     renderReelsConfigBar(data.status, data.eligibleCount);
+    if(typeof populateCustomReelProducts === "function") populateCustomReelProducts(data.candidates || []);
+    if(typeof hydrateCustomReelQueue === "function") hydrateCustomReelQueue(data.customQueue || null);
     if(data.settings){
       if($("reelEnabled")) $("reelEnabled").checked = !!data.settings.enabled;
       if($("reelSource")) $("reelSource").value = data.settings.sourceMode || "all";
@@ -3927,7 +3983,7 @@ function collectReelsFormSettings(){
 }
 
 function setReelsBusy(flag){
-  ["reelSaveBtn","reelDryRunBtn","reelRunNowBtn","reelFinalizeIgBtn","reelDispatchWorkerBtn","reelRefreshBtn","reelVoicePreviewBtn","reelAudioUploadBtn"].forEach(id=>{
+  ["reelSaveBtn","reelDryRunBtn","reelRunNowBtn","reelFinalizeIgBtn","reelDispatchWorkerBtn","reelRefreshBtn","reelVoicePreviewBtn","reelAudioUploadBtn","reelCustomMediaUploadBtn","reelSaveCustomQueueBtn","reelPostCustomNowBtn","reelClearCustomQueueBtn"].forEach(id=>{
     const el = $(id); if(el) el.disabled = !!flag;
   });
 }
@@ -4021,7 +4077,8 @@ async function runReelsAdminNow(dryRun){
 
     // Default Path-A Pro Cinema Motion Studio Worker flow
     const workerReady = Boolean(formSettings.useMotionStudioWorker && lastReelsAdminData && lastReelsAdminData.status && lastReelsAdminData.status.githubWorkerConfigured);
-    const readyPro = lastReelsAdminData && lastReelsAdminData.prepared && lastReelsAdminData.prepared.renderEngine === "path_a_worker" && lastReelsAdminData.prepared.stitched;
+    const activeCustomQ = lastReelsAdminData && lastReelsAdminData.customQueue;
+    const readyPro = lastReelsAdminData && lastReelsAdminData.prepared && lastReelsAdminData.prepared.renderEngine === "path_a_worker" && lastReelsAdminData.prepared.stitched && (!activeCustomQ || lastReelsAdminData.prepared.customQueueId === activeCustomQ.id);
     const recentHistKeys = new Set((lastReelsAdminData && Array.isArray(lastReelsAdminData.history) ? lastReelsAdminData.history : []).filter(h=>!h.dryRun).slice(0,25).map(h=>h.candidateKey));
     if(workerReady && readyPro && lastReelsAdminData.prepared.candidate && !recentHistKeys.has(lastReelsAdminData.prepared.candidate.candidateKey)){
       showReelsNotice(`⚡ Publishing pre-rendered Motion Studio Pro Reel ("${lastReelsAdminData.prepared.candidate.title}") to IG, FB & WhatsApp…`);
@@ -4260,7 +4317,227 @@ if($("reelAudioUploadBtn")){
   };
 }
 
+let customReelMediaItems = [];
+let customReelCandidates = [];
 
+function populateCustomReelProducts(candidates){
+  if(Array.isArray(candidates)) customReelCandidates = candidates;
+  const sel = $("reelCustomProductSelect");
+  if(!sel) return;
+  const q = (($("reelCustomProductSearch") && $("reelCustomProductSearch").value) || "").trim().toLowerCase();
+  const prev = sel.value;
+  const filtered = customReelCandidates.filter(c => !q || String(c.title||"").toLowerCase().includes(q) || String(c.category||"").toLowerCase().includes(q) || String(c.shop||"").toLowerCase().includes(q));
+  sel.innerHTML = `<option value="">-- Custom / Uploaded Media Standalone --</option>` +
+    filtered.slice(0, 120).map(c => `<option value="${esc(c.candidateKey)}">${esc(c.title)} · ₹${Number(c.price)||0} (${esc(c.category || c.shop)})</option>`).join("");
+  if(prev && Array.from(sel.options).some(o => o.value === prev)) sel.value = prev;
+}
+
+function renderCustomReelMediaList(){
+  const box = $("reelCustomMediaList");
+  const clrBtn = $("reelClearCustomQueueBtn");
+  if(clrBtn) clrBtn.classList.toggle("hidden", !customReelMediaItems.length);
+  if(!box) return;
+  if(!customReelMediaItems.length){
+    box.innerHTML = `<span>No custom media queued — auto-selecting catalog deals.</span>`;
+    return;
+  }
+  box.innerHTML = customReelMediaItems.map((m, idx) => `
+    <div style="display:flex;align-items:center;gap:6px;padding:4px 8px;border-radius:8px;background:#f1f5f9;border:1px solid #cbd5e1;font-size:11.5px;color:#0f172a">
+      ${m.type === "video"
+        ? `<span style="background:#7c3aed;color:#fff;padding:2px 6px;border-radius:5px;font-weight:800">🎥 VIDEO</span>`
+        : `<img src="${esc(m.url)}" alt="" style="width:26px;height:26px;object-fit:cover;border-radius:4px">`}
+      <span style="max-width:140px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-weight:700">${esc(m.title || (m.type === "video" ? "AI Video" : "Photo"))}</span>
+      <button type="button" data-rm-custom="${idx}" style="border:none;background:transparent;color:#dc2626;font-weight:900;cursor:pointer;padding:0 3px">×</button>
+    </div>
+  `).join("");
+  box.querySelectorAll("[data-rm-custom]").forEach(btn => {
+    btn.onclick = () => {
+      const i = Number(btn.getAttribute("data-rm-custom"));
+      if(!Number.isNaN(i)){
+        customReelMediaItems.splice(i, 1);
+        renderCustomReelMediaList();
+      }
+    };
+  });
+}
+
+function hydrateCustomReelQueue(queue){
+  if(!queue){
+    customReelMediaItems = [];
+    renderCustomReelMediaList();
+    return;
+  }
+  customReelMediaItems = Array.isArray(queue.media) ? queue.media.slice() : [];
+  if($("reelCustomProductSelect") && queue.candidateKey){
+    $("reelCustomProductSelect").value = queue.candidateKey;
+  }
+  if($("reelCustomTitle")) $("reelCustomTitle").value = queue.customTitle || "";
+  if($("reelCustomPrice")) $("reelCustomPrice").value = queue.customPrice ? String(queue.customPrice) : "";
+  if($("reelCustomCategory")) $("reelCustomCategory").value = queue.customCategory || "";
+  renderCustomReelMediaList();
+}
+
+function buildCustomQueuePayload(){
+  const candidateKey = ($("reelCustomProductSelect") && $("reelCustomProductSelect").value) || undefined;
+  const customTitle = ($("reelCustomTitle") && $("reelCustomTitle").value.trim()) || undefined;
+  const rawPrice = Number($("reelCustomPrice") && $("reelCustomPrice").value);
+  const customPrice = rawPrice > 0 ? rawPrice : undefined;
+  const customCategory = ($("reelCustomCategory") && $("reelCustomCategory").value.trim()) || undefined;
+  return {
+    candidateKey,
+    customTitle,
+    customPrice,
+    customCategory,
+    media: customReelMediaItems
+  };
+}
+
+async function saveCustomQueueToServer(){
+  const payload = buildCustomQueuePayload();
+  if(!payload.media.length){
+    showReelsNotice("Upload at least one AI video (.mp4/.mov/.webm) or photo first.");
+    return false;
+  }
+  const res = await fetch("/api/admin/social/reels", {
+    method:"POST",
+    credentials:"include",
+    headers: await waAuthHeaders({"Content-Type":"application/json"}),
+    body: JSON.stringify({ action:"save_custom_queue", customQueue: payload })
+  });
+  const data = await res.json().catch(()=>({}));
+  if(!res.ok || !data.ok){
+    showReelsNotice(data.error || "Could not save Hybrid AI Studio queue.");
+    return false;
+  }
+  if(lastReelsAdminData) lastReelsAdminData.customQueue = data.customQueue;
+  return true;
+}
+
+if($("reelCustomProductSearch")){
+  $("reelCustomProductSearch").oninput = () => populateCustomReelProducts();
+}
+if($("reelCustomProductSelect")){
+  $("reelCustomProductSelect").onchange = () => {
+    const k = $("reelCustomProductSelect").value;
+    const hit = customReelCandidates.find(c => c.candidateKey === k);
+    if(hit){
+      if($("reelCustomTitle")) $("reelCustomTitle").value = hit.title || "";
+      if($("reelCustomPrice")) $("reelCustomPrice").value = hit.price ? String(hit.price) : "";
+      if($("reelCustomCategory")) $("reelCustomCategory").value = hit.category || "";
+    }
+  };
+}
+if($("reelCustomMediaUploadBtn")){
+  $("reelCustomMediaUploadBtn").onclick = async () => {
+    const inp = $("reelCustomMediaFiles");
+    const files = inp && inp.files ? Array.from(inp.files) : [];
+    if(!files.length){ showReelsNotice("Select one or more AI videos (.mp4/.mov/.webm) or photos first."); return; }
+    setReelsBusy(true);
+    let added = 0;
+    try{
+      for(let i = 0; i < files.length && customReelMediaItems.length < 8; i++){
+        const file = files[i];
+        const isVideo = (file.type && file.type.startsWith("video/")) || /\.(mp4|mov|webm|m4v)$/i.test(file.name);
+        showReelsNotice(`Uploading ${isVideo ? "AI video" : "photo"} ${i+1}/${files.length} ("${file.name}") directly to Cloudinary…`);
+        const signRes = await fetch("/api/admin/social/reels", {
+          method:"POST",
+          credentials:"include",
+          headers: await waAuthHeaders({"Content-Type":"application/json"}),
+          body: JSON.stringify({ action:"sign_media_upload", name: file.name, mediaType: isVideo ? "video" : "image" })
+        });
+        const sig = await signRes.json().catch(()=>({}));
+        if(!signRes.ok || !sig.ok){
+          showReelsNotice(sig.error || "Could not sign Cloudinary media upload.");
+          return;
+        }
+        const fd = new FormData();
+        fd.append("file", file);
+        fd.append("api_key", sig.apiKey);
+        fd.append("timestamp", String(sig.timestamp));
+        fd.append("public_id", sig.publicId);
+        fd.append("folder", sig.folder);
+        fd.append("overwrite", "true");
+        fd.append("signature", sig.signature);
+        const rType = sig.resourceType || (isVideo ? "video" : "image");
+        const upRes = await fetch(`https://api.cloudinary.com/v1_1/${encodeURIComponent(sig.cloudName)}/${rType}/upload`, {
+          method:"POST",
+          body: fd
+        });
+        const upData = await upRes.json().catch(()=>({}));
+        if(!upRes.ok || !upData.secure_url){
+          showReelsNotice((upData.error && upData.error.message) || `Upload failed for ${file.name}`);
+          return;
+        }
+        customReelMediaItems.push({
+          id: upData.public_id || `cm_${Date.now().toString(36)}_${i}`,
+          type: isVideo ? "video" : "image",
+          url: upData.secure_url,
+          publicId: upData.public_id,
+          title: file.name.replace(/\.[a-z0-9]+$/i, "").slice(0, 60),
+          durationSec: upData.duration ? Number(upData.duration) : undefined
+        });
+        added++;
+      }
+      if(inp) inp.value = "";
+      renderCustomReelMediaList();
+      if(added > 0){
+        await saveCustomQueueToServer();
+        showReelsNotice(`Uploaded ${added} media file(s) & saved Hybrid Studio Queue! Click Render & Post Hybrid Reel Now or wait for 6:00 AM auto-post.`);
+      }
+    }catch(err){
+      showReelsNotice("Hybrid upload interrupted: " + (err && err.message ? err.message : "network error"));
+    }finally{
+      setReelsBusy(false);
+    }
+  };
+}
+if($("reelSaveCustomQueueBtn")){
+  $("reelSaveCustomQueueBtn").onclick = async () => {
+    setReelsBusy(true);
+    try{
+      if(await saveCustomQueueToServer()){
+        await refreshReelsAdmin();
+        showReelsNotice("Hybrid AI Studio queue saved for 6:00 AM daily Reel!");
+      }
+    }finally{ setReelsBusy(false); }
+  };
+}
+if($("reelPostCustomNowBtn")){
+  $("reelPostCustomNowBtn").onclick = async () => {
+    if(!customReelMediaItems.length){
+      showReelsNotice("Upload at least one AI video (.mp4) or photo first.");
+      return;
+    }
+    setReelsBusy(true);
+    let saved = false;
+    try{
+      saved = await saveCustomQueueToServer();
+    }finally{
+      if(!saved) setReelsBusy(false);
+    }
+    if(saved) await runReelsAdminNow(false);
+  };
+}
+if($("reelClearCustomQueueBtn")){
+  $("reelClearCustomQueueBtn").onclick = async () => {
+    setReelsBusy(true);
+    try{
+      await fetch("/api/admin/social/reels", {
+        method:"POST",
+        credentials:"include",
+        headers: await waAuthHeaders({"Content-Type":"application/json"}),
+        body: JSON.stringify({ action:"clear_custom_queue" })
+      });
+      customReelMediaItems = [];
+      if($("reelCustomTitle")) $("reelCustomTitle").value = "";
+      if($("reelCustomPrice")) $("reelCustomPrice").value = "";
+      if($("reelCustomCategory")) $("reelCustomCategory").value = "";
+      renderCustomReelMediaList();
+      await refreshReelsAdmin();
+      showReelsNotice("Cleared Hybrid AI Studio custom queue.");
+    }finally{ setReelsBusy(false); }
+  };
+}
 
 setLanguage($("languageSelect")?.value||"en");renderCartBadge();renderCart();
 onValue(dr(db,"marketing/events"),snap=>{events=snap.val()||{};if(isAdmin)renderVisitors()},err=>console.warn("events load failed:",err.code||"error"));

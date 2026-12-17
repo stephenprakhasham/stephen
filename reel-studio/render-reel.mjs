@@ -328,6 +328,52 @@ async function main() {
   job.showcase = hydratedItems;
   job.candidate = { ...job.candidate, dataUrl: hydratedItems[0]?.dataUrl || job.candidate.imageUrl };
 
+  // Extract frames from any user-uploaded Hybrid Studio video clips (e.g. Google Flow MP4)
+  const customVideoFrameUrls = [];
+  const customVideos = Array.isArray(job.customMedia)
+    ? job.customMedia.filter((m) => m && m.type === "video" && m.url).slice(0, 2)
+    : [];
+  for (let ci = 0; ci < customVideos.length; ci++) {
+    try {
+      const clipRes = await fetch(customVideos[ci].url);
+      if (!clipRes.ok) continue;
+      const clipBuf = Buffer.from(await clipRes.arrayBuffer());
+      const vidPath = path.join(workDir, `custom_clip_${ci}.mp4`);
+      const framesDir = path.join(workDir, `custom_frames_${ci}`);
+      await fs.writeFile(vidPath, clipBuf);
+      await fs.mkdir(framesDir, { recursive: true });
+      await runFfmpeg(ffmpegBin, [
+        "-y",
+        "-i",
+        vidPath,
+        "-vf",
+        "scale=1080:1920:force_original_aspect_ratio=increase,crop=1080:1920,fps=30",
+        "-t",
+        "14",
+        "-q:v",
+        "3",
+        "-an",
+        path.join(framesDir, "f_%04d.jpg"),
+      ]);
+      const frameFiles = (await fs.readdir(framesDir))
+        .filter((f) => f.endsWith(".jpg"))
+        .sort();
+      if (frameFiles.length > 0) {
+        customVideoFrameUrls.push(
+          frameFiles.map((f) => pathToFileURL(path.join(framesDir, f)).href)
+        );
+        console.log(
+          `[studio] extracted ${frameFiles.length} frames from custom video clip #${ci + 1}`
+        );
+      }
+    } catch (e) {
+      console.warn(
+        `[studio] failed to decode custom video clip #${ci + 1}:`,
+        e?.message || e
+      );
+    }
+  }
+
   const fps = 30;
   const durationSec = Number(job.durationSec) || 31.5;
   const totalFrames = Math.round(durationSec * fps);
@@ -354,7 +400,12 @@ async function main() {
       if (document.fonts && document.fonts.ready) await document.fonts.ready;
     });
 
-    const clientJob = { ...job, voicePcmBase64: undefined, voiceAudioBase64: undefined };
+    const clientJob = {
+      ...job,
+      voicePcmBase64: undefined,
+      voiceAudioBase64: undefined,
+      customVideoFrameUrls,
+    };
     const cutTimesSec = await page.evaluate((payload) => {
       return window.__INIT_STUDIO__(payload);
     }, clientJob);
@@ -557,6 +608,7 @@ async function main() {
       voiceEnabled: audioInfo.hasVoice,
       voiceName: job.voiceName || undefined,
       voiceGender: job.voiceGender || undefined,
+      customQueueId: job.customQueueId || undefined,
       stitched: true,
       preparedAt: Date.now(),
     };

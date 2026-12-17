@@ -41,6 +41,7 @@ import {
 } from "@/lib/whatsapp-cloud";
 import { listLocalChats } from "@/lib/whatsapp-store";
 import {
+  listVideoEditingSkills,
   selectVideoEditingSkill,
   type BrandLogoVariant,
   type SelectedVideoSkill,
@@ -127,8 +128,28 @@ export interface PreparedReel {
   voiceEnabled?: boolean;
   voiceName?: string;
   voiceGender?: "male" | "female";
+  customQueueId?: string;
   stitched?: boolean;
   preparedAt: number;
+}
+
+export interface CustomReelMediaItem {
+  id: string;
+  type: "video" | "image";
+  url: string;
+  publicId?: string;
+  title?: string;
+  durationSec?: number;
+}
+
+export interface CustomReelQueue {
+  id: string;
+  candidateKey?: string;
+  customTitle?: string;
+  customPrice?: number;
+  customCategory?: string;
+  media: CustomReelMediaItem[];
+  createdAt: number;
 }
 
 export interface PendingInstagramReel {
@@ -173,6 +194,7 @@ interface LocalReelsState {
   settings: ReelsSettings;
   songs?: ReelSongClip[];
   prepared: PreparedReel | null;
+  customQueue?: CustomReelQueue | null;
   pendingIg?: PendingInstagramReel | null;
   history: ReelHistoryEntry[];
 }
@@ -346,11 +368,8 @@ export async function saveReelsSettings(
         : current.themePreset || "auto_rotate",
     skillPreset:
       patch.skillPreset === "auto" ||
-      patch.skillPreset === "neon_hyper_cut" ||
-      patch.skillPreset === "luxury_velvet" ||
-      patch.skillPreset === "tech_macro_grid" ||
-      patch.skillPreset === "mega_flash_urgency" ||
-      patch.skillPreset === "wholesale_catalogue"
+      patch.skillPreset === "random" ||
+      listVideoEditingSkills().some((s) => s.id === patch.skillPreset)
         ? patch.skillPreset
         : current.skillPreset || "auto",
     logoVariant:
@@ -452,6 +471,29 @@ export async function savePreparedReel(prepared: PreparedReel | null): Promise<v
   await Promise.all([
     writeLocalReelsState(state),
     rtdbSet("marketing/reelsPrepared", prepared),
+  ]);
+}
+
+export async function getCustomReelQueue(): Promise<CustomReelQueue | null> {
+  const [local, remote] = await Promise.all([
+    readLocalReelsState(),
+    rtdbGet<CustomReelQueue>("marketing/reelsCustomQueue"),
+  ]);
+  const candidate =
+    remote?.createdAt && (!local.customQueue || remote.createdAt >= local.customQueue.createdAt)
+      ? remote
+      : local.customQueue || null;
+  if (!candidate || !Array.isArray(candidate.media) || candidate.media.length === 0) return null;
+  if (Date.now() - candidate.createdAt > 7 * 24 * 60 * 60 * 1000) return null;
+  return candidate;
+}
+
+export async function saveCustomReelQueue(queue: CustomReelQueue | null): Promise<void> {
+  const state = await readLocalReelsState();
+  state.customQueue = queue;
+  await Promise.all([
+    writeLocalReelsState(state),
+    rtdbSet("marketing/reelsCustomQueue", queue),
   ]);
 }
 
@@ -1775,6 +1817,9 @@ export async function runDailyReelsPipeline(
       saveReelHistoryEntry(entry),
       savePreparedReel(null),
     ];
+    if (prepared.customQueueId) {
+      writes.push(saveCustomReelQueue(null));
+    }
     const pendingIgItem = igAccountResults.find(
       (x) =>
         !x.res.ok &&
@@ -1807,6 +1852,8 @@ export async function runDailyReelsPipeline(
 export interface StudioRenderJob {
   candidate: ReelCandidate;
   showcase: ReelCandidate[];
+  customMedia?: CustomReelMediaItem[];
+  customQueueId?: string;
   caption: string;
   skill: SelectedVideoSkill;
   theme: ReelThemePalette;
@@ -1832,25 +1879,75 @@ export interface StudioRenderJob {
 export async function buildStudioRenderJob(
   options: { dryRun?: boolean; includeVoicePcm?: boolean } = {}
 ): Promise<{ ok: boolean; job?: StudioRenderJob; reason?: string }> {
-  const [settings, history, candidates, songs] = await Promise.all([
+  const [settings, history, candidates, songs, customQueue] = await Promise.all([
     getReelsSettings(),
     listReelHistory(),
     listReelCandidates(),
     listReelSongs(),
+    options.dryRun ? Promise.resolve(null) : getCustomReelQueue(),
   ]);
-  const candidate = pickNextReelCandidate(candidates, settings.sourceMode, history);
+  const matchedCustomTarget = customQueue?.candidateKey
+    ? candidates.find((c) => c.candidateKey === customQueue.candidateKey)
+    : null;
+  let candidate =
+    matchedCustomTarget || pickNextReelCandidate(candidates, settings.sourceMode, history);
+  if (!candidate && customQueue?.media?.length) {
+    const firstImg = customQueue.media.find((m) => m.type === "image")?.url || "";
+    const cat = customQueue.customCategory?.trim() || "Special Offer";
+    candidate = {
+      id: `custom_${Date.now().toString(36)}`,
+      candidateKey: `hot_deals:product:custom_${customQueue.id}`,
+      kind: "product",
+      shop: "hot_deals",
+      title: customQueue.customTitle?.trim() || "YAGA'S MART Special Deal",
+      category: cat,
+      price: Number(customQueue.customPrice) || undefined,
+      imageUrl: firstImg || candidates[0]?.imageUrl || `${SITE_ORIGIN}/favicon.ico`,
+      linkUrl: `${SITE_ORIGIN}/yaga-hot-deals?category=${encodeURIComponent(cat)}`,
+    };
+  }
   if (!candidate) {
     return {
       ok: false,
       reason: `No active products/banners with images found for mode "${settings.sourceMode}".`,
     };
   }
+  if (customQueue && (customQueue.customTitle || customQueue.customPrice || customQueue.customCategory)) {
+    const cat = customQueue.customCategory?.trim() || candidate.category;
+    candidate = {
+      ...candidate,
+      title: customQueue.customTitle?.trim() || candidate.title,
+      price: customQueue.customPrice ? Number(customQueue.customPrice) : candidate.price,
+      category: cat,
+      linkUrl:
+        candidate.shop === "wholesale"
+          ? `${SITE_ORIGIN}/yagawholesale?category=${encodeURIComponent(cat)}`
+          : `${SITE_ORIGIN}/yaga-hot-deals?category=${encodeURIComponent(cat)}`,
+    };
+  }
+  const baseCandidate: ReelCandidate = candidate;
 
   const recentSkillIds = history
     .filter((h) => !h.dryRun && h.skillId)
     .slice(0, 3)
     .map((h) => h.skillId as string);
-  const showcase = pickShowcaseSlides(candidate, candidates, settings.sourceMode);
+  const customImages = (customQueue?.media || []).filter((m) => m.type === "image");
+  const hasCustomVideo = (customQueue?.media || []).some((m) => m.type === "video");
+  const baseShowcase = pickShowcaseSlides(baseCandidate, candidates, settings.sourceMode);
+  const customImageSlides: ReelCandidate[] = customImages.map((img, i) => ({
+    ...baseCandidate,
+    id: `${baseCandidate.id}_cimg_${i}`,
+    candidateKey: `${baseCandidate.candidateKey}:custom_${i}`,
+    imageUrl: img.url,
+    title: img.title || baseCandidate.title,
+  }));
+  const showcase =
+    customImageSlides.length > 0
+      ? [...customImageSlides, ...baseShowcase].slice(0, 5)
+      : baseShowcase;
+  if (customImageSlides.length > 0 && !matchedCustomTarget) {
+    candidate = { ...baseCandidate, imageUrl: customImageSlides[0].imageUrl };
+  }
   const skill = selectVideoEditingSkill({
     title: candidate.title,
     category: candidate.category,
@@ -1861,6 +1958,7 @@ export async function buildStudioRenderJob(
     skillOverride: settings.skillPreset || "random",
     logoOverride: settings.logoVariant || "auto",
     recentSkillIds,
+    hasCustomVideo,
   });
   const theme = selectReelThemePalette(
     settings.themePreset && settings.themePreset !== "auto_rotate"
@@ -1960,6 +2058,8 @@ export async function buildStudioRenderJob(
     job: {
       candidate,
       showcase,
+      customMedia: customQueue?.media,
+      customQueueId: customQueue?.id,
       caption,
       skill,
       theme,
