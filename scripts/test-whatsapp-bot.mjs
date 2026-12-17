@@ -1419,6 +1419,21 @@ async function testDailyReelsAutoPost(audioMixer, cloudinary, metaSocial, skills
     pickedSet.size >= 2 && !pickedSet.has("hot_deals:product:d1") && !pickedSet.has("hot_deals:product:d2"),
     JSON.stringify([...pickedSet])
   );
+
+  const afterFemale = reels.resolveReelVoiceForRun("auto_alternate", [
+    { id: "v1", candidateKey: "k1", title: "t1", kind: "product", shop: "hot_deals", category: "Bangles", videoUrl: reelUrl, caption: "c", dryRun: false, createdAt: Date.now(), voiceGender: "female", instagram: { ok: true }, facebook: { ok: true }, whatsapp: { mode: "owner_forward", sentCount: 1, results: [] } },
+  ]);
+  const afterMale = reels.resolveReelVoiceForRun("auto_alternate", [
+    { id: "v2", candidateKey: "k2", title: "t2", kind: "product", shop: "hot_deals", category: "Toys", videoUrl: reelUrl, caption: "c", dryRun: false, createdAt: Date.now(), voiceGender: "male", instagram: { ok: true }, facebook: { ok: true }, whatsapp: { mode: "owner_forward", sentCount: 1, results: [] } },
+  ]);
+  check(
+    "resolveReelVoiceForRun alternates Male <-> Female across Reels when auto_alternate is set",
+    afterFemale.voiceGender === "male" &&
+      afterFemale.voiceName === "tamil_male" &&
+      afterMale.voiceGender === "female" &&
+      afterMale.voiceName === "tamil_female",
+    JSON.stringify({ afterFemale, afterMale })
+  );
 }
 
 // ---------------------------------------------------------------------------

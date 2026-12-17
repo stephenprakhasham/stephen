@@ -291,8 +291,8 @@ export function buildStudioReelFrameSvg(opts: StudioFrameSvgOptions): string {
     <polygon points="48,4 88,26 88,72 48,94 8,72 8,26" fill="${palette.priceCardBg}" stroke="url(#goldMetallic)" stroke-width="4.5"/>
     <path d="M 27 25 L 48 52 L 69 25 L 58 25 L 48 39 L 38 25 Z" fill="url(#goldMetallic)"/>
     <rect x="43" y="49" width="10" height="27" rx="3" fill="url(#goldMetallic)"/>
-    <text x="108" y="54" font-family="Georgia, serif" font-size="54" font-weight="bold" fill="url(#goldMetallic)" letter-spacing="8">YAGA</text>
-    <rect x="110" y="64" width="276" height="3" rx="1.5" fill="url(#fireGrad)"/>
+    <text x="108" y="54" font-family="Georgia, serif" font-size="38" font-weight="bold" fill="url(#goldMetallic)" letter-spacing="4">YAGA&apos;S MART</text>
+    <rect x="110" y="64" width="338" height="3" rx="1.5" fill="url(#fireGrad)"/>
     <text x="111" y="88" font-family="sans-serif" font-size="19" font-weight="800" fill="${palette.highlight}" letter-spacing="3.5">${badge}</text>
   </g>
   ${titleMarkup}

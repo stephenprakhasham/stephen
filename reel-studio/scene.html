@@ -315,30 +315,43 @@
   }
   #cornerBrand {
     position: absolute;
-    top: 52px;
+    top: 50px;
     left: 44px;
     display: flex;
     align-items: center;
     gap: 14px;
     padding: 10px 22px 10px 12px;
     border-radius: 99px;
-    background: rgba(8, 6, 16, 0.84);
-    border: 2px solid var(--highlight, #fde047);
-    box-shadow: 0 14px 32px rgba(0,0,0,0.65);
+    background: rgba(8, 6, 18, 0.88);
+    border: 2.5px solid var(--highlight, #fde047);
+    box-shadow: 0 14px 36px rgba(0,0,0,0.75), 0 0 28px var(--accentGlow, rgba(255,140,0,0.35));
+    overflow: hidden;
+    transform-origin: left center;
+    will-change: transform;
+  }
+  #cornerBrandSheen {
+    position: absolute;
+    inset: -30% auto -30% -40%;
+    width: 70px;
+    background: linear-gradient(90deg, transparent, rgba(255,255,255,0.45), transparent);
+    transform: rotate(22deg);
+    pointer-events: none;
   }
   #cornerBrandWord {
-    font-family: 'Cinzel', serif;
-    font-size: 29px;
+    font-family: 'Cinzel', 'Montserrat', serif;
+    font-size: 25px;
     font-weight: 900;
-    letter-spacing: 5px;
-    background: linear-gradient(135deg, #fff6cc, var(--highlight, #fde047), var(--accent, #ff7900));
+    letter-spacing: 2.8px;
+    white-space: nowrap;
+    background: linear-gradient(135deg, #fffbeb 0%, var(--highlight, #fde047) 48%, var(--accent, #ff7900) 100%);
     -webkit-background-clip: text;
     -webkit-text-fill-color: transparent;
+    filter: drop-shadow(0 2px 6px rgba(0,0,0,0.8));
   }
   #cornerBrandSub {
-    font-size: 13px;
+    font-size: 12px;
     font-weight: 800;
-    letter-spacing: 2.2px;
+    letter-spacing: 2.4px;
     color: #e5e7eb;
     text-transform: uppercase;
   }
@@ -371,36 +384,49 @@
   }
   #headlineWrap {
     position: absolute;
-    top: 146px;
-    left: 48px;
-    right: 48px;
+    top: 142px;
+    left: 40px;
+    right: 40px;
+    padding: 12px 24px 16px;
+    border-radius: 28px;
+    background: linear-gradient(180deg, rgba(6,4,16,0.72), rgba(6,4,16,0.34));
+    border: 1.5px solid rgba(255,255,255,0.14);
+    box-shadow: 0 18px 44px rgba(0,0,0,0.55);
     text-align: center;
+  }
+  #titleAccentRule {
+    margin: 10px auto 0;
+    width: 68%;
+    height: 5px;
+    border-radius: 99px;
+    background: linear-gradient(90deg, transparent, var(--highlight, #fde047), var(--accent, #ff7900), transparent);
+    box-shadow: 0 0 18px var(--accentGlow, rgba(255,140,0,0.65));
   }
   #kickerBadge {
     display: inline-block;
-    padding: 9px 28px;
+    padding: 8px 26px;
     border-radius: 12px;
     background: linear-gradient(90deg, var(--accent, #ff7900), var(--secondary, #ffd000));
-    border: 2px solid rgba(255,255,255,0.75);
+    border: 2px solid rgba(255,255,255,0.82);
     font-family: 'Bebas Neue', 'Oswald', 'Montserrat', sans-serif;
     font-size: 25px;
     font-weight: 900;
-    letter-spacing: 4px;
+    letter-spacing: 4.5px;
     color: #090510;
     text-transform: uppercase;
     transform: skewX(-8deg);
-    box-shadow: 0 12px 28px rgba(0,0,0,0.78), 0 0 26px var(--accentGlow, rgba(255,140,0,0.45));
-    margin-bottom: 12px;
+    box-shadow: 0 12px 28px rgba(0,0,0,0.78), 0 0 28px var(--accentGlow, rgba(255,140,0,0.5));
+    margin-bottom: 10px;
   }
   #mainTitle {
     font-family: 'Montserrat', 'Noto Sans Tamil', sans-serif;
     font-size: 62px;
     font-weight: 900;
-    line-height: 1.07;
-    letter-spacing: 0.5px;
+    line-height: 1.06;
+    letter-spacing: 0.8px;
     color: #ffffff;
-    -webkit-text-stroke: 2px rgba(0,0,0,0.68);
-    text-shadow: 0 4px 0 #000, 0 12px 28px rgba(0,0,0,0.96), 0 0 44px var(--accentGlow, rgba(255,140,0,0.55));
+    -webkit-text-stroke: 2.5px rgba(0,0,0,0.78);
+    text-shadow: 0 5px 0 #000, 0 14px 30px rgba(0,0,0,0.98), 0 0 46px var(--accentGlow, rgba(255,140,0,0.62));
     display: -webkit-box;
     -webkit-line-clamp: 2;
     -webkit-box-orient: vertical;
@@ -568,13 +594,15 @@
   }
   #introLogoTitle {
     margin-top: 22px;
-    font-family: 'Cinzel', serif;
-    font-size: 112px;
+    font-family: 'Cinzel', 'Montserrat', serif;
+    font-size: 86px;
     font-weight: 900;
+    text-align: center;
+    white-space: nowrap;
     background: linear-gradient(135deg, #fffbeb 0%, var(--highlight, #fde047) 45%, var(--accent, #ff7900) 100%);
     -webkit-background-clip: text;
     -webkit-text-fill-color: transparent;
-    filter: drop-shadow(0 14px 36px rgba(0,0,0,0.85));
+    filter: drop-shadow(0 14px 36px rgba(0,0,0,0.88)) drop-shadow(0 0 28px var(--accentGlow, rgba(255,140,0,0.55)));
   }
   #introTagline {
     margin-top: 14px;
@@ -696,14 +724,15 @@
   <div id="hudLayer">
     <div id="topProgressTrack"><div id="topProgressFill"></div></div>
     <div id="cornerBrand">
-      <svg width="54" height="54" viewBox="0 0 96 96">
+      <div id="cornerBrandSheen"></div>
+      <svg id="cornerBrandSvg" width="54" height="54" viewBox="0 0 96 96" style="transform-origin:center center;flex-shrink:0">
         <polygon id="cornerHex" points="48,4 88,26 88,70 48,92 8,70 8,26" fill="#120a18" stroke="#fde047" stroke-width="5" />
         <path d="M 27 25 L 48 53 L 69 25 L 58 25 L 48 39 L 38 25 Z" fill="#fde047" />
         <rect x="43" y="49" width="10" height="27" rx="3" fill="#fde047" />
       </svg>
       <div>
-        <div id="cornerBrandWord">YAGA</div>
-        <div id="cornerBrandSub">YAGA'S MART</div>
+        <div id="cornerBrandWord">YAGA'S MART</div>
+        <div id="cornerBrandSub">DINDIGUL · COD AVAILABLE</div>
       </div>
       <div id="eqBars">
         <span class="eqBar"></span><span class="eqBar"></span><span class="eqBar"></span>
@@ -716,6 +745,7 @@
       <div id="kickerBadge">FLASH OFFER</div>
       <div id="mainTitle">YAGA SPECIAL DEAL</div>
       <div id="subTitle">Flash Delivery · Cash on Delivery</div>
+      <div id="titleAccentRule"></div>
     </div>
 
     <div id="discountRing"></div>
@@ -748,7 +778,7 @@
   </div>
 
   <div id="introLayer">
-    <svg width="260" height="260" viewBox="0 0 120 120" style="overflow:visible">
+    <svg id="introCrestSvg" width="260" height="260" viewBox="0 0 120 120" style="overflow:visible">
       <defs>
         <linearGradient id="crestGrad" x1="0" y1="0" x2="1" y2="1">
           <stop offset="0%" stop-color="#fff8d6"/>
@@ -756,14 +786,15 @@
           <stop offset="100%" stop-color="#ff7900"/>
         </linearGradient>
       </defs>
-      <polygon id="introRingOuter" points="60,4 110,32 110,88 60,116 10,88 10,32" fill="rgba(18,10,24,0.88)" stroke="url(#crestGrad)" stroke-width="4" stroke-dasharray="360" stroke-dashoffset="360" />
-      <polygon id="introRingInner" points="60,14 100,37 100,83 60,106 20,83 20,37" fill="none" stroke="rgba(255,255,255,0.28)" stroke-width="1.5" />
+      <polygon id="introShockRing" points="60,4 110,32 110,88 60,116 10,88 10,32" fill="none" stroke="url(#crestGrad)" stroke-width="2.5" style="transform-origin:60px 60px;opacity:0" />
+      <polygon id="introRingOuter" points="60,4 110,32 110,88 60,116 10,88 10,32" fill="rgba(18,10,24,0.88)" stroke="url(#crestGrad)" stroke-width="4" stroke-dasharray="360" stroke-dashoffset="360" style="transform-origin:60px 60px" />
+      <polygon id="introRingInner" points="60,14 100,37 100,83 60,106 20,83 20,37" fill="none" stroke="rgba(255,255,255,0.42)" stroke-width="2" style="transform-origin:60px 60px" />
       <g id="introYMark" style="transform-origin:60px 60px">
         <path d="M 34 32 L 60 66 L 86 32 L 73 32 L 60 50 L 47 32 Z" fill="url(#crestGrad)"/>
         <rect x="54" y="61" width="12" height="32" rx="3" fill="url(#crestGrad)"/>
       </g>
     </svg>
-    <div id="introLogoTitle">YAGA</div>
+    <div id="introLogoTitle">YAGA'S MART</div>
     <div id="introTagline">WAIT FOR THIS DEAL</div>
   </div>
 
@@ -795,6 +826,8 @@
     "split_shutter",
     "flash_prism_rgb",
     "curtain_split",
+    "zoom_whirl_spin",
+    "quad_grid_snap",
   ];
   let ACTIVE_TRANSITIONS = [...ALL_TRANSITIONS];
   let ACT2_LAYOUTS = ["bento", "diag", "cascade"];
@@ -908,14 +941,17 @@
       : (sk.id === "neon_hyper_cut" || sk.id === "mega_flash_urgency") ? 128
       : 124;
     const beatSec = 60 / BPM;
-    const beatsPerCut = (sk.pacingMs && sk.pacingMs <= 1850) ? 3 : 4;
-    const pacingSec = Math.max(1.35, Math.min(2.3, beatsPerCut * beatSec));
+    const pacingSec = (sk.pacingMs && sk.pacingMs <= 1850)
+      ? Math.max(1.15, Math.min(1.55, 2.75 * beatSec))
+      : Math.max(1.38, Math.min(1.85, 3.25 * beatSec));
 
     CUT_TIMES = [0.95];
     let cur = 0.95 + pacingSec;
-    while (cur < dur - 1.2) {
+    while (cur < dur - 1.1) {
       CUT_TIMES.push(Number(cur.toFixed(2)));
-      cur += pacingSec;
+      // Double-time fast-cut burst windows (4.2s->6.4s and 24.4s->27.2s) for high-retention trailer energy
+      const inBurst = (cur >= 4.0 && cur < 6.4) || (cur >= dur - 6.8 && cur < dur - 3.6);
+      cur += inBurst ? Math.max(0.68, beatSec * 1.45) : pacingSec;
     }
 
     const root = document.documentElement.style;
@@ -955,7 +991,9 @@
       : luts[Math.floor(rng() * luts.length)];
 
     const shopWord = job.candidate.shop === "wholesale" ? "YAGA WHOLESALE" : "YAGA'S MART";
-    setText(document.getElementById("cornerBrandSub"), shopWord);
+    setText(document.getElementById("cornerBrandWord"), shopWord);
+    setText(document.getElementById("cornerBrandSub"), job.candidate.shop === "wholesale" ? "B2B DEALER DIRECT" : "DINDIGUL · COD AVAILABLE");
+    setText(document.getElementById("introLogoTitle"), shopWord);
     setText(
       document.getElementById("introTagline"),
       job.candidate.shop === "wholesale" ? "WHOLESALE BULK RATE" : "WAIT FOR THIS DEAL"
@@ -997,17 +1035,17 @@
     }
     ctx.globalAlpha = 1;
 
-    // 2. Skill-specific studio FX
-    if (cameraMotion === "whip_snap_zoom" && t >= 0.95 && dtCut < 0.28) {
-      const k = 1 - dtCut / 0.28;
+    // 2. Dynamic cut impact speed streaks & studio VFX
+    if (t >= 0.95 && dtCut < 0.25) {
+      const k = 1 - dtCut / 0.25;
       ctx.strokeStyle = highlight;
-      ctx.globalAlpha = 0.36 * k;
-      ctx.lineWidth = 3;
+      ctx.globalAlpha = (cameraMotion === "whip_snap_zoom" || cameraMotion === "glitch_whip_slam" ? 0.44 : 0.26) * k;
+      ctx.lineWidth = 3.5;
       ctx.beginPath();
-      for (let i = 0; i < 20; i++) {
-        const a = (i / 20) * Math.PI * 2 + Math.floor(t * 2) * 0.2;
-        ctx.moveTo(540 + Math.cos(a) * 320, 910 + Math.sin(a) * 320);
-        ctx.lineTo(540 + Math.cos(a) * 760, 910 + Math.sin(a) * 760);
+      for (let i = 0; i < 24; i++) {
+        const a = (i / 24) * Math.PI * 2 + Math.floor(t * 3) * 0.18;
+        ctx.moveTo(540 + Math.cos(a) * 300, 910 + Math.sin(a) * 300);
+        ctx.lineTo(540 + Math.cos(a) * 780, 910 + Math.sin(a) * 780);
       }
       ctx.stroke();
       ctx.globalAlpha = 1;
@@ -1059,6 +1097,19 @@
       b.style.height = h + "px";
     });
 
+    // Living top-left YAGA'S MART crest animation + metallic shimmer sweep
+    const cornerEl = document.getElementById("cornerBrand");
+    const cornerSvg = document.getElementById("cornerBrandSvg");
+    const cornerSheen = document.getElementById("cornerBrandSheen");
+    if (cornerEl && cornerSvg) {
+      cornerEl.style.transform = `scale(${(1 + beatPulse * 0.045).toFixed(3)})`;
+      cornerSvg.style.transform = `rotate(${(Math.sin(t * 2.1) * 9).toFixed(1)}deg) scale(${(1 + beatPulse * 0.08).toFixed(3)})`;
+    }
+    if (cornerSheen) {
+      const sw = ((t * 140) % 520) - 90;
+      cornerSheen.style.left = sw.toFixed(0) + "px";
+    }
+
     // Active cut index
     let cutIdx = 0, cutStart = 0, cutEnd = 0.95;
     for (let i = 0; i < CUT_TIMES.length; i++) {
@@ -1074,17 +1125,28 @@
 
     renderVfxCanvas(t, dtCut, sk.lightLeakStyle || "gold_bokeh", th.highlight || "#fde047", th.accent || "#ff7900", sk.cameraMotion);
 
-    // 1. Instant 0.95s Viral Kinetic Hook Opening (blur-to-sharp zoom behind crest!)
+    // 1. Instant 0.95s Viral Kinetic Hook Opening (animated crest shockwave + zoom reveal!)
     const introLayer = document.getElementById("introLayer");
     if (t < 0.95) {
       introLayer.style.display = "flex";
       const pRing = easeOutExpo(t / 0.55);
-      document.getElementById("introRingOuter").setAttribute("stroke-dashoffset", String(Math.round(360 * (1 - pRing))));
+      const outerEl = document.getElementById("introRingOuter");
+      const innerEl = document.getElementById("introRingInner");
+      const shockEl = document.getElementById("introShockRing");
+      outerEl.setAttribute("stroke-dashoffset", String(Math.round(360 * (1 - pRing))));
+      outerEl.style.transform = `rotate(${lerp(-28, 0, easeOutExpo(t / 0.6)).toFixed(1)}deg)`;
+      if (innerEl) innerEl.style.transform = `rotate(${lerp(36, 0, easeOutExpo(t / 0.6)).toFixed(1)}deg) scale(${lerp(0.75, 1.05, pRing).toFixed(3)})`;
+      if (shockEl) {
+        const sp = clamp((t - 0.22) / 0.52);
+        shockEl.style.opacity = sp > 0 ? String((1 - sp) * 0.85) : "0";
+        shockEl.style.transform = `scale(${lerp(1.0, 2.3, easeOutExpo(sp)).toFixed(3)})`;
+      }
       const yScale = easeOutBack(t / 0.42);
-      document.getElementById("introYMark").style.transform = `scale(${yScale.toFixed(3)})`;
+      document.getElementById("introYMark").style.transform = `scale(${yScale.toFixed(3)}) rotate(${lerp(-18, 0, easeOutExpo(t / 0.42)).toFixed(1)}deg)`;
       const titleEl = document.getElementById("introLogoTitle");
       titleEl.style.opacity = String(easeOutExpo((t - 0.12) / 0.35));
-      titleEl.style.letterSpacing = lerp(34, 14, easeOutExpo((t - 0.12) / 0.55)).toFixed(1) + "px";
+      titleEl.style.letterSpacing = lerp(24, 8, easeOutExpo((t - 0.12) / 0.55)).toFixed(1) + "px";
+      titleEl.style.transform = `scale(${lerp(0.82, 1.04, easeOutBack((t - 0.1) / 0.48)).toFixed(3)})`;
       const tagEl = document.getElementById("introTagline");
       tagEl.style.transform = `scale(${lerp(0.86, 1.04, easeOutBack(t / 0.48)).toFixed(3)})`;
       const exitP = clamp((t - 0.68) / 0.27);
@@ -1241,8 +1303,8 @@
         callR.style.transform = `scale(${pinP.toFixed(3)}) translateX(${lerp(60, 0, pinP).toFixed(1)}px)`;
       }
 
-      // True 0.42s overlapping Hollywood transitions (randomized order per render)
-      const trWindow = 0.42;
+      // True 0.34s snappy Hollywood transitions (randomized order per render)
+      const trWindow = 0.34;
       const inTransition = t >= 0.95 && cutIdx > 0 && dtCut < trWindow;
       const trMode = ACTIVE_TRANSITIONS[cutIdx % ACTIVE_TRANSITIONS.length];
       const tp = easeOutExpo(dtCut / trWindow);
@@ -1356,6 +1418,16 @@
           outCard.style.transform = `scale(${lerp(1, 1.4, tp).toFixed(3)})`;
           outCard.style.opacity = String(1 - tp);
           camScale = lerp(1.36, camScale, tp);
+        } else if (trMode === "zoom_whirl_spin") {
+          outCard.style.transform = `scale(${lerp(1, 0.45, tp).toFixed(3)}) rotate(${(-18 * tp).toFixed(1)}deg)`;
+          outCard.style.opacity = String(1 - tp);
+          outCard.style.filter = `blur(${(14 * tp).toFixed(1)}px)`;
+          camScale = lerp(1.42, camScale, tp);
+          rotZ = lerp(14, rotZ, tp);
+        } else if (trMode === "quad_grid_snap") {
+          outCard.style.transform = `translate3d(${(dir * 60 * tp).toFixed(1)}px, ${(-80 * tp).toFixed(1)}px, 0) scale(${lerp(1, 0.88, tp).toFixed(3)})`;
+          outCard.style.opacity = String(1 - tp);
+          clip = `polygon(0 ${Math.round((1 - tp) * 50)}%, 100% ${Math.round((1 - tp) * 20)}%, 100% ${Math.round(50 + tp * 50)}%, 0 100%)`;
         } else {
           outCard.style.transform = `scale(${lerp(1, 1.85, tp).toFixed(3)})`;
           outCard.style.opacity = String(1 - tp);
@@ -1363,7 +1435,7 @@
           camScale = lerp(0.74, camScale, tp);
         }
 
-        if ((dtCut < 0.24 || sk.cameraMotion === "glitch_whip_slam") && !isFullBleed && sk.cameraMotion !== "steady_showcase") {
+        if ((dtCut < 0.25 || sk.cameraMotion === "glitch_whip_slam") && !isFullBleed && sk.cameraMotion !== "steady_showcase") {
           rgbWrap.style.display = "block";
           setImg(document.getElementById("rgbRed"), activeItem.dataUrl);
           setImg(document.getElementById("rgbCyan"), activeItem.dataUrl);
@@ -1422,6 +1494,8 @@
     const titlePop = easeOutExpo(clamp(dtCut / 0.28));
     document.getElementById("headlineWrap").style.transform = `translateY(${lerp(18, 0, titlePop).toFixed(1)}px)`;
     document.getElementById("headlineWrap").style.opacity = String(t < 0.95 ? 0 : clamp(dtCut / 0.14 + 0.3));
+    const accentRule = document.getElementById("titleAccentRule");
+    if (accentRule) accentRule.style.width = `${Math.round(lerp(18, 76, titlePop))}%`;
 
     // Beat-synced Word-by-Word Kinetic Captions
     const discPct = (sk.discountPct && sk.discountPct >= 5) ? sk.discountPct : 0;

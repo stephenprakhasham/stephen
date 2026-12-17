@@ -26,6 +26,7 @@ import {
   listReelSongs,
   pickNextReelCandidate,
   pickNextReelSong,
+  resolveReelVoiceForRun,
   runDailyReelsPipeline,
   saveReelsSettings,
   stitchDailyReel,
@@ -197,7 +198,8 @@ export async function POST(req: Request) {
       listReelCandidates(),
       listReelHistory(),
     ]);
-    const voiceName: ReelVoiceName =
+    const requestedVoice: ReelVoiceName =
+      body.voiceName === "auto_alternate" ||
       body.voiceName === "Puck" ||
       body.voiceName === "Aoede" ||
       body.voiceName === "Fenrir" ||
@@ -205,7 +207,9 @@ export async function POST(req: Request) {
       body.voiceName === "tamil_female" ||
       body.voiceName === "tamil_male"
         ? body.voiceName
-        : settings.voiceName || "Kore";
+        : settings.voiceName || "auto_alternate";
+    const resolvedPreviewVoice = resolveReelVoiceForRun(requestedVoice, history);
+    const voiceName = resolvedPreviewVoice.voiceName;
     const next = pickNextReelCandidate(candidates, settings.sourceMode, history);
     const heroSummary = next
       ? {
