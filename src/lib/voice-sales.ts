@@ -67,6 +67,9 @@ export interface VoiceConfig {
   provider: VoiceProviderId;
   outreachMode: VoiceOutreachMode;
   highValueAutoCallMinInr: number;
+  responseCallDelayMinutes: number;
+  autoVoiceOnWaEnquiry: boolean;
+  callOnAnyWaResponse: boolean;
   waInitTemplateName: string;
   slaHours: number;
   callingHoursIst: {
@@ -194,6 +197,9 @@ export const DEFAULT_VOICE_CONFIG: VoiceConfig = {
   provider: "mock",
   outreachMode: "whatsapp_first",
   highValueAutoCallMinInr: 2000,
+  responseCallDelayMinutes: 60,
+  autoVoiceOnWaEnquiry: true,
+  callOnAnyWaResponse: true,
   waInitTemplateName: "",
   slaHours: 2,
   callingHoursIst: { start: 9, end: 20 },
@@ -264,6 +270,27 @@ export function computeIstTimeParts(
   return { hour, minute, dateKey, inCallingWindow, nextWindowStartMs };
 }
 
+/**
+ * Schedules a post-response automated voice call cleanly after `delayMinutes`,
+ * snapping outside-business-hours targets to the next 9:00 AM–8:00 PM IST window.
+ */
+export function computeDelayedCallIstMs(
+  nowMs: number,
+  delayMinutes: number,
+  callingHoursIst: { start: number; end: number } = { start: 9, end: 20 }
+): { scheduledAtMs: number; labelIst: string } {
+  const safeDelay = Math.max(0, Math.round(delayMinutes));
+  const targetMs = nowMs + safeDelay * 60_000;
+  const parts = computeIstTimeParts(targetMs, callingHoursIst.start, callingHoursIst.end);
+  const scheduledAtMs = parts.inCallingWindow ? targetMs : parts.nextWindowStartMs;
+  const finalParts = computeIstTimeParts(scheduledAtMs, callingHoursIst.start, callingHoursIst.end);
+  const hr12 = finalParts.hour % 12 || 12;
+  const ampm = finalParts.hour >= 12 ? "PM" : "AM";
+  const mm = String(finalParts.minute).padStart(2, "0");
+  const dayWord = parts.inCallingWindow || parts.hour < callingHoursIst.start ? "இன்று" : "நாளை";
+  return { scheduledAtMs, labelIst: `${dayWord} ${hr12}:${mm} ${ampm} IST` };
+}
+
 export function summarizeOrderItems(order: HotDealsOrder): string {
   const items = Array.isArray(order.items) ? order.items : [];
   if (!items.length) return "YAGA Hot Deals Order";
@@ -306,6 +333,7 @@ function sanitizeVoiceConfig(raw?: Partial<VoiceConfig> | null): VoiceConfig {
     raw?.outreachMode === "direct_call" ? "direct_call" : "whatsapp_first";
   const highValueRaw = Number(raw?.highValueAutoCallMinInr);
   const slaRaw = Number(raw?.slaHours);
+  const delayRaw = Number(raw?.responseCallDelayMinutes);
 
   return {
     enabled: Boolean(raw?.enabled),
@@ -313,6 +341,10 @@ function sanitizeVoiceConfig(raw?: Partial<VoiceConfig> | null): VoiceConfig {
     outreachMode,
     highValueAutoCallMinInr:
       Number.isFinite(highValueRaw) && highValueRaw >= 0 ? Math.round(highValueRaw) : 2000,
+    responseCallDelayMinutes:
+      Number.isFinite(delayRaw) && delayRaw >= 0 ? Math.min(360, Math.round(delayRaw)) : 60,
+    autoVoiceOnWaEnquiry: raw?.autoVoiceOnWaEnquiry !== false,
+    callOnAnyWaResponse: raw?.callOnAnyWaResponse !== false,
     waInitTemplateName: String(raw?.waInitTemplateName || "")
       .trim()
       .replace(/[^a-z0-9_]/gi, "")
@@ -3144,14 +3176,84 @@ export async function handleWhatsAppEngagementForCustomer(input: {
     };
   }
 
-  if (evaluation.decision === "promote_to_call") {
+  const effectiveDecision =
+    evaluation.decision === "keep_nurturing" &&
+    config.callOnAnyWaResponse &&
+    (candidate.outreachStage === "wa_voice" || candidate.status === "awaiting_wa_response")
+      ? {
+          decision: "promote_to_call" as WillingnessDecision,
+          score: Math.max(evaluation.score, 80),
+          reason: "wa_voice_response",
+        }
+      : {
+          decision: evaluation.decision,
+          score: evaluation.score,
+          reason: evaluation.reason,
+        };
+
+  if (effectiveDecision.decision === "promote_to_call") {
+    const delayMins = Math.max(0, Number(config.responseCallDelayMinutes ?? 60));
+    const explicitCallNow =
+      String(input.interactiveId || "").toLowerCase() === "vo_call_me" ||
+      /\bcall\s*now\b/i.test(input.customerText || "");
+
+    if (delayMins > 0 && !explicitCallNow) {
+      const delayed = computeDelayedCallIstMs(nowMs, delayMins, config.callingHoursIst);
+      const scheduled: VoiceQueueItem = {
+        ...candidate,
+        status: "callback_requested",
+        outreachStage: "call_promoted",
+        eligibilityReason: `wa_response_delayed_${delayMins}m:${effectiveDecision.reason}`,
+        willingnessScore: effectiveDecision.score,
+        willingnessReason: effectiveDecision.reason,
+        lastCustomerWaText: input.customerText.slice(0, 240),
+        waWindowOpen: true,
+        maxAttempts: Math.max(candidate.maxAttempts || config.maxAttempts, (candidate.attempts || 0) + 2),
+        nextFollowUpAt: delayed.scheduledAtMs,
+        scheduledAt: delayed.scheduledAtMs,
+        updatedAt: nowMs,
+      };
+      await activeStorage.set(`voice/queue/${safeKey(candidate.orderId)}`, scheduled);
+
+      if (candidate.leadId) {
+        await activeStorage
+          .patch(`leads/${safeKey(candidate.leadId)}`, {
+            status: "callback",
+            willingnessScore: effectiveDecision.score,
+            nextFollowUpAt: delayed.scheduledAtMs,
+            updatedAt: nowMs,
+          })
+          .catch(() => false);
+      }
+
+      const delayLabel =
+        delayMins >= 60 && delayMins % 60 === 0
+          ? `${delayMins / 60} மணி நேரம்`
+          : `${delayMins} நிமிடங்கள்`;
+      const replyText =
+        `🙏 மிக்க நன்றி ${candidate.customerName}! உங்கள் பதில் பதிவானது. ` +
+        `இன்னும் *${delayLabel}* கழித்து (${delayed.labelIst}) எங்கள் YAGA Sales AI உங்கள் எண்ணிற்கு நேரடியாக Call செய்யும்.`;
+
+      return {
+        handled: true,
+        decision: "promote_to_call",
+        willingnessScore: effectiveDecision.score,
+        willingnessReason: effectiveDecision.reason,
+        callDispatched: false,
+        scheduledAtMs: delayed.scheduledAtMs,
+        scheduledLabelIst: delayed.labelIst,
+        replyText,
+        queueItem: scheduled,
+      };
+    }
+
     const promoted: VoiceQueueItem = {
       ...candidate,
       status: "queued",
       outreachStage: "call_promoted",
-      eligibilityReason: `wa_willingness:${evaluation.reason}`,
-      willingnessScore: evaluation.score,
-      willingnessReason: evaluation.reason,
+      eligibilityReason: `wa_willingness:${effectiveDecision.reason}`,
+      willingnessScore: effectiveDecision.score,
+      willingnessReason: effectiveDecision.reason,
       lastCustomerWaText: input.customerText.slice(0, 240),
       waWindowOpen: true,
       scheduledAt: nowMs,
@@ -3163,7 +3265,7 @@ export async function handleWhatsAppEngagementForCustomer(input: {
       await activeStorage
         .patch(`leads/${safeKey(candidate.leadId)}`, {
           status: "qualified",
-          willingnessScore: evaluation.score,
+          willingnessScore: effectiveDecision.score,
           updatedAt: nowMs,
         })
         .catch(() => false);
@@ -3184,8 +3286,8 @@ export async function handleWhatsAppEngagementForCustomer(input: {
     return {
       handled: true,
       decision: "promote_to_call",
-      willingnessScore: evaluation.score,
-      willingnessReason: evaluation.reason,
+      willingnessScore: effectiveDecision.score,
+      willingnessReason: effectiveDecision.reason,
       callDispatched: Boolean(callRes.ok),
       callReason: callRes.reason,
       replyText,
@@ -3206,6 +3308,81 @@ export async function handleWhatsAppEngagementForCustomer(input: {
     willingnessScore: evaluation.score,
     willingnessReason: evaluation.reason,
     queueItem: candidate,
+  };
+}
+
+/**
+ * Automatically dispatches the introductory Tamil WhatsApp Voice Note once per 24h
+ * when a customer sends a product/wholesale/digital enquiry on WhatsApp, placing
+ * them into `awaiting_wa_response` so any follow-up reply schedules the 1-hour call.
+ */
+export async function triggerAutoVoiceMessageForWhatsAppEnquiry(input: {
+  waId: string;
+  customerName?: string;
+  enquiryText?: string;
+  enquirySummary?: string;
+  division?: string;
+  dryRun?: boolean;
+  nowMs?: number;
+}): Promise<{ ok: boolean; sent: boolean; reason: string; queueItem?: VoiceQueueItem }> {
+  const nowMs = input.nowMs ?? Date.now();
+  const norm = normalizeIndianPhone(input.waId);
+  if (!norm) return { ok: false, sent: false, reason: "invalid_phone" };
+
+  if (await isPhoneOptedOut(norm)) {
+    return { ok: true, sent: false, reason: "customer_opted_out" };
+  }
+
+  const [config, queue] = await Promise.all([getVoiceConfig(), listVoiceQueue()]);
+  if (!config.autoVoiceOnWaEnquiry) {
+    return { ok: true, sent: false, reason: "auto_voice_disabled" };
+  }
+
+  const recentOrActive = queue.find(
+    (q) =>
+      normalizeIndianPhone(q.customerPhone) === norm &&
+      (q.status === "awaiting_wa_response" ||
+        q.status === "callback_requested" ||
+        q.status === "queued" ||
+        (typeof q.waAudioSentAt === "number" && nowMs - q.waAudioSentAt < 24 * 3_600_000))
+  );
+  if (recentOrActive) {
+    return { ok: true, sent: false, reason: "already_sent_24h", queueItem: recentOrActive };
+  }
+
+  const ist = computeIstTimeParts(nowMs, config.callingHoursIst.start, config.callingHoursIst.end);
+  const leadId = `wa_${norm}_${ist.dateKey}`;
+  const enq = await enqueueLeadForVoiceCall(
+    {
+      leadId,
+      name: input.customerName || "WhatsApp Customer",
+      phone: norm,
+      division: input.division || "hot_deals",
+      productSummary:
+        input.enquirySummary ||
+        String(input.enquiryText || "").trim().slice(0, 80) ||
+        "WhatsApp Offer Enquiry",
+      source: "whatsapp_enquiry",
+      consent: true,
+    },
+    { nowMs, tryInstantDispatch: false }
+  );
+
+  if (!enq.ok || !enq.item) {
+    return { ok: false, sent: false, reason: enq.reason };
+  }
+
+  const sent = await startWhatsAppVoiceOutreachForItem(enq.item, {
+    nowMs,
+    assumeWindowOpen: true,
+    dryRun: Boolean(input.dryRun),
+  });
+
+  return {
+    ok: sent.ok,
+    sent: Boolean(sent.audioSent || sent.textSent),
+    reason: sent.reason,
+    queueItem: sent.item,
   };
 }
 
