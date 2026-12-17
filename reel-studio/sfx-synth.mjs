@@ -111,16 +111,17 @@ export function buildCutSfxWavBuffer({
           left += chime + sub;
           right += chime * 0.88 + sub;
         } else {
-          // Punchy sub-bass drop + mechanical camera shutter double-click
-          const boomF = 40 + 112 * Math.exp(-dt * 26);
-          const boom = 0.46 * Math.exp(-dt * 9.5) * Math.sin(2 * Math.PI * boomF * dt);
-          const snap = 0.17 * Math.exp(-dt * 52) * hp;
+          // Punchy sub-bass drop + mechanical camera shutter double-click + crisp snare crack
+          const boomF = 44 + 132 * Math.exp(-dt * 28);
+          const boom = 0.56 * Math.exp(-dt * 9.0) * Math.sin(2 * Math.PI * boomF * dt);
+          const snap = 0.26 * Math.exp(-dt * 48) * hp;
+          const laser = 0.16 * Math.exp(-dt * 16) * Math.sin(2 * Math.PI * (1200 * Math.exp(-dt * 14)) * dt);
           const shutter2 =
-            isTech && dt >= 0.045 && dt < 0.09
-              ? 0.22 * Math.exp(-(dt - 0.045) * 65) * hp
+            isTech && dt >= 0.042 && dt < 0.095
+              ? 0.28 * Math.exp(-(dt - 0.042) * 58) * hp
               : 0;
-          left += boom + snap + shutter2;
-          right += boom - snap * 0.6 + shutter2 * 0.8;
+          left += boom + snap + laser + shutter2;
+          right += boom - snap * 0.65 + laser * 0.85 + shutter2 * 0.8;
         }
       }
     }

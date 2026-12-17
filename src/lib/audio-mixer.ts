@@ -2,8 +2,13 @@ import crypto from "node:crypto";
 
 export type ReelAudioStyle = "tamil_kuthu" | "flash_sfx" | "pop_groove" | "custom";
 export type GeminiVoiceName = "Kore" | "Puck" | "Aoede" | "Fenrir";
-export type ReelVoiceName = GeminiVoiceName | "tamil_female" | "tamil_male";
+export type ReelVoiceName = GeminiVoiceName | "tamil_female" | "tamil_male" | "auto_alternate";
 export type TamilNeuralVoiceName = "ta-IN-PallaviNeural" | "ta-IN-ValluvarNeural";
+
+export function isMaleReelVoice(voiceName?: string): boolean {
+  const v = String(voiceName || "").toLowerCase();
+  return v === "tamil_male" || v === "puck" || v === "fenrir" || v.includes("valluvar") || v.includes("male") && !v.includes("female");
+}
 
 export interface ScriptProductSummary {
   title: string;
@@ -454,8 +459,8 @@ async function synthesizeGoogleChirp3Audio(
   if (!bearer) return null;
 
   const voiceName =
-    process.env.GOOGLE_CHIRP3_TAMIL_VOICE?.trim() ||
     options.voiceName ||
+    process.env.GOOGLE_CHIRP3_TAMIL_VOICE?.trim() ||
     "ta-IN-Chirp3-HD-Kore";
   const envRate = Number(process.env.GOOGLE_CHIRP3_SPEAKING_RATE);
   const speakingRate = Math.min(
@@ -753,14 +758,16 @@ export interface ReelVoiceoverResult {
   buffer: Buffer;
   format: "pcm24k" | "mp3";
   dataUri: string;
-  engine: "gemini_tts" | "edge_neural" | "translate_tts";
+  engine: "google_chirp3_hd" | "gemini_tts" | "edge_neural" | "translate_tts";
   spokenScript: string;
+  voiceUsed?: string;
+  voiceGender?: "male" | "female";
 }
 
 /**
- * Bulletproof Reels voiceover generator with automatic ₹0 Chennai Tamil Neural
- * failover so Reels never drop silently to `Voice=OFF` when Gemini hits its
- * 10/day free-tier cap or times out.
+ * Bulletproof Reels voiceover generator: tries crisp Google Cloud Chirp 3 HD Tamil
+ * (Male/Female alternation supported), then Gemini 2.5 Flash TTS, then Chennai
+ * Neural (`ta-IN-ValluvarNeural` / `ta-IN-PallaviNeural`), then Translate TTS.
  */
 export async function synthesizeReelVoiceoverAudio(options: {
   script: string;
@@ -769,23 +776,56 @@ export async function synthesizeReelVoiceoverAudio(options: {
   dryRun?: boolean;
 }): Promise<ReelVoiceoverResult | null> {
   if (options.dryRun) return null;
-  const voiceName = options.voiceName || "Kore";
+  const rawVoice = options.voiceName || "Kore";
+  const resolvedVoice: Exclude<ReelVoiceName, "auto_alternate"> =
+    rawVoice === "auto_alternate" ? "tamil_female" : rawVoice;
   const tanglishScript = String(options.script || "").trim();
   const tamilScript = String(options.tamilScript || tanglishScript).trim();
   if (!tanglishScript && !tamilScript) return null;
 
-  const isDirectTamilVoice = voiceName === "tamil_female" || voiceName === "tamil_male";
-  const neuralVoice: TamilNeuralVoiceName =
-    voiceName === "tamil_male" || voiceName === "Puck" || voiceName === "Fenrir"
-      ? "ta-IN-ValluvarNeural"
-      : "ta-IN-PallaviNeural";
+  const male = isMaleReelVoice(resolvedVoice);
+  const voiceGender: "male" | "female" = male ? "male" : "female";
+  const chirpVoice = male ? "ta-IN-Chirp3-HD-Fenrir" : "ta-IN-Chirp3-HD-Aoede";
+  const geminiVoice: GeminiVoiceName =
+    resolvedVoice === "Kore" ||
+    resolvedVoice === "Puck" ||
+    resolvedVoice === "Aoede" ||
+    resolvedVoice === "Fenrir"
+      ? resolvedVoice
+      : male
+      ? "Fenrir"
+      : "Aoede";
+  const neuralVoice: TamilNeuralVoiceName = male
+    ? "ta-IN-ValluvarNeural"
+    : "ta-IN-PallaviNeural";
 
+  // 1. Primary: Google Cloud Chirp 3 HD native Tamil (ultra-crisp commercial presence)
+  const chirpMp3 = await synthesizeGoogleChirp3TamilMp3(tamilScript || tanglishScript, {
+    voiceName: chirpVoice,
+    speakingRate: 1.18,
+    timeoutMs: 9500,
+  });
+  if (chirpMp3 && chirpMp3.length > 0) {
+    return {
+      buffer: chirpMp3,
+      format: "mp3",
+      dataUri: `data:audio/mpeg;base64,${chirpMp3.toString("base64")}`,
+      engine: "google_chirp3_hd",
+      spokenScript: tamilScript || tanglishScript,
+      voiceUsed: chirpVoice,
+      voiceGender,
+    };
+  }
+
+  // 2. Fallback: Gemini 2.5 Flash TTS (skip if user explicitly asked native Tamil voice)
+  const isDirectTamilVoice =
+    resolvedVoice === "tamil_female" || resolvedVoice === "tamil_male";
   if (!isDirectTamilVoice) {
     const geminiPcm = await synthesizeGeminiVoicePcm(
       tanglishScript || tamilScript,
-      voiceName,
+      geminiVoice,
       false,
-      "Speak warmly at a crisp energetic commercial Tamil-English Reels pace:",
+      "Speak loudly, boldly, and warmly with high-impact Tamil commercial TV ad punch:",
       12000
     );
     if (geminiPcm && geminiPcm.length > 0) {
@@ -795,14 +835,17 @@ export async function synthesizeReelVoiceoverAudio(options: {
         dataUri: encodeMonoPcmWavDataUri(geminiPcm, 24000),
         engine: "gemini_tts",
         spokenScript: tanglishScript || tamilScript,
+        voiceUsed: geminiVoice,
+        voiceGender,
       };
     }
   }
 
+  // 3. Fallback: Microsoft Azure Edge Neural Tamil (+24% energetic pace)
   const edgeMp3 = await synthesizeEdgeNeuralTamilMp3(
     tamilScript || tanglishScript,
     neuralVoice,
-    "+18%",
+    "+24%",
     9500
   );
   if (edgeMp3 && edgeMp3.length > 0) {
@@ -812,6 +855,8 @@ export async function synthesizeReelVoiceoverAudio(options: {
       dataUri: `data:audio/mpeg;base64,${edgeMp3.toString("base64")}`,
       engine: "edge_neural",
       spokenScript: tamilScript || tanglishScript,
+      voiceUsed: neuralVoice,
+      voiceGender,
     };
   }
 
@@ -825,6 +870,8 @@ export async function synthesizeReelVoiceoverAudio(options: {
       dataUri: `data:audio/mpeg;base64,${gttsMp3.toString("base64")}`,
       engine: "translate_tts",
       spokenScript: tamilScript || tanglishScript,
+      voiceUsed: "translate_tts",
+      voiceGender,
     };
   }
 

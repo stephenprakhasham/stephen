@@ -1604,8 +1604,9 @@ if (window.self === window.top) {
                 <span>AI Voiceover Speaker</span>
                 <div style="display:flex;gap:6px">
                   <select id="reelVoiceName" style="flex:1">
-                    <option value="tamil_female">Chennai Tamil Female (Pallavi · Unlimited ₹0)</option>
-                    <option value="tamil_male">Chennai Tamil Male (Valluvar · Unlimited ₹0)</option>
+                    <option value="auto_alternate">Auto Alternate (Male ↔ Female Tamil HD)</option>
+                    <option value="tamil_female">Tamil Female (Chirp 3 HD / Pallavi)</option>
+                    <option value="tamil_male">Tamil Male (Chirp 3 HD / Valluvar)</option>
                     <option value="Kore">Kore (Gemini Female + Tamil Auto-Fallback)</option>
                     <option value="Puck">Puck (Gemini Male + Tamil Auto-Fallback)</option>
                     <option value="Aoede">Aoede (Gemini Melodic + Tamil Auto-Fallback)</option>
@@ -3874,7 +3875,7 @@ async function refreshReelsAdmin(){
       if($("reelLogoVariant")) $("reelLogoVariant").value = data.settings.logoVariant || "auto";
       if($("reelThemePreset")) $("reelThemePreset").value = data.settings.themePreset || "auto_rotate";
       if($("reelVoiceEnabled")) $("reelVoiceEnabled").checked = data.settings.voiceEnabled !== false;
-      if($("reelVoiceName")) $("reelVoiceName").value = data.settings.voiceName || "Kore";
+      if($("reelVoiceName")) $("reelVoiceName").value = data.settings.voiceName || "auto_alternate";
       if($("reelSongMode")) $("reelSongMode").value = data.settings.songMode || (data.settings.audioPreset === "custom" ? "auto_rotate" : "built_in");
       if($("reelAudioPreset")) $("reelAudioPreset").value = data.settings.audioPreset || "tamil_kuthu";
       if($("reelUseMotionWorker")) $("reelUseMotionWorker").checked = data.settings.useMotionStudioWorker !== false;
@@ -3918,7 +3919,7 @@ function collectReelsFormSettings(){
     logoVariant: ($("reelLogoVariant") && $("reelLogoVariant").value) || "auto",
     themePreset: ($("reelThemePreset") && $("reelThemePreset").value) || "auto_rotate",
     voiceEnabled: !($("reelVoiceEnabled") && !$("reelVoiceEnabled").checked),
-    voiceName: ($("reelVoiceName") && $("reelVoiceName").value) || "Kore",
+    voiceName: ($("reelVoiceName") && $("reelVoiceName").value) || "auto_alternate",
     useMotionStudioWorker: !($("reelUseMotionWorker") && !$("reelUseMotionWorker").checked),
     songMode: ($("reelSongMode") && $("reelSongMode").value) || "built_in",
     audioPreset: ($("reelAudioPreset") && $("reelAudioPreset").value) || "tamil_kuthu"

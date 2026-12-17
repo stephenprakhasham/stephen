@@ -4,6 +4,7 @@ import path from "path";
 import {
   buildNativeTamilReelScript,
   generatePromoVoiceScript,
+  isMaleReelVoice,
   mixMasterReelAudioWav,
   synthesizeGeminiVoicePcm,
   synthesizeReelVoiceoverAudio,
@@ -124,6 +125,8 @@ export interface PreparedReel {
   renderEngine?: "path_a_worker" | "cloudinary";
   voiceScript?: string;
   voiceEnabled?: boolean;
+  voiceName?: string;
+  voiceGender?: "male" | "female";
   stitched?: boolean;
   preparedAt: number;
 }
@@ -153,6 +156,8 @@ export interface ReelHistoryEntry {
   songTitle?: string;
   renderEngine?: "path_a_worker" | "cloudinary";
   voiceEnabled?: boolean;
+  voiceName?: string;
+  voiceGender?: "male" | "female";
   dryRun: boolean;
   createdAt: number;
   instagram: MetaSocialPublishResult;
@@ -210,7 +215,7 @@ export function defaultReelsSettings(): ReelsSettings {
     skillPreset: "random",
     logoVariant: "auto",
     voiceEnabled: true,
-    voiceName: "Kore",
+    voiceName: "auto_alternate",
     useMotionStudioWorker: true,
     updatedAt: Date.now(),
   };
@@ -272,7 +277,7 @@ export async function getReelsSettings(): Promise<ReelsSettings> {
     logoVariant: merged.logoVariant || "auto",
     songMode: merged.songMode || (merged.audioPreset === "custom" ? "auto_rotate" : "built_in"),
     voiceEnabled: merged.voiceEnabled !== false,
-    voiceName: merged.voiceName || "Kore",
+    voiceName: merged.voiceName || "auto_alternate",
     useMotionStudioWorker: merged.useMotionStudioWorker !== false,
   };
 }
@@ -370,6 +375,7 @@ export async function saveReelsSettings(
         ? Boolean(patch.voiceEnabled)
         : current.voiceEnabled !== false,
     voiceName:
+      patch.voiceName === "auto_alternate" ||
       patch.voiceName === "Kore" ||
       patch.voiceName === "Puck" ||
       patch.voiceName === "Aoede" ||
@@ -377,7 +383,7 @@ export async function saveReelsSettings(
       patch.voiceName === "tamil_female" ||
       patch.voiceName === "tamil_male"
         ? patch.voiceName
-        : current.voiceName || "Kore",
+        : current.voiceName || "auto_alternate",
     useMotionStudioWorker:
       patch.useMotionStudioWorker !== undefined
         ? Boolean(patch.useMotionStudioWorker)
@@ -876,6 +882,35 @@ function buildActHudSvg(
   });
 }
 
+/**
+ * Alternates Male and Female Tamil voiceovers across Reels when configured
+ * as `auto_alternate` (default), checking the most recent live Reel history.
+ */
+export function resolveReelVoiceForRun(
+  configured: ReelVoiceName | undefined,
+  history: ReelHistoryEntry[]
+): { voiceName: Exclude<ReelVoiceName, "auto_alternate">; voiceGender: "male" | "female" } {
+  const mode = configured || "auto_alternate";
+  if (mode !== "auto_alternate") {
+    const male = isMaleReelVoice(mode);
+    return { voiceName: mode, voiceGender: male ? "male" : "female" };
+  }
+  const live = history.filter((h) => !h.dryRun);
+  const last = live[0];
+  const lastWasMale = last
+    ? last.voiceGender
+      ? last.voiceGender === "male"
+      : last.voiceName
+      ? isMaleReelVoice(last.voiceName)
+      : live.length % 2 === 1
+    : true; // start with crisp Female if no history, then alternate Male -> Female
+  const nextMale = !lastWasMale;
+  return {
+    voiceName: nextMale ? "tamil_male" : "tamil_female",
+    voiceGender: nextMale ? "male" : "female",
+  };
+}
+
 export async function prepareDailyReel(
   options: { dryRun?: boolean; forceRefresh?: boolean; renderVideo?: boolean } = {}
 ): Promise<{
@@ -952,7 +987,8 @@ export async function prepareDailyReel(
     Math.floor(Math.random() * 100)
   );
   const voiceEnabled = settings.voiceEnabled !== false;
-  const voiceName = settings.voiceName || "Kore";
+  const resolvedVoice = resolveReelVoiceForRun(settings.voiceName, history);
+  const voiceName = resolvedVoice.voiceName;
 
   const cloudinary = getCloudinaryConfig();
   const skipCloudinary = (dryRun && !renderVideo) || !cloudinary;
@@ -1161,6 +1197,8 @@ export async function prepareDailyReel(
     renderEngine: "cloudinary",
     voiceScript: voiceScript || undefined,
     voiceEnabled: Boolean(voiceAudio || (skipCloudinary && voiceEnabled)),
+    voiceName: voiceAudio?.voiceUsed || voiceName,
+    voiceGender: voiceAudio?.voiceGender || resolvedVoice.voiceGender,
     stitched: false,
     preparedAt: Date.now(),
   };
@@ -1719,6 +1757,8 @@ export async function runDailyReelsPipeline(
     songTitle: prepared.songTitle,
     renderEngine: prepared.renderEngine,
     voiceEnabled: prepared.voiceEnabled,
+    voiceName: prepared.voiceName,
+    voiceGender: prepared.voiceGender,
     dryRun,
     createdAt: Date.now(),
     instagram,
@@ -1775,6 +1815,8 @@ export interface StudioRenderJob {
   durationSec: number;
   voiceScript: string;
   voiceEnabled: boolean;
+  voiceName?: string;
+  voiceGender?: "male" | "female";
   voicePcmBase64?: string;
   voiceAudioBase64?: string;
   voiceAudioFormat?: "pcm24k" | "mp3";
@@ -1829,6 +1871,7 @@ export async function buildStudioRenderJob(
   const song = pickNextReelSong(songs, settings, history);
   const durationSec = Math.min(45, Math.max(30, Number(settings.durationSec) || 31));
   const voiceEnabled = settings.voiceEnabled !== false;
+  const resolvedVoice = resolveReelVoiceForRun(settings.voiceName, history);
   const dryRun = Boolean(options.dryRun);
 
   const [caption, voiceScript] = await Promise.all([
@@ -1858,6 +1901,8 @@ export async function buildStudioRenderJob(
   let voiceAudioBase64: string | undefined;
   let voiceAudioFormat: "pcm24k" | "mp3" | undefined;
   let voiceEngineUsed: string | undefined;
+  let voiceUsedName: string = resolvedVoice.voiceName;
+  let voiceUsedGender: "male" | "female" = resolvedVoice.voiceGender;
   if (voiceEnabled && voiceScript && options.includeVoicePcm !== false && !dryRun) {
     const tamilScript = buildNativeTamilReelScript(
       {
@@ -1878,13 +1923,15 @@ export async function buildStudioRenderJob(
     const voiceRes = await synthesizeReelVoiceoverAudio({
       script: voiceScript,
       tamilScript,
-      voiceName: settings.voiceName || "Kore",
+      voiceName: resolvedVoice.voiceName,
       dryRun: false,
     });
     if (voiceRes) {
       voiceAudioBase64 = voiceRes.buffer.toString("base64");
       voiceAudioFormat = voiceRes.format;
       voiceEngineUsed = voiceRes.engine;
+      voiceUsedName = voiceRes.voiceUsed || resolvedVoice.voiceName;
+      voiceUsedGender = voiceRes.voiceGender || resolvedVoice.voiceGender;
       if (voiceRes.format === "pcm24k") {
         voicePcmBase64 = voiceAudioBase64;
       }
@@ -1921,6 +1968,8 @@ export async function buildStudioRenderJob(
       durationSec,
       voiceScript,
       voiceEnabled: voiceEnabled && Boolean(voiceAudioBase64 || dryRun),
+      voiceName: voiceUsedName,
+      voiceGender: voiceUsedGender,
       voicePcmBase64,
       voiceAudioBase64,
       voiceAudioFormat,
