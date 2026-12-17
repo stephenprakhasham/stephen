@@ -1400,6 +1400,25 @@ async function testDailyReelsAutoPost(audioMixer, cloudinary, metaSocial, skills
       reels.isWhatsAppIncompatibleMp4(fragIso6Buf) &&
       reels.isWhatsAppIncompatibleMp4(fragMoofBuf)
   );
+
+  const poolDiverse = [
+    { id: "d1", candidateKey: "hot_deals:product:d1", kind: "product", shop: "hot_deals", title: "Bangle 1", category: "Bangles", imageUrl: "https://yagagroup.vercel.app/a.jpg", linkUrl: "https://yagagroup.vercel.app" },
+    { id: "d2", candidateKey: "hot_deals:product:d2", kind: "product", shop: "hot_deals", title: "Bangle 2", category: "Bangles", imageUrl: "https://yagagroup.vercel.app/b.jpg", linkUrl: "https://yagagroup.vercel.app" },
+    { id: "d3", candidateKey: "hot_deals:product:d3", kind: "product", shop: "hot_deals", title: "Car 1", category: "RC Toys", imageUrl: "https://yagagroup.vercel.app/c.jpg", linkUrl: "https://yagagroup.vercel.app" },
+    { id: "d4", candidateKey: "hot_deals:product:d4", kind: "product", shop: "hot_deals", title: "Lamp 1", category: "Home Care", imageUrl: "https://yagagroup.vercel.app/d.jpg", linkUrl: "https://yagagroup.vercel.app" },
+    { id: "d5", candidateKey: "hot_deals:product:d5", kind: "product", shop: "hot_deals", title: "Neckband 1", category: "Electronics", imageUrl: "https://yagagroup.vercel.app/e.jpg", linkUrl: "https://yagagroup.vercel.app" },
+  ];
+  const bangleHistory = [{ id: "h_b", candidateKey: "hot_deals:product:old_b", title: "Old Bangle", kind: "product", shop: "hot_deals", category: "Bangles", videoUrl: reelUrl, caption: "c", dryRun: false, createdAt: Date.now(), instagram: { ok: true }, facebook: { ok: true }, whatsapp: { mode: "owner_forward", sentCount: 1, results: [] } }];
+  const pickedSet = new Set();
+  for (let i = 0; i < 30; i++) {
+    const p = reels.pickNextReelCandidate(poolDiverse, "hot_deals", bangleHistory);
+    if (p) pickedSet.add(p.candidateKey);
+  }
+  check(
+    "pickNextReelCandidate selects randomly across diverse categories and avoids recent category repeat",
+    pickedSet.size >= 2 && !pickedSet.has("hot_deals:product:d1") && !pickedSet.has("hot_deals:product:d2"),
+    JSON.stringify([...pickedSet])
+  );
 }
 
 // ---------------------------------------------------------------------------

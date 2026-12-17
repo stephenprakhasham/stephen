@@ -1,3 +1,4 @@
+import crypto from "crypto";
 import fs from "fs/promises";
 import path from "path";
 import {
@@ -49,7 +50,7 @@ const SITE_ORIGIN = process.env.NEXT_PUBLIC_SITE_URL || "https://yagagroup.verce
 const STORE_PHONE = "+91 97876 08569";
 const DEFAULT_OWNER_WHATSAPP = "917406624874";
 const LOCAL_REELS_FILE = path.join(process.cwd(), ".data", "social-reels.json");
-const MAX_HISTORY_ENTRIES = 30;
+const MAX_HISTORY_ENTRIES = 300;
 const DAY_MS = 24 * 60 * 60 * 1000;
 
 export type ReelSourceMode = "all" | "hot_deals" | "banners" | "wholesale";
@@ -652,13 +653,14 @@ export async function listReelCandidates(): Promise<ReelCandidate[]> {
 }
 
 /**
- * Selects the next unposted Reel candidate matching sourceMode,
- * avoiding repeats until the eligible pool completes a full rotation.
+ * Selects a random unposted Reel candidate matching sourceMode, avoiding repeats
+ * across the entire active catalog and avoiding the last 3 categories when others exist.
  */
 export function pickNextReelCandidate(
   candidates: ReelCandidate[],
   sourceMode: ReelSourceMode,
-  history: ReelHistoryEntry[]
+  history: ReelHistoryEntry[],
+  random = true
 ): ReelCandidate | null {
   const filtered = candidates.filter((c) => {
     if (sourceMode === "hot_deals") return c.shop === "hot_deals" && c.kind === "product";
@@ -668,11 +670,28 @@ export function pickNextReelCandidate(
   });
   if (filtered.length === 0) return null;
 
+  const liveHistory = history.filter((h) => !h.dryRun);
   const recentKeys = new Set(
-    history.filter((h) => !h.dryRun).slice(0, filtered.length - 1).map((h) => h.candidateKey)
+    liveHistory.slice(0, Math.max(0, filtered.length - 1)).map((h) => h.candidateKey)
   );
   const fresh = filtered.filter((c) => !recentKeys.has(c.candidateKey));
-  return (fresh.length > 0 ? fresh : filtered)[0] || null;
+  const pool = fresh.length > 0 ? fresh : filtered;
+
+  const recentCategories = new Set(
+    liveHistory
+      .slice(0, 3)
+      .map((h) => String(h.category || "").trim().toLowerCase())
+      .filter(Boolean)
+  );
+  const diversePool = pool.filter(
+    (c) => !recentCategories.has(String(c.category || "").trim().toLowerCase())
+  );
+  const finalPool = diversePool.length > 0 ? diversePool : pool;
+
+  if (!random || finalPool.length <= 1) {
+    return finalPool[0] || null;
+  }
+  return finalPool[crypto.randomInt(0, finalPool.length)] || finalPool[0] || null;
 }
 
 export function buildFallbackReelCaption(candidate: ReelCandidate): string {
@@ -860,19 +879,37 @@ export async function prepareDailyReel(
 }> {
   const dryRun = Boolean(options.dryRun);
   const renderVideo = Boolean(options.renderVideo);
-  if (!dryRun && !options.forceRefresh) {
-    const existing = await getPreparedReel();
-    if (existing) {
-      return { ok: true, prepared: existing, videoRendered: true };
-    }
-  }
-
-  const [settings, history, candidates, songs] = await Promise.all([
+  const [settings, history, candidates, songs, existing] = await Promise.all([
     getReelsSettings(),
     listReelHistory(),
     listReelCandidates(),
     listReelSongs(),
+    !dryRun && !options.forceRefresh ? getPreparedReel() : Promise.resolve(null),
   ]);
+
+  if (existing && !dryRun && !options.forceRefresh) {
+    const filteredForMode = candidates.filter((c) => {
+      if (settings.sourceMode === "hot_deals") return c.shop === "hot_deals" && c.kind === "product";
+      if (settings.sourceMode === "banners") return c.kind === "banner";
+      if (settings.sourceMode === "wholesale") return c.shop === "wholesale";
+      return true;
+    });
+    const recentPostedKeys = new Set(
+      history
+        .filter((h) => !h.dryRun)
+        .slice(0, Math.max(0, filteredForMode.length - 1))
+        .map((h) => h.candidateKey)
+    );
+    const hasFreshAlternative = filteredForMode.some((c) => !recentPostedKeys.has(c.candidateKey));
+    const alreadyPublishedThisPrepared =
+      recentPostedKeys.has(existing.candidate.candidateKey) && hasFreshAlternative;
+    const matchesSourceMode =
+      filteredForMode.length === 0 ||
+      filteredForMode.some((c) => c.candidateKey === existing.candidate.candidateKey);
+    if (!alreadyPublishedThisPrepared && matchesSourceMode) {
+      return { ok: true, prepared: existing, videoRendered: true };
+    }
+  }
   const candidate = pickNextReelCandidate(candidates, settings.sourceMode, history);
   if (!candidate) {
     return {
