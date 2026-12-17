@@ -56,6 +56,75 @@
     transform-style: preserve-3d;
     z-index: 2;
   }
+  #depthBgText {
+    position: absolute;
+    left: -120px;
+    right: -120px;
+    top: 380px;
+    height: 980px;
+    display: none;
+    flex-direction: column;
+    justify-content: space-between;
+    pointer-events: none;
+    z-index: 1;
+    overflow: hidden;
+    font-family: 'Anton', 'Bebas Neue', 'Oswald', sans-serif;
+    font-size: 156px;
+    line-height: 0.92;
+    font-weight: 900;
+    letter-spacing: 6px;
+    text-transform: uppercase;
+    white-space: nowrap;
+    color: rgba(255, 255, 255, 0.14);
+    -webkit-text-stroke: 2px rgba(255, 255, 255, 0.24);
+    text-shadow: 0 0 42px var(--accentGlow);
+  }
+  #halationGlow {
+    position: absolute;
+    inset: 0;
+    pointer-events: none;
+    z-index: 4;
+    display: none;
+    background:
+      radial-gradient(circle at 26% 30%, rgba(255, 168, 76, 0.38), transparent 46%),
+      radial-gradient(circle at 76% 68%, rgba(255, 110, 64, 0.30), transparent 50%),
+      radial-gradient(circle at 50% 50%, transparent 56%, rgba(28, 10, 6, 0.45) 100%);
+    mix-blend-mode: screen;
+  }
+  #laserScanBeam {
+    position: absolute;
+    left: 64px;
+    width: 952px;
+    height: 10px;
+    top: 460px;
+    display: none;
+    pointer-events: none;
+    z-index: 6;
+    background: linear-gradient(90deg, transparent, #22d3ee, #ffffff, #38bdf8, transparent);
+    box-shadow: 0 0 28px 6px rgba(56, 189, 248, 0.85);
+    border-radius: 999px;
+  }
+  .glassPill {
+    position: absolute;
+    z-index: 6;
+    display: none;
+    align-items: center;
+    gap: 10px;
+    padding: 12px 22px;
+    border-radius: 999px;
+    background: rgba(15, 23, 42, 0.44);
+    backdrop-filter: blur(18px);
+    -webkit-backdrop-filter: blur(18px);
+    border: 1.5px solid rgba(255, 255, 255, 0.38);
+    box-shadow: 0 14px 36px rgba(0, 0, 0, 0.42), inset 0 1px 0 rgba(255, 255, 255, 0.35);
+    color: #f8fafc;
+    font-family: 'Montserrat', 'Noto Sans Tamil', sans-serif;
+    font-size: 23px;
+    font-weight: 800;
+    letter-spacing: 1px;
+    text-transform: uppercase;
+    pointer-events: none;
+  }
 
   /* Dual-layer transition cards + 3D levitating pedestal feel */
   .cinemaCard {
@@ -667,6 +736,7 @@
   <div id="anamorphicFlare"></div>
   <div id="cineBarTop" class="cineBar"></div>
   <div id="cineBarBot" class="cineBar"></div>
+  <div id="depthBgText"></div>
 
   <div id="camRig">
     <div id="outgoingCard" class="cinemaCard" style="display:none">
@@ -720,6 +790,10 @@
 
   <div id="calloutLeft" class="calloutPin"><span class="calloutDot"></span><span id="calloutLeftTxt">READY STOCK</span></div>
   <div id="calloutRight" class="calloutPin"><span class="calloutDot"></span><span id="calloutRightTxt">COD AVAILABLE</span></div>
+  <div id="halationGlow"></div>
+  <div id="laserScanBeam"></div>
+  <div id="glassOrbitLeft" class="glassPill">✨ <span id="glassLeftTxt">STUDIO GRADE</span></div>
+  <div id="glassOrbitRight" class="glassPill">⚡ <span id="glassRightTxt">FAST DISPATCH</span></div>
 
   <div id="hudLayer">
     <div id="topProgressTrack"><div id="topProgressFill"></div></div>
@@ -937,10 +1011,11 @@
 
   window.__INIT_STUDIO__ = function(job) {
     JOB = job;
+    window.__CUSTOM_VIDEO_FRAMES__ = Array.isArray(job.customVideoFrameUrls) ? job.customVideoFrameUrls : [];
     const dur = Number(job.durationSec) || 31.5;
     const sk = job.skill || {};
-    BPM = (sk.id === "luxury_velvet" || sk.id === "wholesale_catalogue") ? 114
-      : (sk.id === "neon_hyper_cut" || sk.id === "mega_flash_urgency") ? 128
+    BPM = (sk.id === "luxury_velvet" || sk.id === "wholesale_catalogue" || sk.id === "analog_luxury_halation") ? 114
+      : (sk.id === "neon_hyper_cut" || sk.id === "mega_flash_urgency" || sk.id === "velocity_beat_freeze") ? 128
       : 124;
     const beatSec = 60 / BPM;
     const pacingSec = (sk.pacingMs && sk.pacingMs <= 1850)
@@ -951,10 +1026,25 @@
     let cur = 1.55 + pacingSec;
     while (cur < dur - 1.1) {
       CUT_TIMES.push(Number(cur.toFixed(2)));
-      // Double-time fast-cut burst windows (4.4s->6.6s and 24.4s->27.2s) for high-retention trailer energy
+      // Triplet viral beat-drop micro-cuts (0.39s x3) or double-time burst windows
+      const tripletBurst = (sk.id === "velocity_beat_freeze" || sk.id === "depth_kinetic_poster") && cur >= 5.2 && cur < 6.45;
       const inBurst = (cur >= 4.4 && cur < 6.8) || (cur >= dur - 6.8 && cur < dur - 3.6);
-      cur += inBurst ? Math.max(0.68, beatSec * 1.45) : pacingSec;
+      cur += tripletBurst ? 0.39 : (inBurst ? Math.max(0.68, beatSec * 1.45) : pacingSec);
     }
+
+    const depthWord = String(job.candidate?.category || job.candidate?.title || "YAGA'S MART")
+      .replace(/[^A-Za-z0-9\s]/g, " ")
+      .trim()
+      .toUpperCase() || "YAGA'S MART";
+    const depthLine = `${depthWord}  •  YAGA'S MART  •  ${depthWord}  •  DEAL  •  `;
+    const depthEl = document.getElementById("depthBgText");
+    if (depthEl) {
+      depthEl.innerHTML = [0, 1, 2, 3, 4].map((r) => `<div id="depthRow${r}">${depthLine.repeat(3)}</div>`).join("");
+    }
+    const gl = document.getElementById("glassLeftTxt");
+    const gr = document.getElementById("glassRightTxt");
+    if (gl) gl.textContent = job.candidate?.price ? `OFFER ₹${job.candidate.price}` : "DIRECT FACTORY";
+    if (gr) gr.textContent = (job.candidate?.category || "PREMIUM PICK").slice(0, 16).toUpperCase();
 
     const root = document.documentElement.style;
     const th = job.theme || {};
@@ -1069,16 +1159,16 @@
     ctx.clearRect(0, 0, 1080, 1920);
 
     // 1. Pre-rendered Sprite Bokeh / Sparks (0 gradient allocations per frame)
-    const isOrb = style === "gold_bokeh" || style === "ember_spark";
+    const isOrb = style === "gold_bokeh" || style === "ember_spark" || style === "warm_halation";
     for (const p of PARTICLES) {
       const px = ((p.x + p.vx * t) % 1080 + 1080) % 1080;
       const py = ((p.y + p.vy * t) % 1920 + 1920) % 1920;
       ctx.globalAlpha = p.alpha * (0.65 + 0.35 * Math.sin(t * 2.8 + p.x));
       if (isOrb && BOKEH_SPRITE) {
-        const d = p.r * 4.4;
+        const d = p.r * (style === "warm_halation" ? 5.6 : 4.4);
         ctx.drawImage(BOKEH_SPRITE, px - d * 0.5, py - d * 0.5, d, d);
       } else {
-        ctx.fillStyle = accent;
+        ctx.fillStyle = style === "glass_specular" ? "#e0f2fe" : accent;
         ctx.fillRect(px, py, p.r, p.r * 2.6);
       }
     }
@@ -1088,8 +1178,8 @@
     if (t >= 1.55 && dtCut < 0.25) {
       const k = 1 - dtCut / 0.25;
       ctx.strokeStyle = highlight;
-      ctx.globalAlpha = (cameraMotion === "whip_snap_zoom" || cameraMotion === "glitch_whip_slam" ? 0.44 : 0.26) * k;
-      ctx.lineWidth = 3.5;
+      ctx.globalAlpha = (cameraMotion === "whip_snap_zoom" || cameraMotion === "glitch_whip_slam" || cameraMotion === "velocity_speed_ramp" ? 0.48 : 0.26) * k;
+      ctx.lineWidth = cameraMotion === "velocity_speed_ramp" ? 4.5 : 3.5;
       ctx.beginPath();
       for (let i = 0; i < 24; i++) {
         const a = (i / 24) * Math.PI * 2 + Math.floor(t * 3) * 0.18;
@@ -1098,11 +1188,11 @@
       }
       ctx.stroke();
       ctx.globalAlpha = 1;
-    } else if (cameraMotion === "macro_pan_crop") {
+    } else if (cameraMotion === "macro_pan_crop" || cameraMotion === "glass_orbit_split") {
       const scanY = 470 + ((t * 240) % 860);
-      ctx.fillStyle = highlight + "33";
+      ctx.fillStyle = (cameraMotion === "glass_orbit_split" ? "#38bdf8" : highlight) + "33";
       ctx.fillRect(64, scanY - 12, 952, 24);
-    } else if (cameraMotion === "drone_orbital_glide" && FLARE_SPRITE) {
+    } else if ((cameraMotion === "drone_orbital_glide" || cameraMotion === "halation_bloom_glide") && FLARE_SPRITE) {
       const lx = 540 + Math.sin(t * 0.7) * 320;
       const ly = 580 + Math.cos(t * 0.5) * 220;
       ctx.drawImage(FLARE_SPRITE, lx - 320, ly - 320, 640, 640);
@@ -1261,9 +1351,54 @@
     }
     document.getElementById("flashOverlay").style.opacity = flashOp.toFixed(3);
 
+    const vidClips = Array.isArray(window.__CUSTOM_VIDEO_FRAMES__) ? window.__CUSTOM_VIDEO_FRAMES__ : [];
     const activeItem = t < 1.55 ? hero : items[cutIdx % items.length];
     const prevItem = items[(Math.max(0, cutIdx - 1)) % items.length];
-    updateBlurredBg(activeItem.dataUrl);
+
+    let activeSrc = activeItem.dataUrl;
+    let isBeatFreezeActive = false;
+    if (vidClips.length > 0 && t >= 1.55 && !showBento && !showDiag && !showCascade) {
+      const useVideoThisCut = items.length <= 1 || vidClips.length >= 2 || (cutIdx % 2 === 0);
+      if (useVideoThisCut) {
+        const clip = vidClips[cutIdx % vidClips.length];
+        const cutDur = Math.max(0.4, cutEnd - cutStart);
+        const uCut = clamp(dtCut / cutDur);
+        let clipSec = (cutIdx * 2.1 + dtCut);
+        if (sk.cameraMotion === "velocity_speed_ramp") {
+          const fastPhase = 0.35 * cutDur * 1.75;
+          if (uCut < 0.35) {
+            clipSec = cutIdx * 1.8 + dtCut * 1.75;
+          } else if (uCut < 0.55) {
+            clipSec = cutIdx * 1.8 + fastPhase;
+            isBeatFreezeActive = true;
+          } else {
+            clipSec = cutIdx * 1.8 + fastPhase + (dtCut - 0.55 * cutDur) * 0.55;
+          }
+        }
+        const fIdx = Math.abs(Math.floor(clipSec * 30)) % clip.length;
+        activeSrc = clip[fIdx] || activeSrc;
+      }
+    } else if (sk.cameraMotion === "velocity_speed_ramp" && t >= 1.55) {
+      const cutDur = Math.max(0.4, cutEnd - cutStart);
+      const uCut = clamp(dtCut / cutDur);
+      if (uCut >= 0.35 && uCut < 0.55) isBeatFreezeActive = true;
+    }
+
+    const depthBgEl = document.getElementById("depthBgText");
+    const halationEl = document.getElementById("halationGlow");
+    const laserEl = document.getElementById("laserScanBeam");
+    const glassL = document.getElementById("glassOrbitLeft");
+    const glassR = document.getElementById("glassOrbitRight");
+    if (depthBgEl) depthBgEl.style.display = "none";
+    if (halationEl) halationEl.style.display = "none";
+    if (laserEl) laserEl.style.display = "none";
+    if (glassL) glassL.style.display = "none";
+    if (glassR) glassR.style.display = "none";
+    if (isBeatFreezeActive) {
+      document.getElementById("flashOverlay").style.opacity = "0.22";
+    }
+
+    updateBlurredBg(activeSrc);
 
     if (showBento) {
       outCard.style.display = "none";
@@ -1343,7 +1478,7 @@
       diagWrap.style.display = "none";
       cascadeWrap.style.display = "none";
       inCard.style.display = "block";
-      setImg(document.getElementById("inImg"), activeItem.dataUrl);
+      setImg(document.getElementById("inImg"), activeSrc);
       setImg(document.getElementById("outImg"), prevItem.dataUrl);
 
       const isHookBlur = t < 1.55;
@@ -1421,6 +1556,67 @@
         camScale = lerp(1.16, 1.0, easeOutExpo(u)) + beatPulse * 0.055;
         imgScale = lerp(1.22, 1.04, easeOutExpo(u));
         rotZ = Math.sin(t * 9) * 1.2 * (1 - u);
+      } else if (sk.cameraMotion === "depth_parallax_pedestal") {
+        // Depth-Mask Kinetic Typography Poster: scrolling bold text behind floating 3D card
+        camScale = lerp(1.03, 1.11, easeInOut(u)) + beatPulse * 0.02;
+        imgScale = dir > 0 ? lerp(1.04, 1.16, easeInOut(u)) : lerp(1.16, 1.04, easeInOut(u));
+        rotY = dir * lerp(-6, 6, easeInOut(u));
+        rotX = lerp(3, -2, u);
+        if (depthBgEl && t >= 1.55) {
+          depthBgEl.style.display = "flex";
+          for (let r = 0; r < 5; r++) {
+            const row = document.getElementById(`depthRow${r}`);
+            if (row) {
+              const sgn = r % 2 === 0 ? -1 : 1;
+              row.style.transform = `translate3d(${(sgn * ((t * (130 + r * 22)) % 420)).toFixed(1)}px, 0, 0)`;
+            }
+          }
+        }
+      } else if (sk.cameraMotion === "velocity_speed_ramp") {
+        // Viral Velocity Speed-Ramp (1.8x -> 6-frame Beat Freeze -> 0.55x Slow-Mo)
+        if (u < 0.35) {
+          const p = u / 0.35;
+          camScale = lerp(1.26, 1.06, easeOutExpo(p));
+          imgScale = lerp(1.28, 1.08, p);
+          rotZ = dir * lerp(3.6, 0, p);
+        } else if (u < 0.55) {
+          camScale = 1.09 + beatPulse * 0.04;
+          imgScale = 1.12;
+          rotY = dir * 3.5;
+        } else {
+          const p = (u - 0.55) / 0.45;
+          camScale = lerp(1.09, 1.01, easeInOut(p));
+          imgScale = lerp(1.12, 1.03, easeInOut(p));
+          rotY = dir * lerp(3.5, -2.5, p);
+        }
+      } else if (sk.cameraMotion === "halation_bloom_glide") {
+        // Kodak Analog Film Halation + Warm Amber Mist Portal
+        camScale = lerp(1.01, 1.08, easeInOut(u));
+        imgScale = lerp(1.14, 1.02, easeOutExpo(u));
+        rotY = dir * lerp(-4.5, 4.5, easeInOut(u));
+        rotX = lerp(2.2, -1.8, u);
+        if (halationEl && t >= 1.55) {
+          halationEl.style.display = "block";
+          halationEl.style.opacity = (0.68 + 0.32 * Math.sin(t * 2.4)).toFixed(2);
+        }
+      } else if (sk.cameraMotion === "glass_orbit_split") {
+        // 3D Glassmorphism Spec Pills + Interactive Laser Macro Split Wipe
+        camScale = lerp(1.02, 1.09, easeInOut(u));
+        imgScale = lerp(1.08, 1.24, easeInOut(u));
+        rotY = dir * lerp(-7, 7, easeInOut(u));
+        if (laserEl && t >= 1.55) {
+          laserEl.style.display = "block";
+          const beamY = 475 + ((Math.sin(t * 2.1) * 0.5 + 0.5) * 840);
+          laserEl.style.top = `${beamY.toFixed(0)}px`;
+        }
+        if (glassL && glassR && t >= 1.55 && !isFullBleed) {
+          glassL.style.display = "flex";
+          glassR.style.display = "flex";
+          glassL.style.top = `${(510 + Math.sin(t * 1.9) * 28).toFixed(0)}px`;
+          glassL.style.left = `${(46 + Math.cos(t * 1.5) * 18).toFixed(0)}px`;
+          glassR.style.top = `${(1180 + Math.cos(t * 1.8) * 28).toFixed(0)}px`;
+          glassR.style.right = `${(46 + Math.sin(t * 1.4) * 18).toFixed(0)}px`;
+        }
       } else {
         // Wholesale Trade Reel: Clean steady architectural glide
         camScale = lerp(1.0, 1.04, easeInOut(u));
