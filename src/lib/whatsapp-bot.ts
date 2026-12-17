@@ -1942,6 +1942,7 @@ async function routeIncomingWhatsAppMessage(
     const voiceReply = await handleWhatsAppVoiceOrderReply({
       waId,
       customerText: text,
+      interactiveId: msg.interactiveId,
       dryRun,
     });
     if (voiceReply.handled) {
@@ -2390,6 +2391,20 @@ async function routeIncomingWhatsAppMessage(
       : c.searchTitle;
     const replyText = `${headerLine}\n\n${listText}\n\n${c.searchFooter}`;
     sendResults.push(await sendWhatsAppText(waId, replyText, dryRun));
+    if (!weakPartialQuery) {
+      await sendWhatsAppButtons(
+        waId,
+        lang === "ta"
+          ? "👇 அடுத்து என்ன பார்க்கணும்? ஒரே தட்டில் தேர்ந்தெடுக்கவும்:"
+          : "👇 Choose your next option:",
+        [
+          { id: "menu_deals", title: "🔥 Hot Deals" },
+          { id: "menu_wholesale", title: "🏭 Wholesale" },
+          { id: "menu_shop", title: "💵 COD & Delivery" },
+        ],
+        dryRun
+      ).catch(() => null);
+    }
     if (shouldLog) await upsertLeadAndLog(msg, "out", replyText, "bot", "product_search");
     return {
       action: "product_search",
@@ -2416,6 +2431,18 @@ async function routeIncomingWhatsAppMessage(
   const replyText = aiReply || c.fallback(text, STORE_PHONE);
   const fallbackAction = aiReply ? "ai_fallback" : "fallback";
   sendResults.push(await sendWhatsAppText(waId, replyText, dryRun));
+  if (aiReply && replyText.includes("?")) {
+    await sendWhatsAppButtons(
+      waId,
+      lang === "ta" ? "👇 விரைவு தேர்வு:" : "👇 Quick choices:",
+      [
+        { id: "menu_deals", title: "🔥 Hot Deals" },
+        { id: "menu_wholesale", title: "🏭 Mobiles Bulk" },
+        { id: "menu_agent", title: "👤 Talk to Staff" },
+      ],
+      dryRun
+    ).catch(() => null);
+  }
   if (shouldLog) await upsertLeadAndLog(msg, "out", replyText, "bot", fallbackAction);
   return { action: fallbackAction, matchedCount: 0, replyText, sendResults };
 }

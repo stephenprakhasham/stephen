@@ -60,6 +60,7 @@ export interface VoiceCatalogToolInput {
   topic?: string;
   scope?: "all" | "wholesale" | "retail";
   pincodeOrAddress?: string;
+  cartTotalInr?: number;
 }
 
 export const CATEGORY_BUYING_GUIDES: Array<{
@@ -165,7 +166,46 @@ export interface VoiceCatalogToolResult {
   deliveryEta: IndiaDeliveryEta;
   negotiationTip: string;
   upsellHint: string;
+  freeDeliveryAddons: VoiceCatalogProductSummary[];
+  exactWebsiteUrl: string;
   voiceAnswerHint: string;
+}
+
+/**
+ * Picks 1-2 stocked low-cost retail items to bridge an order under ₹499 into
+ * automatic Free Delivery instead of paying the ₹60 shipping fee.
+ */
+export function pickFreeDeliveryAddons(
+  knowledge: WholeSiteKnowledge,
+  cartTotalInr = 0,
+  limit = 2
+): VoiceCatalogProductSummary[] {
+  const safeTotal = Number(cartTotalInr) || 0;
+  if (safeTotal <= 0 || safeTotal >= FREE_DELIVERY_MIN_INR) return [];
+  const gap = Math.max(1, FREE_DELIVERY_MIN_INR - safeTotal);
+  const ceiling = Math.max(gap + 180, 299);
+  const retailPool = [...knowledge.hotDeals, ...knowledge.supabaseCatalog].filter(
+    (p) => p.price >= gap && p.price <= ceiling
+  );
+  retailPool.sort(
+    (a, b) =>
+      Number(Boolean(b.hasImage)) - Number(Boolean(a.hasImage)) ||
+      a.price - b.price
+  );
+  return retailPool.slice(0, limit).map(summarizeProduct);
+}
+
+/** Returns the exact verified website URL matching the queried division, category, or product. */
+export function resolveExactYagaLink(
+  topic: string,
+  products: VoiceCatalogProductSummary[],
+  scope: "all" | "wholesale" | "retail" = "all"
+): string {
+  if (products[0]?.url) return products[0].url;
+  if (topic === "wholesale" || scope === "wholesale") return YAGA_COMPANY_PROFILE.websites.wholesale;
+  if (topic === "digital") return YAGA_COMPANY_PROFILE.websites.digital;
+  if (topic === "bundles" || topic === "brands") return YAGA_COMPANY_PROFILE.websites.mobiles;
+  return YAGA_COMPANY_PROFILE.websites.hotDeals;
 }
 
 function summarizeProduct(p: KnowledgeProduct): VoiceCatalogProductSummary {
@@ -317,12 +357,19 @@ export async function answerVoiceCatalogToolQuery(
   ];
   const buyingGuide = resolveCategoryBuyingGuide(query, matchedProducts[0]?.category);
   const deliveryEta = estimateIndiaDeliveryEta(input.pincodeOrAddress);
+  const cartRefTotal = Number(input.cartTotalInr) > 0 ? Number(input.cartTotalInr) : topPrice;
+  const freeDeliveryAddons = pickFreeDeliveryAddons(knowledge, cartRefTotal, 2);
+  const exactWebsiteUrl = resolveExactYagaLink(topic, matchedProducts, effectiveScope);
+  const addonTip =
+    freeDeliveryAddons.length > 0
+      ? ` Concrete Free-Shipping Add-on (< ₹${FREE_DELIVERY_MIN_INR} bridge): ${freeDeliveryAddons.map((a) => `${a.name} (₹${a.priceInr})`).join(" or ")}.`
+      : "";
   const negotiationTip =
     effectiveScope === "wholesale" || topic === "wholesale"
       ? "Never slash retail single price arbitrarily; quote Wholesale MOQ slab savings or offer owner callback for 5+ units."
       : topPrice > 0 && topPrice < FREE_DELIVERY_MIN_INR
-      ? `Hold catalog price Rs.${topPrice}; instead offer to save the Rs.${SHIPPING_FEE_INR} delivery fee by adding a Rs.${FREE_DELIVERY_MIN_INR - topPrice}+ item or combo.`
-      : "Anchor exact MRP savings + 1-yr brand warranty + 3-day replacement + 100% zero-advance COD.";
+      ? `Hold catalog price Rs.${topPrice}; instead offer to save the Rs.${SHIPPING_FEE_INR} delivery fee by adding a Rs.${FREE_DELIVERY_MIN_INR - topPrice}+ item or combo.${addonTip}`
+      : `Anchor exact MRP savings + 1-yr brand warranty + 3-day replacement + 100% zero-advance COD.${addonTip}`;
 
   let voiceAnswerHint = companyFacts;
   if (matchedProducts.length > 0 && exactMatch) {
@@ -335,7 +382,7 @@ export async function answerVoiceCatalogToolQuery(
         return `${p.name} — ${pricePart}${mrpPart}${moqPart}`;
       })
       .join(" | ");
-    voiceAnswerHint = `Exact matched live items: ${itemBrief}. ${buyingGuide ? `${buyingGuide.guidance} ` : ""}${upsellHint} Delivery: ${deliveryEta.etaWindow}. ${companyFacts}`;
+    voiceAnswerHint = `Exact matched live items: ${itemBrief}.${addonTip} ${buyingGuide ? `${buyingGuide.guidance} ` : ""}${upsellHint} Delivery: ${deliveryEta.etaWindow}. Exact Website Link: ${exactWebsiteUrl}. ${companyFacts}`;
   } else if (matchedProducts.length > 0 && !exactMatch) {
     const altBrief = matchedProducts
       .slice(0, 3)
@@ -343,17 +390,17 @@ export async function answerVoiceCatalogToolQuery(
       .join(" | ");
     voiceAnswerHint =
       `EXACT ITEM NOT FOUND for "${query}". DO NOT claim these similar items are "${query}". ` +
-      `Say honestly exact "${query}" is not currently listed, and suggest these closest similar alternatives instead: ${altBrief}. ${companyFacts}`;
+      `Say honestly exact "${query}" is not currently listed, and suggest these closest similar alternatives instead: ${altBrief}. Exact Website Link: ${exactWebsiteUrl}. ${companyFacts}`;
   } else if (query && topic === "shipping") {
-    voiceAnswerHint = `${companyFacts} ETA (${deliveryEta.regionLabel}): ${deliveryEta.etaWindow}.`;
+    voiceAnswerHint = `${companyFacts} ETA (${deliveryEta.regionLabel}): ${deliveryEta.etaWindow}.${addonTip} Exact Website Link: ${exactWebsiteUrl}.`;
   } else if (query && topic === "wholesale") {
     voiceAnswerHint =
-      `${companyFacts} Available Mobile Wholesale categories: ${wholesaleCategories.slice(0, 12).join(", ") || "Chargers, Data Cables, Keypad Phones, Earbuds, Neckbands, Batteries, Power Banks"}. ` +
+      `${companyFacts} Available Mobile Wholesale categories: ${wholesaleCategories.slice(0, 12).join(", ") || "Chargers, Data Cables, Keypad Phones, Earbuds, Neckbands, Batteries, Power Banks"}. Exact Website Link: ${exactWebsiteUrl}. ` +
       (query ? `If exact item "${query}" wasn't matched, mention available categories above and offer dealer WhatsApp callback.` : "");
   } else if (query && topic === "product") {
     voiceAnswerHint =
       `No exact catalog item matched "${query}". DO NOT invent any price or stock. ` +
-      `Tell the customer honestly we can check custom availability via WhatsApp ${STORE_PHONE}, and suggest available categories: ${categoriesAvailable.slice(0, 8).join(", ") || "Mobile accessories, Earbuds, Chargers, Power Banks, Jewellery"}. ${companyFacts}`;
+      `Tell the customer honestly we can check custom availability via WhatsApp ${STORE_PHONE}, and suggest available categories: ${categoriesAvailable.slice(0, 8).join(", ") || "Mobile accessories, Earbuds, Chargers, Power Banks, Jewellery"}. Exact Website Link: ${exactWebsiteUrl}. ${companyFacts}`;
   }
 
   return {
@@ -377,6 +424,8 @@ export async function answerVoiceCatalogToolQuery(
     deliveryEta,
     negotiationTip,
     upsellHint,
+    freeDeliveryAddons,
+    exactWebsiteUrl,
     voiceAnswerHint,
   };
 }
@@ -570,6 +619,7 @@ export function buildYagaMasterKnowledgeDocument(
 export interface ResolvedVoiceActionProduct {
   id: string;
   name: string;
+  source?: string;
   priceInr: number;
   mrpInr?: number;
   savingsInr?: number;
@@ -633,6 +683,7 @@ export async function resolveVoiceCatalogItemForAction(
     return {
       id: byId.id,
       name: byId.name,
+      source: byId.source,
       priceInr: s.priceInr,
       mrpInr: s.mrpInr,
       savingsInr: s.savingsInr,
@@ -656,6 +707,7 @@ export async function resolveVoiceCatalogItemForAction(
   return {
     id: top.id,
     name: top.name,
+    source: top.source,
     priceInr: s.priceInr,
     mrpInr: s.mrpInr,
     savingsInr: s.savingsInr,
@@ -757,9 +809,10 @@ export async function sendVoiceProductToWhatsAppLive(
     `🔗 ${product.url}`;
 
   if (product.hasImage) {
+    const shopParam = product.source === "wholesale" ? "&shop=wholesale" : "";
     const imgUrl = `${SITE_ORIGIN}/api/meta/image/${encodeURIComponent(product.id)}?v=${encodeURIComponent(
       String(product.imageVersion || "1")
-    )}`;
+    )}${shopParam}`;
     const sendImgFn = deps?.sendImage || sendWhatsAppImage;
     const res = await sendImgFn(targetPhone, imgUrl, caption, Boolean(input.dryRun));
     if (res.ok) {
