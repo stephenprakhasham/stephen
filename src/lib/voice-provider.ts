@@ -441,6 +441,61 @@ export function classifyTamilCustomerReply(
     ? ` (${orderCtx.productSummary}, ${formatApprovedInr(orderCtx.approvedOrderTotal || 0)})`
     : "";
 
+  const totalInr = Math.round(Number(orderCtx?.approvedOrderTotal || 0));
+
+  // Persuasive sales objection handlers (keep session open + reframe value/risk instead of aborting)
+  if (
+    matches([
+      /\b(yochichu|think|decide|ask family|ask wife|ask husband|let me check|not sure|doubt)\b/,
+      /(யோசிச்சு|யோசிக்கணும்|வீட்ல கேட்டு|குடும்பத்தோட|டவுட்|தயக்கம்|பிறகு பார்க்கலாம்)/,
+    ])
+  ) {
+    return {
+      outcome: "question",
+      confidence: 0.9,
+      intent: "objection_hesitation",
+      replyTamil: `பரவாயில்லைங்க சார்/மேடம்! விலை பத்தியா, பொருள் போட்டோ பார்க்கணுமா, இல்ல டெலிவரி நேரமா — எதுல சின்ன தயக்கம்னு சொன்னா உடனே தெளிவுபடுத்துறேங்க. கீழ இருக்குற ஆப்ஷன்ல கூட தட்டலாங்க!`,
+      isFinal: false,
+      humanHandoffRequired: false,
+    };
+  }
+
+  if (
+    matches([
+      /\b(expensive|costly|too high|high price|reduce|discount|less|kammi|athigam|cheaper|bargain)\b/,
+      /(அதிகம்|விலை அதிக|கம்மி பண்ண|குறைக்க|தள்ளுபடி|வெளியில கம்மி|பட்ஜெட்)/,
+    ])
+  ) {
+    const shipTip =
+      totalInr > 0 && totalInr < 499
+        ? ` இன்னொரு ₹${499 - totalInr}+ சின்ன பொருள் சேர்த்தீங்கன்னா ₹60 டெலிவரி சார்ஜ் முழுசா மிச்சமாகி ஃப்ரீ டெலிவரி கிடைக்குங்க!`
+        : ` ₹499 மேல ஃப்ரீ டெலிவரியும் 100% கைல வாங்கி பணம் தர்ற வசதியும் சேர்ந்து வருதுங்க!`;
+    return {
+      outcome: "question",
+      confidence: 0.91,
+      intent: "objection_price",
+      replyTamil: `நல்ல கேள்விங்க! நம்ம ஹாட் டீல் விலை ஏற்கனவே எம்ஆர்பி ரேட்டை விட மிகக் குறைவான நேரடி ஆஃபர் விலைதான்.${shipTip} உங்க ஆர்டர்${orderTag} கன்ஃபார்ம் பண்ணிக்கலாமா?`,
+      isFinal: false,
+      humanHandoffRequired: false,
+    };
+  }
+
+  if (
+    matches([
+      /\b(original|fake|genuine|real photo|send photo|photo|pic|picture|damage|trust|trusted|quality ok)\b/,
+      /(ஒரிஜினல்|போலி|நல்லா இருக்குமா|போட்டோ|படம்|நம்பலாமா|டேமேஜ்|கெட்டுப் போனா)/,
+    ])
+  ) {
+    return {
+      outcome: "question",
+      confidence: 0.92,
+      intent: "objection_trust",
+      replyTamil: `கொஞ்சம் கூட பயப்பட வேண்டாங்க! செந்துறை நேரடி ஷோரூம்ல இருந்து பக்காவா செக் பண்ணி அனுப்புறோம் — வீட்டுல பார்சல் கைக்கு வந்ததுக்கு அப்புறம் பணம் கொடுத்தா போதும், மூணு நாள் ஃப்ரீ ரீப்ளேஸ்மென்ட்டும் உண்டுங்க. இப்போவே கன்ஃபார்ம் பண்ணலாமா?`,
+      isFinal: false,
+      humanHandoffRequired: false,
+    };
+  }
+
   // Common customer pre-confirmation questions (keep call open so they can confirm next)
   if (
     matches([

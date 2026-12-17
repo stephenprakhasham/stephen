@@ -7,6 +7,7 @@ import { rtdbGet, rtdbPatch, rtdbSet, safeKey, type FirebaseOrder } from "@/lib/
 import {
   sendWhatsAppAudio,
   sendWhatsAppButtons,
+  sendWhatsAppImage,
   sendWhatsAppTemplate,
   sendWhatsAppText,
   type WhatsAppReplyButton,
@@ -16,6 +17,11 @@ import {
   answerVoiceCatalogToolQuery,
   buildYagaMasterKnowledgeDocument,
   buildYagaSalesSystemPrompt,
+  pickFreeDeliveryAddons,
+  resolveExactYagaLink,
+  resolveVoiceCatalogItemForAction,
+  sendVoiceProductToWhatsAppLive,
+  type VoiceCatalogProductSummary,
   type VoiceCatalogToolResult,
 } from "@/lib/voice-knowledge";
 import {
@@ -173,6 +179,12 @@ export interface VoiceStoragePort {
     buttons: WhatsAppReplyButton[],
     dryRun?: boolean
   ): Promise<WhatsAppSendResult>;
+  sendWhatsAppImage?(
+    to: string,
+    imageUrl: string,
+    caption?: string,
+    dryRun?: boolean
+  ): Promise<WhatsAppSendResult>;
   sendWhatsAppTemplate?(
     to: string,
     templateName: string,
@@ -190,6 +202,7 @@ const defaultStorage: VoiceStoragePort = {
   patch: rtdbPatch,
   sendWhatsAppText,
   sendWhatsAppButtons,
+  sendWhatsAppImage,
   sendWhatsAppTemplate,
   sendWhatsAppAudio,
   synthesizeWhatsAppTamilMp3: synthesizeWhatsAppTamilMp3Buffer,
@@ -1179,10 +1192,18 @@ const ORDER_ONLY_QUERY_RE =
 
 function shouldUseWholeSiteVoiceIntelligence(
   customerText: string,
-  deterministicOutcome: string
+  deterministicOutcome: string,
+  deterministicIntent?: string
 ): boolean {
   const clean = customerText.trim();
   if (!clean) return false;
+  if (
+    deterministicIntent === "objection_price" ||
+    deterministicIntent === "objection_trust" ||
+    deterministicIntent === "objection_hesitation"
+  ) {
+    return true;
+  }
   if (
     deterministicOutcome === "clarify" ||
     deterministicOutcome === "unclear" ||
@@ -1206,6 +1227,98 @@ function shouldUseWholeSiteVoiceIntelligence(
   return VOICE_CATALOG_ENQUIRY_RE.test(clean);
 }
 
+function clipWaButtonTitle(title: string): string {
+  const clean = title.trim();
+  return clean.length <= 20 ? clean : clean.slice(0, 20).trim();
+}
+
+function buildVoiceMultipleChoiceButtons(input: {
+  intent?: string;
+  topic?: string;
+  featuredProduct?: VoiceCatalogProductSummary | null;
+  freeDeliveryAddon?: VoiceCatalogProductSummary | null;
+  approvedOrderTotal?: number;
+}): WhatsAppReplyButton[] {
+  const totalInr = Math.round(Number(input.approvedOrderTotal || 0));
+  const confirmTitle = clipWaButtonTitle(
+    totalInr > 0 ? `✅ Confirm ₹${totalInr}` : "✅ Confirm Order"
+  );
+
+  if (input.topic === "wholesale" || input.intent?.startsWith("catalog_wholesale")) {
+    return [
+      { id: "wv_ws_catalog", title: clipWaButtonTitle("🏭 Mobiles Bulk") },
+      { id: "wv_staff", title: clipWaButtonTitle("📞 Dealer Callback") },
+      { id: "wv_confirm", title: confirmTitle },
+    ];
+  }
+
+  if (input.topic === "digital" || input.intent === "catalog_digital_nexus") {
+    return [
+      { id: "wv_dig_reel", title: clipWaButtonTitle("🎬 AI Reel ₹499") },
+      { id: "wv_dig_web", title: clipWaButtonTitle("🌐 Website ₹6,999") },
+      { id: "wv_confirm", title: confirmTitle },
+    ];
+  }
+
+  if (
+    input.intent === "objection_hesitation" ||
+    input.intent === "objection_price" ||
+    input.intent === "objection_trust" ||
+    input.intent === "negotiation_value"
+  ) {
+    const addon = input.freeDeliveryAddon;
+    return [
+      addon
+        ? {
+            id: `wv_add:${addon.id.slice(0, 48)}`,
+            title: clipWaButtonTitle(`➕ FreeShip ₹${addon.priceInr}`),
+          }
+        : { id: "wv_price_help", title: clipWaButtonTitle("💰 Best Offer Info") },
+      {
+        id: input.featuredProduct?.id
+          ? `wv_photo:${input.featuredProduct.id.slice(0, 48)}`
+          : "wv_photo_order",
+        title: clipWaButtonTitle("📸 See Real Photo"),
+      },
+      { id: "wv_confirm", title: confirmTitle },
+    ];
+  }
+
+  if (input.featuredProduct && input.intent === "catalog_product_match") {
+    const fp = input.featuredProduct;
+    const effPrice = Math.round(fp.wholesalePriceInr || fp.priceInr || 0);
+    return [
+      {
+        id: `wv_add:${fp.id.slice(0, 48)}`,
+        title: clipWaButtonTitle(effPrice > 0 ? `➕ Add ₹${effPrice}` : "➕ Add to Order"),
+      },
+      {
+        id: `wv_photo:${fp.id.slice(0, 48)}`,
+        title: clipWaButtonTitle("📸 See Photo"),
+      },
+      { id: "wv_confirm", title: confirmTitle },
+    ];
+  }
+
+  if (input.freeDeliveryAddon && totalInr > 0 && totalInr < 499) {
+    const addon = input.freeDeliveryAddon;
+    return [
+      {
+        id: `wv_add:${addon.id.slice(0, 48)}`,
+        title: clipWaButtonTitle(`➕ FreeShip ₹${addon.priceInr}`),
+      },
+      { id: "wv_other", title: clipWaButtonTitle("🛍️ Other Products") },
+      { id: "wv_confirm", title: confirmTitle },
+    ];
+  }
+
+  return [
+    { id: "wv_confirm", title: confirmTitle },
+    { id: "wv_other", title: clipWaButtonTitle("🛍️ Other Products") },
+    { id: "wv_cod", title: clipWaButtonTitle("💵 COD & Delivery") },
+  ];
+}
+
 function summarizeSiteCategoriesTamil(
   knowledge: WholeSiteKnowledge | null,
   catalogResult: VoiceCatalogToolResult | null
@@ -1225,19 +1338,39 @@ function buildCatalogAwareFallbackTamilReply(input: {
   orderCtx: TamilReplyOrderContext;
   catalogResult: VoiceCatalogToolResult | null;
   knowledge: WholeSiteKnowledge | null;
+  deterministicIntent?: string;
 }): { intent: string; replyTamil: string } {
-  const { customerText, orderCtx, catalogResult, knowledge } = input;
+  const { customerText, orderCtx, catalogResult, knowledge, deterministicIntent } = input;
   const orderSummary = orderCtx.productSummary || "உங்கள் ஆர்டர்";
   const totalInr = Math.round(Number(orderCtx.approvedOrderTotal || 0));
   const freeGap = totalInr > 0 && totalInr < 499 ? 499 - totalInr : 0;
+  const addon = catalogResult?.freeDeliveryAddons?.[0];
   const upsellLine =
     freeGap > 0
-      ? ` இன்னொரு ₹${freeGap}+ சின்ன பொருள் அல்லது Combo சேர்த்தா ₹499 தாண்டி Free Delivery கிடைக்கும்!`
-      : " இது ₹499-க்கு மேல இருக்குறதால Free Delivery + 100% COD வசதியும் உண்டு!";
+      ? addon
+        ? ` ₹60 டெலிவரி சார்ஜ் மிச்சம் பண்ண, நம்மலிட்ட ₹${addon.priceInr}-க்கு ${addon.name} இருக்கு — அதைச் சேர்த்தாலே ₹499 தாண்டி Free Delivery கிடைக்குங்க!`
+        : ` இன்னொரு ₹${freeGap}+ சின்ன பொருள் அல்லது Combo சேர்த்தா ₹499 தாண்டி Free Delivery கிடைக்குங்க!`
+      : " இது ₹499-க்கு மேல இருக்குறதால Free Delivery + 100% கைல வாங்கி பணம் தர்ற COD வசதியும் உண்டுங்க!";
 
   const topic = catalogResult?.topic || "product";
   const products = catalogResult?.products || [];
   const catListText = summarizeSiteCategoriesTamil(knowledge, catalogResult);
+
+  if (deterministicIntent === "objection_hesitation") {
+    return {
+      intent: "objection_hesitation",
+      replyTamil:
+        `பரவாயில்லைங்க சார்/மேடம், கொஞ்சம் கூட அவசரமில்லைங்க! விலை பத்தியா, பொருள் போட்டோ பாக்கணுமா, இல்ல டெலிவரி எப்ப வருமான்னு சின்ன டவுட்டா? கீழ இருக்குற ஆப்ஷன்ல தட்டுங்க — உடனே உதவி பண்றேங்க.`,
+    };
+  }
+
+  if (deterministicIntent === "objection_trust") {
+    return {
+      intent: "objection_trust",
+      replyTamil:
+        `கொஞ்சம் கூட பயப்பட வேண்டாங்க! நம்ம செந்துறை நேரடி ஷோரூம்ல இருந்து பக்காவா குவாலிட்டி செக் பண்ணி அனுப்புறோம் — வீட்டுல பார்சல் கைக்கு வந்ததும் பணம் கொடுத்தா போதும், 3-நாள் ஃப்ரீ ரீப்ளேஸ்மென்ட்டும் உண்டுங்க. இப்போவே ரியல் போட்டோ அனுப்பட்டுமா, இல்ல Confirm பண்ணலாமா?`,
+    };
+  }
 
   if (topic === "digital") {
     const pkgText = (catalogResult?.digitalPackages || [])
@@ -1309,17 +1442,20 @@ function buildCatalogAwareFallbackTamilReply(input: {
   }
 
   if (
-    /(discount|less|kammi|reduce|bargain|தள்ளுபடி|கம்மி|குறை)/i.test(customerText)
+    deterministicIntent === "objection_price" ||
+    /(discount|less|kammi|reduce|bargain|expensive|costly|athigam|தள்ளுபடி|கம்மி|குறை|அதிகம்)/i.test(
+      customerText
+    )
   ) {
     const matched = products[0];
     const dealNote = matched?.savingsInr
-      ? `${matched.name} ஏற்கனவே MRP ₹${matched.mrpInr}-ல இருந்து ₹${matched.savingsInr} தள்ளுபடி போய் Offer ₹${matched.priceInr}-ல இருக்கு!`
-      : `நம்ம Hot Deal விலை ஏற்கனவே MRP-யை விட மிகக் குறைவான ஆஃபர் ரேட்ல தான் இருக்கு!`;
+      ? `${matched.name} ஏற்கனவே MRP ₹${matched.mrpInr}-ல இருந்து ₹${matched.savingsInr} தள்ளுபடி போய் Offer ₹${matched.priceInr}-ல இருக்குங்க!`
+      : `நம்ம ஹாட் டீல் விலை ஏற்கனவே MRP-யை விட மிகக் குறைவான நேரடி ஆஃபர் ரேட்ல தான் இருக்குங்க!`;
     return {
-      intent: "negotiation_value",
+      intent: "objection_price",
       replyTamil:
         `நல்ல கேள்விங்க! ${dealNote}${upsellLine} ` +
-        `100% zero-risk Cash on Delivery-ல உடனே புக் பண்ணலாமா?`,
+        `100% zero-risk COD-ல இப்போவே கன்ஃபார்ம் பண்ணலாமா, இல்ல Free-Ship ஆப்ஷன் பார்க்கலாமா?`,
     };
   }
 
@@ -1379,7 +1515,8 @@ async function resolveOpenTamilReplyWithGemini(
   turnNumber: number,
   transcriptSoFar: VoiceTranscriptEntry[],
   catalogResult: VoiceCatalogToolResult | null,
-  masterKnowledgeDoc: string
+  masterKnowledgeDoc: string,
+  deterministicIntent?: string
 ): Promise<TamilReplyClassification | null> {
   const apiKey = process.env.GEMINI_API_KEY?.trim();
   if (!apiKey || activeStorage !== defaultStorage || !customerText.trim()) return null;
@@ -1399,6 +1536,20 @@ async function resolveOpenTamilReplyWithGemini(
     })
     .join("\n");
 
+  const addon = catalogResult?.freeDeliveryAddons?.[0];
+  const addonPitch = addon
+    ? `Suggested ₹499 Free-Delivery Add-on (pitch by exact name & price): ${addon.name} at Rs.${addon.priceInr}`
+    : "";
+
+  const objectionPlaybook =
+    deterministicIntent === "objection_price"
+      ? "BUYER OBJECTION DETECTED = PRICE TOO HIGH / DISCOUNT REQUEST: Reassure warmly using exact MRP savings, highlight ₹0 advance COD, and pitch the ₹60 shipping waiver via adding a low-cost item/combo above ₹499."
+      : deterministicIntent === "objection_trust"
+      ? "BUYER OBJECTION DETECTED = TRUST / QUALITY / PHOTO DOUBT: Use Feel-Felt-Found empathy + Sendurai direct showroom + pay only after parcel reaches hand + 3-day replacement, and mention you're sending the real photo."
+      : deterministicIntent === "objection_hesitation"
+      ? "BUYER OBJECTION DETECTED = THINKING / HESITATION: Stay warm and non-pushy (intent='question'). Ask which small detail is holding them back (Price, Photo, or Delivery speed) and invite them to tap one of the quick-choice buttons below."
+      : "";
+
   const prompt = [
     buildYagaSalesSystemPrompt(),
     "",
@@ -1406,6 +1557,9 @@ async function resolveOpenTamilReplyWithGemini(
     `- Active Order/Enquiry: Product(s)=${orderCtx.productSummary || "Enquiry"}, Current Total=${formatApprovedInr(orderCtx.approvedOrderTotal || 0)}, Saved Address=${orderCtx.customerAddress || "Saved"}`,
     `- Delivery Estimate for this customer: ${catalogResult?.deliveryEta?.etaWindow || "2-4 working days"}`,
     `- Upsell Hint: ${catalogResult?.upsellHint || "Free delivery above Rs.499"}`,
+    addonPitch ? `- ${addonPitch}` : "",
+    objectionPlaybook ? `- ${objectionPlaybook}` : "",
+    `- Exact Website Link for this topic (will be appended below audio by backend — DO NOT paste raw URLs in spoken Tamil): ${catalogResult?.exactWebsiteUrl || "https://yagagroup.vercel.app/yaga-hot-deals"}`,
     `- Negotiation Hint: ${catalogResult?.negotiationTip || "Highlight MRP savings & 100% COD"}`,
     `- Match Status: ${catalogResult?.exactMatch ? "EXACT MATCH FOUND" : (catalogResult?.products?.length || 0) > 0 ? "NO EXACT MATCH — SIMILAR ITEMS ONLY (state clearly exact item isn't in stock, then suggest closest similar items)" : "NO EXACT MATCH FOUND — suggest real categories / wholesale / dealer callback"}`,
     catalogResult?.wholesaleCategories?.length ? `- Available Mobile Wholesale Categories: ${catalogResult.wholesaleCategories.join(", ")}` : "",
@@ -1422,11 +1576,11 @@ async function resolveOpenTamilReplyWithGemini(
     "OUTPUT INSTRUCTIONS:",
     'Return ONLY valid JSON: { "intent": "question" | "confirmed" | "declined" | "busy" | "human_handoff" | "unclear", "replyTamil": "spoken Tamil reply" }.',
     "CRITICAL RULES:",
-    "- ANSWER EXACTLY WHAT THE CUSTOMER ASKED FOR. Never substitute a different product silently as if it were the product they asked! If exact brand/model isn't in catalog, say clearly that exact model isn't available right now and label alternatives honestly as similar options.",
-    "- If the customer asks about Mobile Wholesale products/prices/MOQ, list verified YAGA MOBILES Wholesale categories & bulk items with ₹ wholesale prices & MOQ.",
-    "- NEVER say 'I only know the ordered product' or 'nothing else available' if YAGA offers the category, division, bundle, wholesale, or digital service in the knowledge doc above.",
-    "- Speak in authentic, warm, friendly Tamil Nadu native spoken dialect (இயல்பான தமிழ்நாட்டு பேச்சுத் தமிழ் — using warm endings like -ங்க, 'கண்டிப்பாங்க', 'பக்காவா இருக்குங்க', 'கவலையே படாதீங்க', 'நேரடியா செந்துறை ஷோரூம்ல இருந்து அனுப்புறோங்க'). Write brand & shopping words cleanly in Tamil script (யாகா, இயர்பட்ஸ், நெக்பேண்ட், சார்ஜர், வெப்சைட், ஆஃபர், டெலிவரி, வாரண்டி, ரிட்டர்ன், காம்போ) so the Tamil voice note sounds 100% native with zero English accent break (2 to 4 crisp conversational sentences, using L.A.E.C. & alternative choice close).",
-    "- Only return intent=\"confirmed\" when the customer clearly confirms booking/order without still asking another question. For ANY product enquiry, comparison, website/wholesale/service question, COD/delivery/warranty doubt, or bargain, return intent=\"question\" so the session stays open.",
+    "- ANSWER EXACTLY WHAT THE CUSTOMER ASKED FOR. Do NOT waste sentences listing all 4 divisions when answering a focused question/objection. Never substitute a different product silently as if it were the product they asked.",
+    "- USE PERSUASIVE L.A.E.C. CONVINCING SKILLS: Empathy -> Exact Value/Savings (MRP difference, 0-advance COD, 3-day replacement, Sendurai showroom, or exact ₹499 Free-Delivery add-on item) -> End with a crisp 2-option Alternative Choice Close (never a dry yes/no).",
+    "- Tell customer they can tap any quick-choice button below to add the item, view photo, or confirm COD.",
+    "- Speak in authentic, warm, friendly Tamil Nadu native spoken dialect (இயல்பான தமிழ்நாட்டு பேச்சுத் தமிழ் — using warm endings like -ங்க, 'கண்டிப்பாங்க', 'பக்காவா இருக்குங்க', 'கவலையே படாதீங்க'). Write brand & shopping words cleanly in Tamil script (யாகா, இயர்பட்ஸ், நெக்பேண்ட், சார்ஜர், வெப்சைட், ஆஃபர், டெலிவரி, வாரண்டி, ரிட்டர்ன், காம்போ) with NO URLs inside replyTamil (backend appends the exact website link in WhatsApp text).",
+    "- Only return intent=\"confirmed\" when the customer unambiguously confirms booking/order without still asking another question. For ANY product enquiry, hesitation/price/trust objection, website/wholesale/service question, COD/delivery/warranty doubt, or bargain, return intent=\"question\" so the session stays open.",
   ]
     .filter(Boolean)
     .join("\n");
@@ -1537,6 +1691,29 @@ export async function processLiveTamilTurn(input: {
     const transcript: VoiceTranscriptEntry[] = [
       { speaker: "agent", text: greeting, occurredAt: nowMs },
     ];
+    let exactUrl = resolveExactYagaLink("product", [], "all");
+    let freeAddon: VoiceCatalogProductSummary | null = null;
+    try {
+      const k = await getWholeSiteKnowledge();
+      const orderFirstItemName = String(order.items?.[0]?.name || "").trim();
+      if (orderFirstItemName) {
+        const orderCat = await answerVoiceCatalogToolQuery(
+          { query: orderFirstItemName, cartTotalInr: approvedTotal },
+          {
+            loadKnowledge: async () => k,
+            ...(activeStorage !== defaultStorage ? { loadRules: async () => [] } : {}),
+          }
+        );
+        if (orderCat.products[0]?.url) exactUrl = orderCat.products[0].url;
+      }
+      freeAddon = pickFreeDeliveryAddons(k, approvedTotal, 1)[0] || null;
+    } catch {
+      // Keep default Hot Deals link cleanly
+    }
+    const suggestedButtons = buildVoiceMultipleChoiceButtons({
+      freeDeliveryAddon: freeAddon,
+      approvedOrderTotal: approvedTotal,
+    });
     return {
       ok: true,
       finalized: false,
@@ -1544,6 +1721,8 @@ export async function processLiveTamilTurn(input: {
       agentReply: greeting,
       transcript,
       orderSummary: `${productSummary} · ${formatApprovedInr(approvedTotal)}`,
+      exactUrl,
+      suggestedButtons,
     };
   }
 
@@ -1562,9 +1741,10 @@ export async function processLiveTamilTurn(input: {
     customerAddress: order.customerAddress,
   };
   let cls = classifyTamilCustomerReply(customerText, turn, orderCtx);
-  if (shouldUseWholeSiteVoiceIntelligence(customerText, cls.outcome)) {
+  const deterministicIntent = cls.intent;
+  let catalogResult: VoiceCatalogToolResult | null = null;
+  if (shouldUseWholeSiteVoiceIntelligence(customerText, cls.outcome, deterministicIntent)) {
     let knowledge: WholeSiteKnowledge | null = null;
-    let catalogResult: VoiceCatalogToolResult | null = null;
     let masterDoc = "";
     try {
       knowledge = await getWholeSiteKnowledge();
@@ -1576,6 +1756,7 @@ export async function processLiveTamilTurn(input: {
           query: customerText,
           scope,
           pincodeOrAddress: order.customerAddress,
+          cartTotalInr: approvedTotal,
         },
         {
           loadKnowledge: async () => knowledge as WholeSiteKnowledge,
@@ -1595,7 +1776,8 @@ export async function processLiveTamilTurn(input: {
       turn,
       existingTranscript,
       catalogResult,
-      masterDoc
+      masterDoc,
+      deterministicIntent
     );
     if (geminiCls) {
       cls = geminiCls;
@@ -1605,10 +1787,11 @@ export async function processLiveTamilTurn(input: {
         orderCtx,
         catalogResult,
         knowledge,
+        deterministicIntent,
       });
       cls = {
         outcome: "question",
-        confidence: 0.82,
+        confidence: 0.84,
         intent: smartFallback.intent,
         replyTamil: smartFallback.replyTamil,
         isFinal: false,
@@ -1624,6 +1807,21 @@ export async function processLiveTamilTurn(input: {
   ];
 
   if (!cls.isFinal) {
+    const exactUrl =
+      catalogResult?.exactWebsiteUrl || resolveExactYagaLink("product", [], "all");
+    const featuredProduct = catalogResult?.products?.[0] || null;
+    const freeAddon = catalogResult?.freeDeliveryAddons?.[0] || null;
+    const suggestedButtons = buildVoiceMultipleChoiceButtons({
+      intent: cls.intent,
+      topic: catalogResult?.topic,
+      featuredProduct,
+      freeDeliveryAddon: freeAddon,
+      approvedOrderTotal: approvedTotal,
+    });
+    const autoPhotoQuery =
+      deterministicIntent === "objection_trust"
+        ? featuredProduct?.id || String(order.items?.[0]?.name || "").trim() || undefined
+        : undefined;
     return {
       ok: true,
       finalized: false,
@@ -1631,6 +1829,10 @@ export async function processLiveTamilTurn(input: {
       agentReply: cls.replyTamil,
       transcript: nextTranscript,
       intent: cls.intent,
+      exactUrl,
+      featuredProductId: featuredProduct?.id,
+      autoPhotoQuery,
+      suggestedButtons,
     };
   }
 
@@ -1952,6 +2154,8 @@ export interface WhatsAppVoiceSession {
   active: boolean;
   turnNumber: number;
   transcript: VoiceTranscriptEntry[];
+  lastProductId?: string;
+  lastUrl?: string;
   startedAt: number;
   updatedAt: number;
 }
@@ -2088,15 +2292,17 @@ export async function startWhatsAppVoiceOrderSession(
     active: true,
     turnNumber: turn.turnNumber || 1,
     transcript: turn.transcript || [],
+    lastUrl: turn.exactUrl,
     startedAt: nowMs,
     updatedAt: nowMs,
   };
   await activeStorage.set(`voice/whatsappSessions/${safeKey(targetPhone)}`, session);
 
+  const linkLine = turn.exactUrl ? `\n🔗 *Website:* ${turn.exactUrl}` : "";
   const caption =
     `📞 *YAGA HOT DEALS — Order Confirmation (#${orderId.slice(0, 8)})*\n` +
-    `${turn.agentReply}\n\n` +
-    `🎙️ *பதில் சொல்ல WhatsApp Mic அழுத்தி தமிழில் பேசுங்கள்* (எ.கா. "ஆமாம் Confirm பண்ணுங்க", "COD இருக்கா?", "Earbuds / வேற பொருள் இருக்கா?" அல்லது "Website / Wholesale rate சொல்லுங்க")`;
+    `${turn.agentReply}${linkLine}\n\n` +
+    `🎙️ *பதில் சொல்ல WhatsApp Mic அழுத்தி தமிழில் பேசுங்கள்* — அல்லது கீழ உள்ள ஆப்ஷனைத் தட்டுங்க!`;
 
   const delivered = await sendTamilVoiceAndTextToWhatsApp(
     targetPhone,
@@ -2104,6 +2310,16 @@ export async function startWhatsAppVoiceOrderSession(
     caption,
     dryRun
   );
+
+  if (turn.suggestedButtons?.length) {
+    const btnFn = activeStorage.sendWhatsAppButtons || sendWhatsAppButtons;
+    await btnFn(
+      targetPhone,
+      "👇 ஒரே தட்டில் உங்கள் விருப்பத்தைத் தேர்ந்தெடுக்கவும்:",
+      turn.suggestedButtons.slice(0, 3),
+      dryRun
+    ).catch(() => null);
+  }
 
   return {
     ok: delivered.textResult.ok || Boolean(delivered.audioResult?.ok),
@@ -2117,14 +2333,39 @@ export async function startWhatsAppVoiceOrderSession(
   };
 }
 
+function mapVoiceInteractiveButtonToText(interactiveId: string): string | null {
+  switch (interactiveId) {
+    case "wv_confirm":
+      return "ஆமாம் Confirm பண்ணுங்க";
+    case "wv_other":
+      return "வேற என்ன பொருள் இருக்கு?";
+    case "wv_cod":
+    case "wv_cod_faq":
+      return "COD மற்றும் Delivery விவரம் சொல்லுங்க";
+    case "wv_ws_catalog":
+      return "Mobile wholesale products details sollunga";
+    case "wv_price_help":
+      return "விலை கொஞ்சம் கம்மி பண்ண முடியுமா?";
+    case "wv_dig_reel":
+      return "AI promotional reel package rate enna?";
+    case "wv_dig_web":
+      return "Business website package details sollunga";
+    case "wv_staff":
+      return "Dealer manager கிட்ட பேசணும் callback பண்ணுங்க";
+    default:
+      return null;
+  }
+}
+
 /**
- * Handles an incoming WhatsApp voice note (already transcribed) or text reply
- * while an order confirmation voice session is active, and replies with BOTH a
- * spoken Tamil Voice Note (`audio/mpeg`) and a short Tamil text caption.
+ * Handles an incoming WhatsApp voice note (already transcribed), text reply,
+ * or interactive multiple-choice button tap while a voice session is active,
+ * and replies with Tamil Voice Note + exact website link + live actions/buttons.
  */
 export async function handleWhatsAppVoiceOrderReply(input: {
   waId: string;
   customerText: string;
+  interactiveId?: string;
   dryRun?: boolean;
 }): Promise<{
   handled: boolean;
@@ -2140,6 +2381,7 @@ export async function handleWhatsAppVoiceOrderReply(input: {
   }
 
   const rawText = String(input.customerText || "").trim();
+  const btnId = String(input.interactiveId || "").trim();
   const dryRun = Boolean(input.dryRun);
 
   if (/^(#stoptest|stop test|exit voice|quit voice)$/i.test(rawText)) {
@@ -2149,9 +2391,120 @@ export async function handleWhatsAppVoiceOrderReply(input: {
     return { handled: true, finalized: true, outcome: "stopped", replyText: bye, sendResults };
   }
 
+  const nowMs = Date.now();
+  const btnFn = activeStorage.sendWhatsAppButtons || sendWhatsAppButtons;
+  const imgFn = activeStorage.sendWhatsAppImage || sendWhatsAppImage;
+
+  // Handle interactive 1-tap Add Item (`wv_add:<productId>`)
+  if (btnId.startsWith("wv_add:")) {
+    const productKey = btnId.slice("wv_add:".length).trim();
+    const resolvedProd = await resolveVoiceCatalogItemForAction(productKey, {
+      loadKnowledge: () => getWholeSiteKnowledge(),
+    });
+    const added = await applyVoiceOrderAddOrConfirm({
+      action: "add_item",
+      orderId: session.orderId,
+      customerPhone: session.phone,
+      product: resolvedProd
+        ? { id: resolvedProd.id, name: resolvedProd.name, priceInr: resolvedProd.priceInr }
+        : undefined,
+      sendWhatsApp: false,
+      whatsappDryRun: dryRun,
+    });
+    if (added.ok) {
+      const freeLine = added.freeShippingUnlocked
+        ? "சூப்பர்ங்க! ₹499 தாண்டினதால ₹60 டெலிவரி சார்ஜ் முழுசா மிச்சமாகி ஃப்ரீ டெலிவரி அன்லாக் ஆயிடுச்சுங்க!"
+        : "உங்க ஆர்டர்ல பக்காவா சேர்த்துட்டேங்க!";
+      const spoken = `ரொம்ப நன்றிங்க! ${added.addedItem?.name || "பொருள்"} சேர்த்து இப்போ மொத்தத் தொகை ${added.totalInr} ரூபாய் ஆகுதுங்க. ${freeLine} இப்பவே கன்ஃபார்ம் பண்ணிக்கலாமா?`;
+      const itemLink = resolvedProd?.url || session.lastUrl || "https://yagagroup.vercel.app/yaga-hot-deals";
+      const caption =
+        `🎙️ *YAGA AI (${session.orderId.slice(0, 8)}):*\n${spoken}\n\n🔗 *Link:* ${itemLink}`;
+      const delivered = await sendTamilVoiceAndTextToWhatsApp(session.phone, spoken, caption, dryRun);
+      if (delivered.audioResult) sendResults.push(delivered.audioResult);
+      sendResults.push(delivered.textResult);
+      await btnFn(
+        session.phone,
+        "👇 அடுத்த கட்டத்தைத் தேர்ந்தெடுக்கவும்:",
+        [
+          { id: "wv_confirm", title: clipWaButtonTitle(`✅ Confirm ₹${added.totalInr}`) },
+          { id: "wv_other", title: clipWaButtonTitle("🛍️ Browse More") },
+        ],
+        dryRun
+      ).catch(() => null);
+      await activeStorage.set(`voice/whatsappSessions/${safeKey(session.phone)}`, {
+        ...session,
+        turnNumber: session.turnNumber + 1,
+        transcript: [
+          ...session.transcript,
+          { speaker: "customer", text: rawText || `Add ${added.addedItem?.name || productKey}`, occurredAt: nowMs },
+          { speaker: "agent", text: spoken, occurredAt: nowMs + 600 },
+        ],
+        lastUrl: itemLink,
+        updatedAt: nowMs,
+      });
+      return {
+        handled: true,
+        finalized: false,
+        outcome: "item_added",
+        replyText: caption,
+        sendResults,
+      };
+    }
+  }
+
+  // Handle interactive 1-tap Send Photo (`wv_photo:<productId>` or `wv_photo_order`)
+  if (btnId.startsWith("wv_photo:") || btnId === "wv_photo_order") {
+    const order = await activeStorage.get<HotDealsOrder>(`orders/${session.orderId}`);
+    const queryOrId =
+      btnId === "wv_photo_order"
+        ? session.lastProductId || String(order?.items?.[0]?.name || "YAGA")
+        : btnId.slice("wv_photo:".length).trim();
+    const beam = await sendVoiceProductToWhatsAppLive(
+      { phone: session.phone, orderId: session.orderId, productQuery: queryOrId, dryRun },
+      {
+        loadKnowledge: () => getWholeSiteKnowledge(),
+        loadOrder: async () => order,
+        sendImage: imgFn,
+        sendText: activeStorage.sendWhatsAppText,
+      }
+    );
+    const spoken = beam.product
+      ? `இப்போவே உங்க வாட்ஸ்அப்புக்கு ${beam.product.name} ரியல் போட்டோவும் ஆஃபர் விவரமும் அனுப்பிட்டேங்க! இதை ஆர்டர்ல சேர்த்துக்கலாமா, இல்ல தற்போதைய ஆர்டரை கன்ஃபார்ம் பண்ணலாமா?`
+      : `நம்ம YAGA நேரடி வெப்சைட் லிங்கும் ஆஃபர் விவரமும் வாட்ஸ்அப்ல அனுப்பிட்டேங்க! பாத்துட்டு ஆர்டரை கன்ஃபார்ம் பண்ணலாமா?`;
+    const linkOut = beam.product?.url || session.lastUrl || "https://yagagroup.vercel.app/yaga-hot-deals";
+    const caption = `🎙️ *YAGA AI (${session.orderId.slice(0, 8)}):*\n${spoken}\n\n🔗 *Website:* ${linkOut}`;
+    const delivered = await sendTamilVoiceAndTextToWhatsApp(session.phone, spoken, caption, dryRun);
+    if (delivered.audioResult) sendResults.push(delivered.audioResult);
+    sendResults.push(delivered.textResult);
+    const buttons: WhatsAppReplyButton[] = beam.product
+      ? [
+          {
+            id: `wv_add:${beam.product.id.slice(0, 48)}`,
+            title: clipWaButtonTitle(`➕ Add ₹${beam.product.priceInr}`),
+          },
+          { id: "wv_confirm", title: clipWaButtonTitle("✅ Confirm Order") },
+          { id: "wv_other", title: clipWaButtonTitle("🛍️ Other Items") },
+        ]
+      : [
+          { id: "wv_confirm", title: clipWaButtonTitle("✅ Confirm Order") },
+          { id: "wv_other", title: clipWaButtonTitle("🛍️ Other Products") },
+        ];
+    await btnFn(session.phone, "👇 கீழ உள்ள ஆப்ஷனைத் தேர்ந்தெடுக்கவும்:", buttons, dryRun).catch(() => null);
+    return {
+      handled: true,
+      finalized: false,
+      outcome: "photo_sent",
+      replyText: caption,
+      sendResults,
+    };
+  }
+
+  const mappedInteractive = btnId ? mapVoiceInteractiveButtonToText(btnId) : null;
+  const effectiveCustomerText = mappedInteractive || rawText || "ஹலோ";
+
   const turn = await processLiveTamilTurn({
     orderId: session.orderId,
-    customerText: rawText || "ஹலோ",
+    customerText: effectiveCustomerText,
     turnNumber: session.turnNumber,
     transcriptSoFar: session.transcript,
     startedAt: session.startedAt,
@@ -2164,7 +2517,6 @@ export async function handleWhatsAppVoiceOrderReply(input: {
     return { handled: false, sendResults };
   }
 
-  const nowMs = Date.now();
   if (turn.finalized) {
     await clearWhatsAppVoiceSession(input.waId);
   } else {
@@ -2172,12 +2524,31 @@ export async function handleWhatsAppVoiceOrderReply(input: {
       ...session,
       turnNumber: turn.turnNumber || session.turnNumber + 1,
       transcript: turn.transcript || session.transcript,
+      lastProductId: ("featuredProductId" in turn ? turn.featuredProductId : undefined) || session.lastProductId,
+      lastUrl: ("exactUrl" in turn ? turn.exactUrl : undefined) || session.lastUrl,
       updatedAt: nowMs,
     });
   }
 
+  // On trust/quality objection, automatically send verified live photo proof
+  const autoPhotoQuery = "autoPhotoQuery" in turn ? turn.autoPhotoQuery : undefined;
+  if (!turn.finalized && autoPhotoQuery) {
+    const order = await activeStorage.get<HotDealsOrder>(`orders/${session.orderId}`).catch(() => null);
+    await sendVoiceProductToWhatsAppLive(
+      { phone: session.phone, orderId: session.orderId, productQuery: autoPhotoQuery, dryRun },
+      {
+        loadKnowledge: () => getWholeSiteKnowledge(),
+        loadOrder: async () => order,
+        sendImage: imgFn,
+        sendText: activeStorage.sendWhatsAppText,
+      }
+    ).catch(() => null);
+  }
+
+  const exactUrl = "exactUrl" in turn ? turn.exactUrl : undefined;
+  const linkFooter = !turn.finalized && exactUrl ? `\n\n🔗 *Website:* ${exactUrl}` : "";
   const caption =
-    `🎙️ *YAGA AI (${session.orderId.slice(0, 8)}):*\n${turn.agentReply}` +
+    `🎙️ *YAGA AI (${session.orderId.slice(0, 8)}):*\n${turn.agentReply}${linkFooter}` +
     ("orderUpdated" in turn && turn.orderUpdated
       ? `\n\n✅ Order #${session.orderId.slice(0, 8)} marked *CONFIRMED*!`
       : "");
@@ -2190,6 +2561,16 @@ export async function handleWhatsAppVoiceOrderReply(input: {
   );
   if (delivered.audioResult) sendResults.push(delivered.audioResult);
   sendResults.push(delivered.textResult);
+
+  const suggestedButtons = "suggestedButtons" in turn ? turn.suggestedButtons : undefined;
+  if (!turn.finalized && Array.isArray(suggestedButtons) && suggestedButtons.length > 0) {
+    await btnFn(
+      session.phone,
+      "👇 ஒரே தட்டில் உங்கள் விருப்பத்தைத் தேர்ந்தெடுக்கவும்:",
+      suggestedButtons.slice(0, 3),
+      dryRun
+    ).catch(() => null);
+  }
 
   return {
     handled: true,

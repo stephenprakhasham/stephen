@@ -88,6 +88,7 @@ function createMemoryStore(initial = {}, opts = {}) {
   const waSent = [];
   const waAudioSent = [];
   const waButtonsSent = [];
+  const waImagesSent = [];
   const waTemplatesSent = [];
 
   function splitPath(p) {
@@ -127,6 +128,7 @@ function createMemoryStore(initial = {}, opts = {}) {
     waSent,
     waAudioSent,
     waButtonsSent,
+    waImagesSent,
     waTemplatesSent,
     port: {
       async get(p) {
@@ -149,6 +151,10 @@ function createMemoryStore(initial = {}, opts = {}) {
       },
       async sendWhatsAppButtons(to, bodyText, buttons, dryRun) {
         waButtonsSent.push({ to, bodyText, buttons, dryRun });
+        return { ok: true, skipped: Boolean(dryRun), reason: dryRun ? "dryRun" : undefined };
+      },
+      async sendWhatsAppImage(to, imageUrl, caption, dryRun) {
+        waImagesSent.push({ to, imageUrl, caption, dryRun });
         return { ok: true, skipped: Boolean(dryRun), reason: dryRun ? "dryRun" : undefined };
       },
       async sendWhatsAppTemplate(to, templateName, languageCode, bodyParams, dryRun) {
@@ -1569,6 +1575,16 @@ async function runTests() {
             category: "Photo frame",
             price: 470,
             mrp: 880,
+            hasImage: true,
+            status: "active",
+          },
+          hd_cable: {
+            id: "hd_cable",
+            name: "Treams Fast Type-C Cable",
+            category: "Cables",
+            price: 75,
+            mrp: 199,
+            hasImage: true,
             status: "active",
           },
         }),
@@ -1630,34 +1646,75 @@ async function runTests() {
     customerText: "விலை கொஞ்சம் கம்மி பண்ண முடியுமா?",
     dryRun: true,
   });
+  const hesitateTurn = await sales.handleWhatsAppVoiceOrderReply({
+    waId: "919876543255",
+    customerText: "யோசிச்சு சொல்றேன்",
+    dryRun: true,
+  });
+  const trustTurn = await sales.handleWhatsAppVoiceOrderReply({
+    waId: "919876543255",
+    customerText: "Quality original-ஆ இருக்குமா?",
+    dryRun: true,
+  });
+  const tapAddBtnTurn = await sales.handleWhatsAppVoiceOrderReply({
+    waId: "919876543255",
+    customerText: "➕ FreeShip ₹75",
+    interactiveId: "wv_add:hd_cable",
+    dryRun: true,
+  });
   const confirmTurn17 = await sales.handleWhatsAppVoiceOrderReply({
     waId: "919876543255",
     customerText: "ஆமாம் Confirm பண்ணுங்க",
+    interactiveId: "wv_confirm",
     dryRun: true,
   });
 
+  const allBtnsValid =
+    mem17.waButtonsSent.length >= 6 &&
+    mem17.waButtonsSent.every(
+      (b) =>
+        Array.isArray(b.buttons) &&
+        b.buttons.length >= 2 &&
+        b.buttons.length <= 3 &&
+        b.buttons.every((btn) => btn.title.length > 0 && btn.title.length <= 20)
+    );
+
   check(
-    "WhatsApp Voice session answers Mobile Wholesale, honest unstocked-model alternatives, Digital Nexus, discount & confirms cleanly",
+    "WhatsApp Voice session answers Mobile Wholesale, honest unstocked-model alternatives, Digital Nexus, objections, exact links, multiple-choice buttons, 1-tap FreeShip add & confirms cleanly",
     started17.ok === true &&
       earbudsTurn.handled === true &&
       earbudsTurn.finalized === false &&
       /YAGA Pro TWS Wireless Earbuds/i.test(earbudsTurn.replyText || "") &&
       /599/.test(earbudsTurn.replyText || "") &&
       /Free Delivery/i.test(earbudsTurn.replyText || "") &&
+      /https:\/\/yagagroup\.vercel\.app\/yaga-hot-deals\?category=/i.test(earbudsTurn.replyText || "") &&
       digitalTurn.handled === true &&
       digitalTurn.finalized === false &&
       /6,999|499|Digital Nexus/i.test(digitalTurn.replyText || "") &&
+      /https:\/\/yagagroup\.vercel\.app\/digital-marketing/i.test(digitalTurn.replyText || "") &&
       wholesaleTurn.handled === true &&
       wholesaleTurn.finalized === false &&
       /Pro Bass Bluetooth Neckband Wholesale/i.test(wholesaleTurn.replyText || "") &&
       /MOQ 10 pcs/i.test(wholesaleTurn.replyText || "") &&
+      /https:\/\/yagagroup\.vercel\.app\/yagawholesale\?category=/i.test(wholesaleTurn.replyText || "") &&
       unstockedTurn.handled === true &&
       unstockedTurn.finalized === false &&
       /நேரடி ஸ்டாக்ல இல்லைங்க/.test(unstockedTurn.replyText || "") &&
       /YAGA Pro TWS Wireless Earbuds/i.test(unstockedTurn.replyText || "") &&
       bargainTurn.handled === true &&
       bargainTurn.finalized === false &&
-      /MRP|Free Delivery|COD/i.test(bargainTurn.replyText || "") &&
+      /Treams Fast Type-C Cable/i.test(bargainTurn.replyText || "") &&
+      /Free Delivery/i.test(bargainTurn.replyText || "") &&
+      hesitateTurn.handled === true &&
+      hesitateTurn.finalized === false &&
+      trustTurn.handled === true &&
+      trustTurn.finalized === false &&
+      mem17.waImagesSent.length >= 1 &&
+      tapAddBtnTurn.handled === true &&
+      tapAddBtnTurn.outcome === "item_added" &&
+      /545/.test(tapAddBtnTurn.replyText || "") &&
+      mem17.tree.orders["ord-sec17"].total === 545 &&
+      allBtnsValid &&
       confirmTurn17.handled === true &&
       confirmTurn17.finalized === true &&
       confirmTurn17.outcome === "confirmed",
@@ -1666,8 +1723,13 @@ async function runTests() {
       earbudsReply: earbudsTurn.replyText,
       digitalReply: digitalTurn.replyText,
       wholesaleReply: wholesaleTurn.replyText,
-      unstockedReply: unstockedTurn.replyText,
       bargainReply: bargainTurn.replyText,
+      hesitateReply: hesitateTurn.replyText,
+      trustImages: mem17.waImagesSent.length,
+      tapAddReply: tapAddBtnTurn.replyText,
+      btnsCount: mem17.waButtonsSent.length,
+      allBtnsValid,
+      orderTotal: mem17.tree.orders["ord-sec17"]?.total,
       confirmOutcome: confirmTurn17.outcome,
     })
   );
