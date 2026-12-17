@@ -62,6 +62,7 @@ async function loadProjectModules() {
     "data.ts",
     "rtdb.ts",
     "voice-provider.ts",
+    "voice-knowledge.ts",
     "voice-sales.ts",
     "whatsapp-store.ts",
     "whatsapp-cloud.ts",

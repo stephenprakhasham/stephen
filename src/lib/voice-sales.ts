@@ -13,6 +13,16 @@ import {
   type WhatsAppSendResult,
 } from "@/lib/whatsapp-cloud";
 import {
+  answerVoiceCatalogToolQuery,
+  buildYagaMasterKnowledgeDocument,
+  buildYagaSalesSystemPrompt,
+  type VoiceCatalogToolResult,
+} from "@/lib/voice-knowledge";
+import {
+  getWholeSiteKnowledge,
+  type WholeSiteKnowledge,
+} from "@/lib/whatsapp-knowledge";
+import {
   buildTamilGreetingPrompt,
   classifyTamilCustomerReply,
   estimateIndiaDeliveryEta,
@@ -1161,36 +1171,253 @@ export async function dispatchRealMobileVoiceCall(
  * Uses Gemini (with 4.5s timeout) to answer open-ended Tamil/Tanglish order
  * questions when deterministic keyword matching did not hit a known FAQ/intent.
  */
+const VOICE_CATALOG_ENQUIRY_RE =
+  /(vera|other|another|more|all|list|catalog|site|website|store|shop|showroom|sendurai|ariyalur|dindigul|company|about|divis|wholesale|bulk|dealer|resell|moq|digital|nexus|reel|video|ads|seo|marketing|mobile|phone|smartphone|earbud|airpod|tws|neckband|headset|watch|smartwatch|charger|adapter|cable|power\s*bank|speaker|lamp|light|led|bulb|torch|frame|photo|showpiece|gift|jewel|necklace|bangle|chain|ring|combo|bundle|kit|discount|offer|less|kammi|reduce|cheap|quality|original|warranty|guarantee|apple|samsung|vivo|oppo|realme|redmi|boat|noise|oneplus|வேற|மத்த|என்னென்ன|பொருள்|பொருட்கள்|பட்டியல்|இருக்கா|கிடைக்குமா|விலை|ரேட்|தள்ளுபடி|கம்மி|மொத்த|ஹோல்சேல்|வெப்சைட்|ரீல்ஸ்|ஆட்ஸ்|மொபைல்|நகை|கடை|எங்க|குவாலிட்டி|வாரண்டி|காம்போ)/i;
+
+const ORDER_ONLY_QUERY_RE =
+  /^(my\s+order|order\s+details|what\s+did\s+i\s+order|total\s+amount|order\s+amount|என்\s*ஆர்டர்|ஆர்டர்\s*விவரம்|மொத்த\s*விலை|எவ்வளவு\s*ஆச்சு)\??$/i;
+
+function shouldUseWholeSiteVoiceIntelligence(
+  customerText: string,
+  deterministicOutcome: string
+): boolean {
+  const clean = customerText.trim();
+  if (!clean) return false;
+  if (
+    deterministicOutcome === "clarify" ||
+    deterministicOutcome === "unclear" ||
+    deterministicOutcome === "faq_order_details"
+  ) {
+    return true;
+  }
+  const hasQuestionOrCatalogToken =
+    clean.includes("?") || VOICE_CATALOG_ENQUIRY_RE.test(clean);
+  if (deterministicOutcome === "confirmed" && !hasQuestionOrCatalogToken) {
+    return false;
+  }
+  if (
+    (deterministicOutcome === "declined" ||
+      deterministicOutcome === "busy" ||
+      deterministicOutcome === "human_handoff") &&
+    !VOICE_CATALOG_ENQUIRY_RE.test(clean)
+  ) {
+    return false;
+  }
+  return VOICE_CATALOG_ENQUIRY_RE.test(clean);
+}
+
+function summarizeSiteCategoriesTamil(
+  knowledge: WholeSiteKnowledge | null,
+  catalogResult: VoiceCatalogToolResult | null
+): string {
+  const cats = (
+    catalogResult?.categoriesAvailable?.length
+      ? catalogResult.categoriesAvailable
+      : (knowledge?.hotDealsCategories || []).map((c) => c.name)
+  )
+    .filter(Boolean)
+    .slice(0, 5);
+  return cats.length > 0 ? cats.join(", ") : "Smart Gadgets, LED Decor, Mobiles, Fashion Jewellery";
+}
+
+function buildCatalogAwareFallbackTamilReply(input: {
+  customerText: string;
+  orderCtx: TamilReplyOrderContext;
+  catalogResult: VoiceCatalogToolResult | null;
+  knowledge: WholeSiteKnowledge | null;
+}): { intent: string; replyTamil: string } {
+  const { customerText, orderCtx, catalogResult, knowledge } = input;
+  const orderSummary = orderCtx.productSummary || "உங்கள் ஆர்டர்";
+  const totalInr = Math.round(Number(orderCtx.approvedOrderTotal || 0));
+  const freeGap = totalInr > 0 && totalInr < 499 ? 499 - totalInr : 0;
+  const upsellLine =
+    freeGap > 0
+      ? ` இன்னொரு ₹${freeGap}+ சின்ன பொருள் அல்லது Combo சேர்த்தா ₹499 தாண்டி Free Delivery கிடைக்கும்!`
+      : " இது ₹499-க்கு மேல இருக்குறதால Free Delivery + 100% COD வசதியும் உண்டு!";
+
+  const topic = catalogResult?.topic || "product";
+  const products = catalogResult?.products || [];
+  const catListText = summarizeSiteCategoriesTamil(knowledge, catalogResult);
+
+  if (topic === "digital") {
+    const pkgText = (catalogResult?.digitalPackages || [])
+      .slice(0, 4)
+      .map((p) => `${p.name} (${p.price})`)
+      .join(", ");
+    return {
+      intent: "catalog_digital_nexus",
+      replyTamil:
+        `கண்டிப்பாங்க! நம்ம YAGA DIGITAL NEXUS-ல ${pkgText || "AI Promo Reels ₹499, Business Website ₹6,999, E-commerce Store ₹14,999"} மற்றும் Meta/Google Ads சர்வீஸ் பண்றோம். ` +
+        `உங்க பிசினஸுக்கு எது வேணும்? கூடவே உங்க ${orderSummary} ஆர்டரையும் Confirm பண்ணலாமா?`,
+    };
+  }
+
+  if (topic === "wholesale") {
+    const wsTop = products.filter((p) => p.division === "wholesale").slice(0, 2);
+    if (wsTop.length > 0) {
+      const wsLine = wsTop
+        .map((p) => `${p.name} (₹${p.priceInr}${p.moq ? `, MOQ ${p.moq}` : ""})`)
+        .join(" & ");
+      return {
+        intent: "catalog_wholesale",
+        replyTamil:
+          `ஆமாம் சார்/மேடம்! YAGA Wholesale-ல கடைக்காரர்களுக்கு ${wsLine} சிறப்பு மொத்த விலையில் இருக்கு. ` +
+          `எத்தனை பீஸ் வேணும் சொல்லுங்க, ஓனர் கிட்ட பெஸ்ட் ரேட் பேச வைக்கவா? இல்ல உங்க ${orderSummary} ஆர்டரை முதல்ல Confirm பண்ணலாமா?`,
+      };
+    }
+    return {
+      intent: "catalog_wholesale",
+      replyTamil:
+        `கண்டிப்பா! YAGA Wholesale-ல மொபைல் ஆக்ஸசரீஸ், சார்ஜர், இயர்பட்ஸ், LED லைட்ஸ் எல்லாம் MOQ மொத்த விலையில் தமிழ்நாடு முழுவதும் அனுப்புறோம். ` +
+        `என்ன பொருள் எத்தனை பீஸ் வேணும்னு சொல்லுங்க, இல்ல உங்க ${orderSummary} ஆர்டரை Confirm பண்ணலாமா?`,
+    };
+  }
+
+  if (topic === "bundles") {
+    const kitText = (catalogResult?.bundleKits || [])
+      .map((k) => `${k.name} ₹${k.priceInr} (MRP ₹${k.originalPriceInr})`)
+      .join(", ");
+    return {
+      intent: "catalog_bundles",
+      replyTamil:
+        `சூப்பர் சாய்ஸ்! நம்மலிட்ட ${kitText} காம்போ பேக் இருக்கு — எல்லாமே ₹499 Free Delivery + MRP-யை விட பெரிய சேமிப்பு! ` +
+        `இதுல எது வேணும், இல்ல உங்க ${orderSummary} ஆர்டரை COD-ல அனுப்பட்டா?`,
+    };
+  }
+
+  if (topic === "company") {
+    return {
+      intent: "catalog_company_info",
+      replyTamil:
+        `நம்ம YAGA GROUP செந்துறை (அரியலூர் மாவட்டம்) நேரடி ஷோரூம்ல இருந்து 4 பிரிவுகளா இயங்குது: YAGA'S MART Hot Deals, YAGA MOBILES, YAGA GOLD & FASHION நகைகள், மற்றும் YAGA DIGITAL NEXUS! ` +
+        `100% கைல பொருள் வாங்கி பணம் தர்ற COD, 3-நாள் ரிட்டர்ன் & 1-வருட பிராண்ட் வாரண்டி உண்டு. ${orderSummary} ஆர்டரை Confirm பண்ணலாமா?`,
+    };
+  }
+
+  if (
+    /(discount|less|kammi|reduce|bargain|தள்ளுபடி|கம்மி|குறை)/i.test(customerText)
+  ) {
+    const matched = products[0];
+    const dealNote = matched?.savingsInr
+      ? `${matched.name} ஏற்கனவே MRP ₹${matched.mrpInr}-ல இருந்து ₹${matched.savingsInr} தள்ளுபடி போய் Offer ₹${matched.priceInr}-ல இருக்கு!`
+      : `நம்ம Hot Deal விலை ஏற்கனவே MRP-யை விட மிகக் குறைவான ஆஃபர் ரேட்ல தான் இருக்கு!`;
+    return {
+      intent: "negotiation_value",
+      replyTamil:
+        `நல்ல கேள்விங்க! ${dealNote}${upsellLine} ` +
+        `100% zero-risk Cash on Delivery-ல உடனே புக் பண்ணலாமா?`,
+    };
+  }
+
+  if (ORDER_ONLY_QUERY_RE.test(customerText.trim())) {
+    const eta = catalogResult?.deliveryEta?.etaWindow || "2–4 நாட்களில்";
+    return {
+      intent: "order_details_upsell",
+      replyTamil:
+        `உங்க ஆர்டர் ${orderSummary}, மொத்தத் தொகை ₹${totalInr} (100% COD, டெலிவரி ${eta}).${upsellLine} ` +
+        `இதை இப்பவே Confirm பண்ணலாமா, இல்ல வேற பொருள் பார்க்கணுமா?`,
+    };
+  }
+
+  if (products.length > 0) {
+    const topProducts = products.slice(0, 2);
+    const itemsText = topProducts
+      .map((p) => {
+        const displayName = p.nameTamil || p.name;
+        const saveText =
+          p.savingsInr && p.mrpInr
+            ? ` (MRP ₹${p.mrpInr}, ₹${p.savingsInr} மிச்சம்!)`
+            : "";
+        return `${displayName} — Offer ₹${p.priceInr}${saveText}`;
+      })
+      .join("; ");
+    const guideTip = catalogResult?.buyingGuide?.guidance
+      ? ` (${catalogResult.buyingGuide.guidance.slice(0, 95)})`
+      : "";
+    return {
+      intent: "catalog_product_match",
+      replyTamil:
+        `ஆமாம் சார்/மேடம்! நம்ம YAGA-ல ${itemsText} ஸ்டாக்ல இருக்கு${guideTip}.${upsellLine} ` +
+        `இதையும் சேர்த்து ஆர்டர் பண்ணட்டுமா, இல்ல ${orderSummary} ஆர்டரை Confirm பண்ணலாமா?`,
+    };
+  }
+
+  return {
+    intent: "catalog_overview",
+    replyTamil:
+      `நம்ம YAGA GROUP-ல 4 பிரிவுகளா பொருட்கள் & சர்வீஸ் இருக்கு: YAGA'S MART (${catListText}), YAGA MOBILES, YAGA Gold & Fashion நகைகள், YAGA Wholesale, மற்றும் YAGA Digital Nexus (Reels ₹499 / Website ₹6,999)! ` +
+      `எல்லாமே 100% COD + 3-நாள் ரிட்டர்ன் வசதி உண்டு. உங்களுக்கு எந்த பொருள் வேணும்னு சொல்லுங்க, இல்ல ${orderSummary} ஆர்டரை Confirm பண்ணலாமா?`,
+  };
+}
+
 async function resolveOpenTamilReplyWithGemini(
   customerText: string,
   orderCtx: TamilReplyOrderContext,
-  turnNumber: number
+  turnNumber: number,
+  transcriptSoFar: VoiceTranscriptEntry[],
+  catalogResult: VoiceCatalogToolResult | null,
+  masterKnowledgeDoc: string
 ): Promise<TamilReplyClassification | null> {
   const apiKey = process.env.GEMINI_API_KEY?.trim();
   if (!apiKey || activeStorage !== defaultStorage || !customerText.trim()) return null;
 
-  const prompt = [
-    "You are YAGA HOT DEALS polite Tamil Order Confirmation phone assistant.",
-    `Verified order data (do NOT invent anything else): Product(s)=${orderCtx.productSummary || "Order"}, Total=${formatApprovedInr(orderCtx.approvedOrderTotal || 0)}, Address=${orderCtx.customerAddress || "Saved"}.`,
-    "Store facts: Cash on Delivery (COD) & UPI available; Delivery in 2-4 working days; Free delivery above Rs.499; 3-day return policy; Store location Sendurai, Ariyalur; WhatsApp/Call +91 97876 08569.",
-    `Customer spoke/typed (turn ${turnNumber}): "${customerText.replace(/"/g, "'")}"`,
-    "Return ONLY valid JSON: { \"intent\": \"question\" | \"confirmed\" | \"declined\" | \"busy\" | \"human_handoff\" | \"unclear\", \"replyTamil\": \"short polite spoken Tamil reply ending with whether to confirm the order if still open\" }.",
-    "Rules: Only return intent=\"confirmed\" if customer unambiguously confirmed the order. For questions (COD, delivery, discount, color, location, timing), return intent=\"question\" so call stays open.",
-  ].join("\n");
+  const recentHistory = transcriptSoFar
+    .slice(-6)
+    .map((t) => `${t.speaker === "customer" ? "Customer" : "YAGA AI"}: ${t.text}`)
+    .join("\n");
 
-  for (const model of ["gemini-3.5-flash-lite", "gemini-flash-latest"]) {
+  const matchedProductsText = (catalogResult?.products || [])
+    .slice(0, 5)
+    .map((p) => {
+      const save = p.savingsInr ? `, MRP Rs.${p.mrpInr}, Save Rs.${p.savingsInr}` : "";
+      const moq = p.moq ? `, MOQ ${p.moq}` : "";
+      const desc = p.description ? ` — ${p.description.slice(0, 110)}` : "";
+      return `• ${p.name} [${p.division}/${p.category}]: Rs.${p.priceInr}${save}${moq}${desc}`;
+    })
+    .join("\n");
+
+  const prompt = [
+    buildYagaSalesSystemPrompt(),
+    "",
+    "CURRENT WHATSAPP VOICE / PHONE SESSION CONTEXT:",
+    `- Active Order/Enquiry: Product(s)=${orderCtx.productSummary || "Enquiry"}, Current Total=${formatApprovedInr(orderCtx.approvedOrderTotal || 0)}, Saved Address=${orderCtx.customerAddress || "Saved"}`,
+    `- Delivery Estimate for this customer: ${catalogResult?.deliveryEta?.etaWindow || "2-4 working days"}`,
+    `- Upsell Hint: ${catalogResult?.upsellHint || "Free delivery above Rs.499"}`,
+    `- Negotiation Hint: ${catalogResult?.negotiationTip || "Highlight MRP savings & 100% COD"}`,
+    matchedProductsText ? `- Top Catalog Matches for Customer Query:\n${matchedProductsText}` : "",
+    catalogResult?.buyingGuide ? `- Buying Guide Tip: ${catalogResult.buyingGuide.guidance}` : "",
+    catalogResult?.ownerRules?.length ? `- Owner Rules:\n${catalogResult.ownerRules.join("\n")}` : "",
+    "",
+    "VERIFIED WHOLE-SITE YAGA KNOWLEDGE (HOT DEALS, MOBILES, JEWELLERY, WHOLESALE, BUNDLES, DIGITAL NEXUS):",
+    masterKnowledgeDoc.slice(0, 4200),
+    "",
+    recentHistory ? `CONVERSATION SO FAR:\n${recentHistory}\n` : "",
+    `CUSTOMER JUST SAID (Turn ${turnNumber}): "${customerText.replace(/"/g, "'")}"`,
+    "",
+    "OUTPUT INSTRUCTIONS:",
+    'Return ONLY valid JSON: { "intent": "question" | "confirmed" | "declined" | "busy" | "human_handoff" | "unclear", "replyTamil": "spoken Tamil reply" }.',
+    "CRITICAL RULES:",
+    "- NEVER say 'I only know the ordered product' or 'nothing else available' if YAGA offers the category, division, bundle, wholesale, or digital service in the knowledge doc above.",
+    "- If the exact requested brand/model isn't in stock, warmly suggest the closest verified YAGA items/categories from the catalog with real ₹ prices and offer WhatsApp photos.",
+    "- Speak natural, persuasive, respectful spoken Tamil (ideal for 10-25 sec Chirp 3 HD WhatsApp voice note — 2 to 4 crisp sentences, use L.A.E.C. & alternative choice close).",
+    "- Only return intent=\"confirmed\" when the customer clearly confirms booking/order without still asking another question. For ANY product enquiry, comparison, website/wholesale/service question, COD/delivery/warranty doubt, or bargain, return intent=\"question\" so the session stays open.",
+  ]
+    .filter(Boolean)
+    .join("\n");
+
+  for (const model of ["gemini-2.5-flash-lite", "gemini-2.5-flash", "gemini-flash-latest"]) {
     try {
       const res = await fetch(
         `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent?key=${encodeURIComponent(apiKey)}`,
         {
           method: "POST",
           headers: { "Content-Type": "application/json" },
-          signal: AbortSignal.timeout(4500),
+          signal: AbortSignal.timeout(6500),
           body: JSON.stringify({
             contents: [{ role: "user", parts: [{ text: prompt }] }],
             generationConfig: {
-              temperature: 0.2,
-              maxOutputTokens: 200,
+              temperature: 0.35,
+              maxOutputTokens: 320,
               responseMimeType: "application/json",
             },
           }),
@@ -1217,17 +1444,17 @@ async function resolveOpenTamilReplyWithGemini(
       if (intent === "confirmed" || intent === "declined" || intent === "busy" || intent === "human_handoff") {
         return {
           outcome: intent,
-          confidence: 0.86,
+          confidence: 0.88,
           intent: `gemini_${intent}`,
           replyTamil,
           isFinal: true,
           humanHandoffRequired: intent === "declined" || intent === "human_handoff",
         };
       }
-      if (intent === "question" && turnNumber <= 5) {
+      if (turnNumber <= 12) {
         return {
           outcome: "question",
-          confidence: 0.85,
+          confidence: 0.88,
           intent: "gemini_question",
           replyTamil,
           isFinal: false,
@@ -1235,7 +1462,7 @@ async function resolveOpenTamilReplyWithGemini(
         };
       }
     } catch {
-      // Fall back to deterministic result
+      // Fall back cleanly
     }
   }
   return null;
@@ -1304,9 +1531,57 @@ export async function processLiveTamilTurn(input: {
     customerAddress: order.customerAddress,
   };
   let cls = classifyTamilCustomerReply(customerText, turn, orderCtx);
-  if (cls.outcome === "clarify" || cls.outcome === "unclear") {
-    const geminiCls = await resolveOpenTamilReplyWithGemini(customerText, orderCtx, turn);
-    if (geminiCls) cls = geminiCls;
+  if (shouldUseWholeSiteVoiceIntelligence(customerText, cls.outcome)) {
+    let knowledge: WholeSiteKnowledge | null = null;
+    let catalogResult: VoiceCatalogToolResult | null = null;
+    let masterDoc = "";
+    try {
+      knowledge = await getWholeSiteKnowledge();
+      const scope = /(wholesale|bulk|dealer|moq|மொத்த|ஹோல்சேல்)/i.test(customerText)
+        ? "wholesale"
+        : "all";
+      catalogResult = await answerVoiceCatalogToolQuery(
+        {
+          query: customerText,
+          scope,
+          pincodeOrAddress: order.customerAddress,
+        },
+        {
+          loadKnowledge: async () => knowledge as WholeSiteKnowledge,
+          ...(activeStorage !== defaultStorage ? { loadRules: async () => [] } : {}),
+        }
+      );
+      masterDoc = buildYagaMasterKnowledgeDocument(knowledge, []);
+    } catch {
+      // Continue safely with available context
+    }
+
+    const geminiCls = await resolveOpenTamilReplyWithGemini(
+      customerText,
+      orderCtx,
+      turn,
+      existingTranscript,
+      catalogResult,
+      masterDoc
+    );
+    if (geminiCls) {
+      cls = geminiCls;
+    } else {
+      const smartFallback = buildCatalogAwareFallbackTamilReply({
+        customerText,
+        orderCtx,
+        catalogResult,
+        knowledge,
+      });
+      cls = {
+        outcome: "question",
+        confidence: 0.82,
+        intent: smartFallback.intent,
+        replyTamil: smartFallback.replyTamil,
+        isFinal: false,
+        humanHandoffRequired: false,
+      };
+    }
   }
 
   const nextTranscript: VoiceTranscriptEntry[] = [
@@ -1788,7 +2063,7 @@ export async function startWhatsAppVoiceOrderSession(
   const caption =
     `📞 *YAGA HOT DEALS — Order Confirmation (#${orderId.slice(0, 8)})*\n` +
     `${turn.agentReply}\n\n` +
-    `🎙️ *பதில் சொல்ல WhatsApp Mic அழுத்தி தமிழில் பேசுங்கள்* (எ.கா. "ஆமாம் Confirm பண்ணுங்க" அல்லது "COD இருக்கா?")`;
+    `🎙️ *பதில் சொல்ல WhatsApp Mic அழுத்தி தமிழில் பேசுங்கள்* (எ.கா. "ஆமாம் Confirm பண்ணுங்க", "COD இருக்கா?", "Earbuds / வேற பொருள் இருக்கா?" அல்லது "Website / Wholesale rate சொல்லுங்க")`;
 
   const delivered = await sendTamilVoiceAndTextToWhatsApp(
     targetPhone,
