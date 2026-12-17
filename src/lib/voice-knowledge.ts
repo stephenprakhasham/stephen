@@ -141,6 +141,8 @@ export interface VoiceCatalogProductSummary {
   source: string;
   priceInr: number;
   wholesalePriceInr?: number;
+  wholesaleTiers?: Array<{ tier: string; minQty: number; price: number }>;
+  stockQty?: number;
   mrpInr?: number;
   savingsInr?: number;
   discountPct?: number;
@@ -225,6 +227,8 @@ function summarizeProduct(p: KnowledgeProduct): VoiceCatalogProductSummary {
     source: p.source,
     priceInr,
     ...(wholesalePriceInr > 0 ? { wholesalePriceInr } : {}),
+    ...(p.wholesaleTiers?.length ? { wholesaleTiers: p.wholesaleTiers } : {}),
+    ...(p.stockQty !== undefined ? { stockQty: p.stockQty } : {}),
     ...(mrpInr > 0 ? { mrpInr } : {}),
     ...(savingsInr ? { savingsInr, discountPct } : {}),
     ...(p.pack_size ? { packSize: p.pack_size } : {}),
@@ -574,11 +578,15 @@ export function buildYagaMasterKnowledgeDocument(
   const formatCatalogLine = (p: KnowledgeProduct) => {
     const priceStr = p.price > 0 ? `Rs.${p.price}` : "Contact for Quote";
     const wsStr = p.wholesalePrice ? ` | Wholesale Rs.${p.wholesalePrice}` : "";
+    const slabStr = p.wholesaleTiers?.length
+      ? ` | Slabs: ${p.wholesaleTiers.map((t) => `${t.minQty}+:Rs.${t.price}`).join(",")}`
+      : "";
+    const stockStr = p.stockQty !== undefined ? ` | Stock: ${p.stockQty}` : "";
     const mrpStr = p.mrp && p.mrp > p.price ? ` (MRP Rs.${p.mrp})` : "";
     const moqStr = p.moq ? ` | MOQ: ${p.moq}` : "";
     const packStr = p.pack_size ? ` | Pack: ${p.pack_size}` : "";
     const descStr = p.description ? ` — ${p.description.replace(/\s+/g, " ").slice(0, 100)}` : "";
-    return `- [${p.source === "wholesale" ? "Wholesale" : p.division}] ${p.name} | Cat: ${p.category} | Price: ${priceStr}${wsStr}${mrpStr}${mrpStr ? "" : ""}${moqStr}${packStr}${descStr}`;
+    return `- [${p.source === "wholesale" ? "Wholesale" : p.division}] ${p.name} | Cat: ${p.category} | Price: ${priceStr}${wsStr}${slabStr}${stockStr}${mrpStr}${moqStr}${packStr}${descStr}`;
   };
 
   const hotSection =

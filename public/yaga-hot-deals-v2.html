@@ -4781,13 +4781,20 @@ function renderVoiceSnapshot(data){
     const walletPill = ws.ok && ws.walletCredits!==null
       ? `<span class="voice-mini-pill ${ws.lowBalance?"is-no_call":"is-confirmed"}">💳 ${ws.walletCredits} Bolna Credits${st.avgCostPerCall?` (avg ${st.avgCostPerCall} cr/call)`:""}</span>`
       : "";
+    const fa = data.conversionAnalytics||{};
+    const funnelClosed = Number(fa.conversions?.total||0);
+    const funnelTurns = Number(fa.totalTurns||0);
+    const funnelPill = (funnelTurns>0 || funnelClosed>0)
+      ? `<span class="voice-mini-pill is-confirmed">🎯 WA Funnel: ${funnelClosed} Closed (${Number(fa.conversions?.afterAddItem||0)} Add-On · ${Number(fa.conversions?.afterPhoto||0)} Photo · ${funnelTurns} Turns)</span>`
+      : "";
     $("voiceStatusBadges").innerHTML = [
       `<span class="voice-mini-pill ${cfg.enabled?"is-confirmed":"is-no_call"}">${cfg.enabled?"🟢 Auto-Queue ON":"⏸️ Auto-Queue PAUSED (Safe)"}</span>`,
       `<span class="voice-mini-pill ${cfg.outreachMode==="direct_call"?"is-queued":"is-confirmed"}">${cfg.outreachMode==="direct_call"?"📞 Direct Call First":"🎙️ WA Voice #1 → Call on Willingness"}</span>`,
       `<span class="voice-mini-pill ${isLiveProv && tr.voiceCallsEnabled && provReady ? "is-confirmed" : "is-queued"}">${esc(modeLabel)}</span>`,
       `<span class="voice-mini-pill ${st.inCallingWindowIst?"is-confirmed":"is-retry_eligible"}">${esc(winLabel)}</span>`,
       `<span class="voice-mini-pill ${tr.voiceCallsEnabled?"is-confirmed":"is-queued"}">${tr.voiceCallsEnabled?"📞 Telephony Live":"🔒 Calling Locked (₹0)"}</span>`,
-      walletPill
+      walletPill,
+      funnelPill
     ].filter(Boolean).join("");
   }
 

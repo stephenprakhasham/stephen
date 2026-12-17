@@ -53,6 +53,7 @@ import {
   triggerAutoVoiceMessageForWhatsAppEnquiry,
   type HotDealsOrder,
 } from "@/lib/voice-sales";
+import { resolveCustomerHonorificTamil } from "@/lib/voice-provider";
 import {
   RTDB_BASE,
   rtdbDelete,
@@ -1096,6 +1097,8 @@ function mergeRemoteProfileFields(
   if (!target.adHeadline && remote.adHeadline) target.adHeadline = remote.adHeadline;
   if (!target.adSourceId && remote.adSourceId) target.adSourceId = remote.adSourceId;
   if (!target.lastCategory && remote.lastCategory) target.lastCategory = remote.lastCategory;
+  if (!target.preferredDivision && remote.preferredDivision) target.preferredDivision = remote.preferredDivision;
+  if (!target.honorific && remote.honorific) target.honorific = remote.honorific;
   if ((!target.lastProductIds || !target.lastProductIds.length) && Array.isArray(remote.lastProductIds)) {
     target.lastProductIds = remote.lastProductIds;
   }
@@ -1271,21 +1274,58 @@ async function getRecentChatHistory(
     }));
 }
 
-async function getProfileMeta(waId: string): Promise<{ lastProductIds: string[]; lastCategory?: string }> {
+async function getProfileMeta(
+  waId: string
+): Promise<{
+  lastProductIds: string[];
+  lastCategory?: string;
+  preferredDivision?: WhatsAppChatProfile["preferredDivision"];
+  honorific?: WhatsAppChatProfile["honorific"];
+}> {
   const local = await getLocalChat(waId);
-  if (local?.profile?.lastProductIds?.length || local?.profile?.lastCategory) {
+  if (
+    local?.profile?.lastProductIds?.length ||
+    local?.profile?.lastCategory ||
+    local?.profile?.preferredDivision ||
+    local?.profile?.honorific
+  ) {
     return {
       lastProductIds: local.profile.lastProductIds || [],
       lastCategory: local.profile.lastCategory,
+      preferredDivision: local.profile.preferredDivision,
+      honorific: local.profile.honorific,
     };
   }
-  const remote = await rtdbGet<{ lastProductIds?: string[]; lastCategory?: string }>(
-    `whatsapp/chats/${waId}/profile`
-  );
+  const remote = await rtdbGet<{
+    lastProductIds?: string[];
+    lastCategory?: string;
+    preferredDivision?: WhatsAppChatProfile["preferredDivision"];
+    honorific?: WhatsAppChatProfile["honorific"];
+  }>(`whatsapp/chats/${waId}/profile`);
   return {
     lastProductIds: Array.isArray(remote?.lastProductIds) ? remote.lastProductIds : [],
     lastCategory: remote?.lastCategory,
+    preferredDivision: remote?.preferredDivision,
+    honorific: remote?.honorific,
   };
+}
+
+async function rememberCustomerSegment(
+  waId: string,
+  meta: {
+    preferredDivision?: WhatsAppChatProfile["preferredDivision"];
+    honorific?: WhatsAppChatProfile["honorific"];
+  },
+  dryRun: boolean
+): Promise<void> {
+  const patch: Partial<WhatsAppChatProfile> = {};
+  if (meta.preferredDivision) patch.preferredDivision = meta.preferredDivision;
+  if (meta.honorific) patch.honorific = meta.honorific;
+  if (Object.keys(patch).length === 0) return;
+  await updateLocalChatProfile(waId, patch);
+  if (!dryRun) {
+    await rtdbPatch(`whatsapp/chats/${waId}/profile`, patch);
+  }
 }
 
 async function rememberLastShownProducts(
@@ -1393,6 +1433,8 @@ async function askGeminiFallback(
     sendResults: WhatsAppSendResult[];
     rules: BotRule[];
     lastProductIds: string[];
+    preferredDivision?: string;
+    honorific?: string;
   }
 ): Promise<string | null> {
   const apiKey = process.env.GEMINI_API_KEY?.trim();
@@ -1405,6 +1447,8 @@ async function askGeminiFallback(
     lang,
     rules: ctx?.rules,
     lastProductIds: ctx?.lastProductIds,
+    preferredDivision: ctx?.preferredDivision,
+    honorific: ctx?.honorific,
   });
 
   const preferred = process.env.GEMINI_MODEL?.trim();
@@ -1960,6 +2004,10 @@ async function routeIncomingWhatsAppMessage(
   // Resolve the reply language once, after dedupe so duplicates don't write.
   const lang = await resolveLanguage(waId, text || msg.interactiveId || "");
   const c = COPY[lang];
+  const resolvedSenderHonorific = resolveCustomerHonorificTamil(msg.senderName, text).honorific;
+  if (resolvedSenderHonorific) {
+    await rememberCustomerSegment(waId, { honorific: resolvedSenderHonorific }, dryRun);
+  }
 
   await markWhatsAppRead(msg.id, dryRun).catch(() => {});
 
@@ -2121,6 +2169,7 @@ async function routeIncomingWhatsAppMessage(
     ) ||
     /(டிஜிட்டல்|வெப்சைட்|விளம்பர வீடியோ|डिजिटल|वेबसाइट)/.test(cmd)
   ) {
+    await rememberCustomerSegment(waId, { preferredDivision: "digital" }, dryRun);
     const replyText = buildDigitalNexusReply(lang);
     sendResults.push(await sendWhatsAppText(waId, replyText, dryRun));
     if (shouldLog) await upsertLeadAndLog(msg, "out", replyText, "bot", "digital_nexus");
@@ -2163,6 +2212,7 @@ async function routeIncomingWhatsAppMessage(
     /\b(wholesale|bulk|dealer|moq|retailer|105\s*items?)\b/i.test(cmd) ||
     /(மொத்த|ஹோல்சேல்|थोक)/.test(cmd)
   ) {
+    await rememberCustomerSegment(waId, { preferredDivision: "wholesale" }, dryRun);
     const knowledge = await getWholeSiteKnowledge();
     const wsMeta = searchWholeSiteCatalogWithMeta(text, knowledge, {
       scope: "wholesale",
@@ -2318,7 +2368,10 @@ async function routeIncomingWhatsAppMessage(
   }
 
   // 10. Unified Whole-Site Product & Catalog Search (Hot Deals + Supabase Mobiles/Jewellery + Bundles + Wholesale)
-  const knowledge = await getWholeSiteKnowledge();
+  const [knowledge, profileMetaEarly] = await Promise.all([
+    getWholeSiteKnowledge(),
+    getProfileMeta(waId),
+  ]);
   const wantsPhoto = /\b(photo|photos|image|images|pic|pics|picture|pictures)\b/i.test(cmd);
   const isBroadList =
     /\b(?:what|which|show|give|list|send|share|top\s*\d*)\s+(?:all\s+|available\s+|the\s+|your\s+)?(?:products?|items?|deals?|offers?|catalog|catalogue|categories?|price\s*list)\b/i.test(
@@ -2328,10 +2381,22 @@ async function routeIncomingWhatsAppMessage(
     /^(products?|items?|list|top\s*\d+)$/i.test(cmd) ||
     (extractPriceCeiling(text) !== null && wordCount <= 8);
 
-  const searchMeta = searchWholeSiteCatalogWithMeta(text, knowledge, {
-    scope: "all",
+  const preferWholesaleScope =
+    profileMetaEarly.preferredDivision === "wholesale" &&
+    !/\b(retail|gift|jewel|bangles?|necklace|christmas|chirstmas|combo)\b/i.test(cmd);
+  let searchMeta = searchWholeSiteCatalogWithMeta(text, knowledge, {
+    scope: preferWholesaleScope ? "wholesale" : "all",
     limit: isBroadList ? 6 : 4,
   });
+  if (preferWholesaleScope && !searchMeta.exactMatch) {
+    const allMeta = searchWholeSiteCatalogWithMeta(text, knowledge, {
+      scope: "all",
+      limit: isBroadList ? 6 : 4,
+    });
+    if (allMeta.exactMatch || searchMeta.products.length === 0) {
+      searchMeta = allMeta;
+    }
+  }
   let matchedProducts = searchMeta.products;
 
   if (matchedProducts.length === 0 && isBroadList) {
@@ -2378,6 +2443,9 @@ async function routeIncomingWhatsAppMessage(
       );
     }
     await rememberLastShownProducts(waId, matchedProducts, dryRun);
+    if (!weakPartialQuery && first?.division) {
+      await rememberCustomerSegment(waId, { preferredDivision: first.division }, dryRun);
+    }
     const productLines = matchedProducts.map((p, i) => formatKnowledgeProductLine(p, i, lang));
     const bundleLines = matchedBundles.map(
       (b, i) =>
@@ -2427,6 +2495,8 @@ async function routeIncomingWhatsAppMessage(
     sendResults,
     rules,
     lastProductIds: profileMeta.lastProductIds,
+    preferredDivision: profileMeta.preferredDivision,
+    honorific: profileMeta.honorific || resolvedSenderHonorific || undefined,
   });
   const replyText = aiReply || c.fallback(text, STORE_PHONE);
   const fallbackAction = aiReply ? "ai_fallback" : "fallback";
