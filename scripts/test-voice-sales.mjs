@@ -78,6 +78,7 @@ async function prepareModules() {
   return {
     provider: await load("voice-provider.ts"),
     knowledge: await load("voice-knowledge.ts"),
+    waKnowledge: await load("whatsapp-knowledge.ts"),
     sales: await load("voice-sales.ts"),
   };
 }
@@ -166,7 +167,7 @@ function createMemoryStore(initial = {}, opts = {}) {
 }
 
 async function runTests() {
-  const { provider, knowledge, sales } = await prepareModules();
+  const { provider, knowledge, waKnowledge, sales } = await prepareModules();
 
   console.log("\n[1] Phone normalisation & IST calling window");
   checkEqual("10-digit Indian mobile", sales.normalizeIndianPhone("9876543210"), "919876543210");
@@ -1526,6 +1527,142 @@ async function runTests() {
   delete process.env.VOICE_CALLS_ENABLED;
   provider.clearBolnaWalletCacheForTests();
   globalThis.fetch = origFetch8;
+
+  console.log("\n[17] WhatsApp Voice Test Whole-Site Catalog + Persuasive Sales Intelligence");
+  const prevFetch17 = globalThis.fetch;
+  globalThis.fetch = async (url) => {
+    const u = String(url);
+    if (u.includes("wholesale/products.json")) {
+      return {
+        ok: true,
+        status: 200,
+        json: async () => ({
+          ws_neckband: {
+            id: "ws_neckband",
+            name: "Pro Bass Bluetooth Neckband Wholesale",
+            category: "Mobile Accessories",
+            price: 299,
+            mrp: 799,
+            moq: "10 pcs",
+            status: "active",
+          },
+        }),
+      };
+    }
+    if (u.includes("products.json")) {
+      return {
+        ok: true,
+        status: 200,
+        json: async () => ({
+          hd_earbuds: {
+            id: "hd_earbuds",
+            name: "YAGA Pro TWS Wireless Earbuds",
+            category: "Electronics & Audio",
+            price: 599,
+            mrp: 1299,
+            description: "ANC clear mic, 30H battery backup, Type-C fast charging",
+            status: "active",
+          },
+          hd_tree: {
+            id: "hd_tree",
+            name: "LED Elder couples tree Showpiece",
+            category: "Photo frame",
+            price: 470,
+            mrp: 880,
+            status: "active",
+          },
+        }),
+      };
+    }
+    if (u.includes("translate.google.com/translate_tts")) {
+      return {
+        ok: true,
+        status: 200,
+        arrayBuffer: async () => Uint8Array.from([1, 2, 3, 4]).buffer,
+      };
+    }
+    return { ok: false, status: 404, json: async () => null };
+  };
+  waKnowledge.clearKnowledgeCache();
+
+  const mem17 = createMemoryStore({
+    orders: {
+      "ord-sec17": {
+        id: "ord-sec17",
+        customerName: "Saravanan",
+        customerPhone: "9876543255",
+        customerAddress: "Dindigul",
+        totalAmount: 470,
+        status: "pending",
+        items: [{ name: "LED Elder couples tree Showpiece", qty: 1, price: 470 }],
+      },
+    },
+  });
+  sales.setVoiceStorageForTests(mem17.port);
+
+  const started17 = await sales.startWhatsAppVoiceOrderSession(
+    "ord-sec17",
+    undefined,
+    true
+  );
+  const earbudsTurn = await sales.handleWhatsAppVoiceOrderReply({
+    waId: "919876543255",
+    customerText: "Earbuds இருக்கா? என்ன விலை?",
+    dryRun: true,
+  });
+  const digitalTurn = await sales.handleWhatsAppVoiceOrderReply({
+    waId: "919876543255",
+    customerText: "Website அல்லது AI reel பண்ணி தருவீங்களா?",
+    dryRun: true,
+  });
+  const wholesaleTurn = await sales.handleWhatsAppVoiceOrderReply({
+    waId: "919876543255",
+    customerText: "Wholesale rate கிடைக்குமா?",
+    dryRun: true,
+  });
+  const bargainTurn = await sales.handleWhatsAppVoiceOrderReply({
+    waId: "919876543255",
+    customerText: "விலை கொஞ்சம் கம்மி பண்ண முடியுமா?",
+    dryRun: true,
+  });
+  const confirmTurn17 = await sales.handleWhatsAppVoiceOrderReply({
+    waId: "919876543255",
+    customerText: "ஆமாம் Confirm பண்ணுங்க",
+    dryRun: true,
+  });
+
+  check(
+    "WhatsApp Voice session answers cross-catalog products, Digital Nexus, Wholesale, discount & confirms cleanly",
+    started17.ok === true &&
+      earbudsTurn.handled === true &&
+      earbudsTurn.finalized === false &&
+      /YAGA Pro TWS Wireless Earbuds/i.test(earbudsTurn.replyText || "") &&
+      /599/.test(earbudsTurn.replyText || "") &&
+      /Free Delivery/i.test(earbudsTurn.replyText || "") &&
+      digitalTurn.handled === true &&
+      digitalTurn.finalized === false &&
+      /6,999|499|Digital Nexus/i.test(digitalTurn.replyText || "") &&
+      wholesaleTurn.handled === true &&
+      wholesaleTurn.finalized === false &&
+      /Wholesale/i.test(wholesaleTurn.replyText || "") &&
+      bargainTurn.handled === true &&
+      bargainTurn.finalized === false &&
+      /MRP|Free Delivery|COD/i.test(bargainTurn.replyText || "") &&
+      confirmTurn17.handled === true &&
+      confirmTurn17.finalized === true &&
+      confirmTurn17.outcome === "confirmed",
+    JSON.stringify({
+      started17Ok: started17.ok,
+      earbudsReply: earbudsTurn.replyText,
+      digitalReply: digitalTurn.replyText,
+      wholesaleReply: wholesaleTurn.replyText,
+      bargainReply: bargainTurn.replyText,
+      confirmOutcome: confirmTurn17.outcome,
+    })
+  );
+
+  waKnowledge.clearKnowledgeCache();
+  globalThis.fetch = prevFetch17;
 
   sales.setVoiceStorageForTests(null);
   await fs.rm(TMP_DIR, { recursive: true, force: true });

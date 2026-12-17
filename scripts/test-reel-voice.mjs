@@ -155,6 +155,7 @@ async function prepareModules() {
     "meta-social.ts",
     "rtdb.ts",
     "voice-provider.ts",
+    "voice-knowledge.ts",
     "voice-sales.ts",
     "whatsapp-cloud.ts",
     "whatsapp-store.ts",
