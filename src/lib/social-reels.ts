@@ -263,6 +263,7 @@ async function readLocalReelsState(): Promise<LocalReelsState> {
     return {
       settings: { ...defaultReelsSettings(), ...(parsed.settings || {}) },
       songs: Array.isArray(parsed.songs) ? parsed.songs : [],
+      customQueue: parsed.customQueue || null,
       prepared: parsed.prepared || null,
       pendingIg: parsed.pendingIg || null,
       history: Array.isArray(parsed.history) ? parsed.history : [],
@@ -1933,7 +1934,7 @@ export async function buildStudioRenderJob(
     .map((h) => h.skillId as string);
   const customImages = (customQueue?.media || []).filter((m) => m.type === "image");
   const hasCustomVideo = (customQueue?.media || []).some((m) => m.type === "video");
-  const baseShowcase = pickShowcaseSlides(baseCandidate, candidates, settings.sourceMode);
+  const hasCustomMedia = (customQueue?.media || []).length > 0;
   const customImageSlides: ReelCandidate[] = customImages.map((img, i) => ({
     ...baseCandidate,
     id: `${baseCandidate.id}_cimg_${i}`,
@@ -1943,9 +1944,11 @@ export async function buildStudioRenderJob(
   }));
   const showcase =
     customImageSlides.length > 0
-      ? [...customImageSlides, ...baseShowcase].slice(0, 5)
-      : baseShowcase;
-  if (customImageSlides.length > 0 && !matchedCustomTarget) {
+      ? customImageSlides.slice(0, 5)
+      : hasCustomVideo
+      ? [baseCandidate]
+      : pickShowcaseSlides(baseCandidate, candidates, settings.sourceMode);
+  if (customImageSlides.length > 0) {
     candidate = { ...baseCandidate, imageUrl: customImageSlides[0].imageUrl };
   }
   const skill = selectVideoEditingSkill({
@@ -1972,6 +1975,16 @@ export async function buildStudioRenderJob(
   const resolvedVoice = resolveReelVoiceForRun(settings.voiceName, history);
   const dryRun = Boolean(options.dryRun);
 
+  const extraHighlights = hasCustomMedia
+    ? []
+    : showcase.slice(1).map((item) => ({
+        title: item.title,
+        category: item.category,
+        price: item.price,
+        mrp: item.mrp,
+        shop: item.shop,
+      }));
+
   const [caption, voiceScript] = await Promise.all([
     generateReelCaption(candidate, dryRun),
     voiceEnabled
@@ -1983,13 +1996,7 @@ export async function buildStudioRenderJob(
             mrp: candidate.mrp,
             shop: candidate.shop,
           },
-          showcase.slice(1).map((item) => ({
-            title: item.title,
-            category: item.category,
-            price: item.price,
-            mrp: item.mrp,
-            shop: item.shop,
-          })),
+          extraHighlights,
           dryRun
         )
       : Promise.resolve(""),
@@ -2010,13 +2017,7 @@ export async function buildStudioRenderJob(
         mrp: candidate.mrp,
         shop: candidate.shop,
       },
-      showcase.slice(1).map((item) => ({
-        title: item.title,
-        category: item.category,
-        price: item.price,
-        mrp: item.mrp,
-        shop: item.shop,
-      }))
+      extraHighlights
     );
     const voiceRes = await synthesizeReelVoiceoverAudio({
       script: voiceScript,
