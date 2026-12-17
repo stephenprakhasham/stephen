@@ -1527,26 +1527,34 @@ async function sendReelViaWhatsApp(
   }
 
   const recipientsList = Array.from(recipients);
+  const compactFallbackUrl = buildWhatsAppCompatibleReelUrl(prepared.videoUrl, true);
   const waCandidates = Array.from(
     new Set(
       [
         prepared.waVideoUrl,
         buildWhatsAppCompatibleReelUrl(prepared.videoUrl, false),
-        buildWhatsAppCompatibleReelUrl(prepared.videoUrl, true),
+        compactFallbackUrl,
         prepared.videoUrl,
       ].filter((u): u is string => Boolean(u && u.trim()))
     )
   );
-  const waSourceUrl = waCandidates[0] || prepared.videoUrl;
+  // Safe fallback link MUST stay under 16 MB; prefer compact 540p preset unless an earlier candidate fits <= 15 MB.
+  let waSourceUrl = compactFallbackUrl || waCandidates[0] || prepared.videoUrl;
 
   let uploadedMediaId: string | undefined;
   let uploadedMime = "video/mp4";
   if (!dryRun && recipientsList.length > 0 && waCandidates.length > 0) {
-    const MAX_WA_BYTES = 15.5 * 1024 * 1024;
+    const MAX_WA_BYTES = 15.0 * 1024 * 1024;
     for (let i = 0; i < waCandidates.length; i++) {
       const candUrl = waCandidates[i];
       try {
-        const vidRes = await fetch(candUrl, { signal: AbortSignal.timeout(38000) });
+        // Fast HEAD pre-check skips >15 MB videos immediately without burning timeout budget.
+        const headRes = await fetch(candUrl, { method: "HEAD", signal: AbortSignal.timeout(4000) }).catch(() => null);
+        const headBytes = Number(headRes?.headers.get("content-length") || 0);
+        if (headBytes > MAX_WA_BYTES) {
+          continue;
+        }
+        const vidRes = await fetch(candUrl, { signal: AbortSignal.timeout(18000) });
         if (!vidRes.ok) continue;
         const buf = Buffer.from(await vidRes.arrayBuffer());
         if (buf.byteLength === 0 || buf.byteLength > MAX_WA_BYTES) continue;
@@ -1554,12 +1562,13 @@ async function sendReelViaWhatsApp(
         if (isWhatsAppIncompatibleMp4(buf) && i < waCandidates.length - 1) {
           continue;
         }
+        waSourceUrl = candUrl;
         const up = await uploadWhatsAppMedia(
           buf,
           uploadedMime,
           "yaga-6am-reel.mp4",
           dryRun,
-          30000
+          20000
         );
         if (up.ok && up.mediaId && !up.skipped) {
           uploadedMediaId = up.mediaId;
