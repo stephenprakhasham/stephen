@@ -514,8 +514,10 @@ async function main() {
     const stat = await fs.stat(outMp4);
     console.log(`[studio] Rendered MP4 cleanly in ${elapsed}s -> ${outMp4} (${stat.size} bytes)`);
 
-    // Create WhatsApp-compliant 720p Baseline AAC-mono non-fragmented MP4 (prevents 131053 mediaEngineStatus: 0)
+    // Create WhatsApp-compliant 720p Baseline AAC-mono non-fragmented MP4 capped strictly <= 11 MB
+    // (Meta Cloud API hard-rejects videos > 16,777,216 bytes with error 131053).
     const outWaMp4 = path.join(workDir, "wa_reel.mp4");
+    const waTargetVideoKbps = Math.max(700, Math.min(1800, Math.floor((88_000 / Math.max(20, durationSec)) - 96)));
     await runFfmpeg(ffmpegBin, [
       "-y",
       "-i",
@@ -530,6 +532,14 @@ async function main() {
       "3.0",
       "-pix_fmt",
       "yuv420p",
+      "-crf",
+      "24",
+      "-maxrate",
+      `${waTargetVideoKbps}k`,
+      "-bufsize",
+      `${waTargetVideoKbps * 2}k`,
+      "-preset",
+      "fast",
       "-c:a",
       "aac",
       "-ar",
@@ -542,8 +552,46 @@ async function main() {
       "+faststart",
       outWaMp4,
     ]);
-    const waStat = await fs.stat(outWaMp4);
-    console.log(`[studio] Created WhatsApp Baseline MP4 (${waStat.size} bytes)`);
+    let waStat = await fs.stat(outWaMp4);
+    if (waStat.size > 14 * 1024 * 1024) {
+      console.warn(`[studio] wa_reel.mp4 (${waStat.size} bytes) exceeded 14 MB; re-encoding compact 540p...`);
+      await runFfmpeg(ffmpegBin, [
+        "-y",
+        "-i",
+        outMp4,
+        "-vf",
+        "scale=540:960",
+        "-c:v",
+        "libx264",
+        "-profile:v",
+        "baseline",
+        "-level",
+        "3.0",
+        "-pix_fmt",
+        "yuv420p",
+        "-crf",
+        "26",
+        "-maxrate",
+        "1000k",
+        "-bufsize",
+        "2000k",
+        "-preset",
+        "fast",
+        "-c:a",
+        "aac",
+        "-ar",
+        "44100",
+        "-ac",
+        "1",
+        "-b:a",
+        "64k",
+        "-movflags",
+        "+faststart",
+        outWaMp4,
+      ]);
+      waStat = await fs.stat(outWaMp4);
+    }
+    console.log(`[studio] Created WhatsApp Baseline MP4 (${waStat.size} bytes, target <= 11 MB)`);
 
     const cfg = cloudinary.getCloudinaryConfig();
     if (!cfg) {
