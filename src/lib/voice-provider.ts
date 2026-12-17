@@ -160,6 +160,104 @@ export function formatApprovedInr(amount: number): string {
   return `₹${safe.toLocaleString("en-IN")}`;
 }
 
+export interface CustomerHonorificResolution {
+  gender: "male" | "female" | "unknown";
+  honorific: "சார்" | "மேடம்" | "";
+  honorificEn: "Sir" | "Madam" | "";
+}
+
+const FEMALE_EXPLICIT_RE = /\b(mrs|ms|miss|smt|madam|ma'am|mam|lady|sister|wife)\b|(மேடம்|அம்மா|அக்கா|மனைவி)/i;
+const MALE_EXPLICIT_RE = /\b(mr|shri|sri|sir|bro|brother|husband)\b|(சார்|அண்ணா|கணவர்)/i;
+
+const FEMALE_FIRST_NAMES = new Set([
+  "anitha", "anita", "priya", "divya", "kavya", "kavitha", "lakshmi", "meena", "deepa",
+  "nandhini", "nandini", "revathi", "subha", "swathi", "pavithra", "ramya", "sandhya",
+  "keerthana", "keerthi", "janani", "aishwarya", "sneha", "shalini", "vani", "geetha",
+  "kala", "chitra", "vidya", "padma", "uma", "mala", "kalyani", "gayathri", "harini",
+  "bhavani", "dhanya", "eshwari", "fathima", "gouri", "hema", "indira", "jaya", "kamala",
+  "latha", "madhu", "malathi", "mythili", "nithya", "pooja", "prema", "radha", "rekha",
+  "roja", "sangeetha", "saranya", "shanthi", "shobha", "sita", "sowmya", "suganya",
+  "sumathi", "tamilselvi", "thulasi", "vaishnavi", "vanitha", "vasanthi", "vijaya",
+  "yamuna", "abarna", "abhinaya", "akshaya", "amutha", "ananya", "archana", "aruna",
+  "brindha", "charulatha", "dharshini", "elakkiya", "gobika", "indhumathi", "jayanthi",
+  "karpagam", "kasthuri", "kaveri", "kokila", "komathi", "krithika", "lavanya",
+  "mahalakshmi", "megala", "menaka", "mohana", "monisha", "nivetha", "oviya", "padmini",
+  "parvathi", "ponni", "praveena", "ragavi", "rajeshwari", "ranjani", "rasika",
+  "renuka", "rohini", "rubini", "sadhana", "sahana", "selvi", "senthamarai", "sharmila",
+  "sindhu", "sneka", "soundarya", "subbulakshmi", "sudha", "sujatha", "sumithra",
+  "suriya", "susila", "thenmozhi", "thilagavathi", "vidhya", "vinodhini", "yashika",
+]);
+
+const MALE_FIRST_NAMES = new Set([
+  "stephen", "saravanan", "kumar", "karthik", "karthikeyan", "rajesh", "ramesh", "suresh",
+  "ganesh", "arun", "vijay", "ajith", "prakash", "prakhasham", "murugan", "senthil",
+  "selvam", "vignesh", "dinesh", "bala", "balaji", "harish", "mani", "manikandan",
+  "naveen", "praveen", "sathish", "vinoth", "vinod", "deepak", "ashok", "murali",
+  "anand", "vivek", "kishore", "manoj", "gokul", "surya", "ravi", "raja", "rajan",
+  "babu", "mohan", "vel", "velmurugan", "sundar", "prasad", "shankar", "krishnan",
+  "natarajan", "subramanian", "palanisamy", "periyasamy", "thangavel", "arjun", "vikram",
+  "sanjay", "rahul", "rohit", "ajay", "akil", "anbu", "aravind", "barath", "bharath",
+  "chandru", "deva", "dhanush", "elango", "ezhil", "gopinath", "govind", "hari",
+  "imran", "jagan", "jagadish", "jeeva", "kalai", "kannan", "kathir", "kavin",
+  "kumaran", "logesh", "madhan", "mahesh", "manohar", "marimuthu", "mathan",
+  "mugesh", "mukesh", "nandha", "naresh", "nithesh", "pandian", "parthiban",
+  "prabhu", "pradeep", "pranav", "prem", "raghul", "raj", "rajkumar", "ram",
+  "ramanan", "ramkumar", "ranjith", "rasu", "sabarish", "saran", "sarath",
+  "sasikumar", "satish", "sekar", "selvakumar", "siva", "sivakumar", "srinivasan",
+  "sri", "subash", "sudhakar", "sugumar", "thirumalai", "udhay", "varun",
+  "vasanth", "venkat", "venkatesh", "vetri", "vimal", "vishnu", "yogesh",
+]);
+
+/**
+ * Resolves polite Tamil honorific ("சார்" for male, "மேடம்" for female) from
+ * customer name or conversational clues, avoiding mechanical "சார்/மேடம்" slashes.
+ */
+export function resolveCustomerHonorificTamil(
+  customerName?: string,
+  textHint?: string
+): CustomerHonorificResolution {
+  const combined = `${customerName || ""} ${textHint || ""}`.trim();
+  if (FEMALE_EXPLICIT_RE.test(combined)) {
+    return { gender: "female", honorific: "மேடம்", honorificEn: "Madam" };
+  }
+  if (MALE_EXPLICIT_RE.test(combined)) {
+    return { gender: "male", honorific: "சார்", honorificEn: "Sir" };
+  }
+
+  const tokens = String(customerName || "")
+    .toLowerCase()
+    .replace(/[^a-z\s]/g, " ")
+    .split(/\s+/)
+    .filter((w) => w.length >= 3);
+
+  for (const w of tokens) {
+    if (FEMALE_FIRST_NAMES.has(w)) {
+      return { gender: "female", honorific: "மேடம்", honorificEn: "Madam" };
+    }
+    if (MALE_FIRST_NAMES.has(w)) {
+      return { gender: "male", honorific: "சார்", honorificEn: "Sir" };
+    }
+  }
+
+  const first = tokens[0] || "";
+  if (
+    /(devi|priya|lakshmi|valli|malar|selvi|rani|mathi|mozhi|kodi|amudha|srija|nisha|thini|shini)$/i.test(
+      first
+    )
+  ) {
+    return { gender: "female", honorific: "மேடம்", honorificEn: "Madam" };
+  }
+  if (
+    /(kumar|raj|raja|babu|nathan|vel|sundar|prasad|shankar|krishnan|murugan|swamy|ganesh|samy|pandian|anand)$/i.test(
+      first
+    )
+  ) {
+    return { gender: "male", honorific: "சார்", honorificEn: "Sir" };
+  }
+
+  return { gender: "unknown", honorific: "", honorificEn: "" };
+}
+
 export function buildTamilGreetingPrompt(input: {
   customerName: string;
   productSummary: string;
@@ -167,7 +265,11 @@ export function buildTamilGreetingPrompt(input: {
   leadType?: VoiceLeadType;
   shopName?: string;
 }): string {
-  const name = (input.customerName || "").trim() || "சார்";
+  const rawName = (input.customerName || "").trim();
+  const res = resolveCustomerHonorificTamil(rawName, input.shopName);
+  const name = rawName && !/^(customer|guest|user|whatsapp customer)$/i.test(rawName)
+    ? `${rawName}${res.honorific ? ` ${res.honorific}` : ""}`
+    : res.honorific || "சார்";
   const summary = (input.productSummary || "உங்கள் பொருட்கள்").trim();
   const leadType = input.leadType || "order_confirm";
 
@@ -442,6 +544,8 @@ export function classifyTamilCustomerReply(
     : "";
 
   const totalInr = Math.round(Number(orderCtx?.approvedOrderTotal || 0));
+  const { honorific } = resolveCustomerHonorificTamil(orderCtx?.customerName, text);
+  const politeCall = honorific ? ` ${honorific}` : "";
 
   // Persuasive sales objection handlers (keep session open + reframe value/risk instead of aborting)
   if (
@@ -454,7 +558,7 @@ export function classifyTamilCustomerReply(
       outcome: "question",
       confidence: 0.9,
       intent: "objection_hesitation",
-      replyTamil: `பரவாயில்லைங்க சார்/மேடம்! விலை பத்தியா, பொருள் போட்டோ பார்க்கணுமா, இல்ல டெலிவரி நேரமா — எதுல சின்ன தயக்கம்னு சொன்னா உடனே தெளிவுபடுத்துறேங்க. கீழ இருக்குற ஆப்ஷன்ல கூட தட்டலாங்க!`,
+      replyTamil: `பரவாயில்லைங்க${politeCall}! விலை பத்தியா, பொருள் போட்டோ பார்க்கணுமா, இல்ல டெலிவரி நேரமா — எதுல சின்ன தயக்கம்னு சொன்னா உடனே தெளிவுபடுத்துறேங்க. கீழ இருக்குற ஆப்ஷன்ல கூட தட்டலாங்க!`,
       isFinal: false,
       humanHandoffRequired: false,
     };

@@ -1715,6 +1715,11 @@ async function runTests() {
       /545/.test(tapAddBtnTurn.replyText || "") &&
       mem17.tree.orders["ord-sec17"].total === 545 &&
       allBtnsValid &&
+      provider.resolveCustomerHonorificTamil("Saravanan").honorific === "சார்" &&
+      provider.resolveCustomerHonorificTamil("Anitha").honorific === "மேடம்" &&
+      provider.buildTamilGreetingPrompt({ customerName: "Priya", productSummary: "Earbuds", approvedOrderTotal: 599 }).includes("மேடம்") &&
+      /ஆமாங்க\s+சார்/.test(earbudsTurn.replyText || "") &&
+      !/சார்\/மேடம்/.test((earbudsTurn.replyText || "") + (hesitateTurn.replyText || "")) &&
       confirmTurn17.handled === true &&
       confirmTurn17.finalized === true &&
       confirmTurn17.outcome === "confirmed",

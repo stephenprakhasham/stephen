@@ -38,6 +38,7 @@ import {
   getVoiceProvider,
   getVoiceTelephonyReadiness,
   parseRequestedCallbackIstMs,
+  resolveCustomerHonorificTamil,
   type TamilReplyClassification,
   type TamilReplyOrderContext,
   type VoiceCallScenario,
@@ -1355,12 +1356,14 @@ function buildCatalogAwareFallbackTamilReply(input: {
   const topic = catalogResult?.topic || "product";
   const products = catalogResult?.products || [];
   const catListText = summarizeSiteCategoriesTamil(knowledge, catalogResult);
+  const { honorific } = resolveCustomerHonorificTamil(orderCtx.customerName, customerText);
+  const politeCall = honorific ? ` ${honorific}` : "";
 
   if (deterministicIntent === "objection_hesitation") {
     return {
       intent: "objection_hesitation",
       replyTamil:
-        `பரவாயில்லைங்க சார்/மேடம், கொஞ்சம் கூட அவசரமில்லைங்க! விலை பத்தியா, பொருள் போட்டோ பாக்கணுமா, இல்ல டெலிவரி எப்ப வருமான்னு சின்ன டவுட்டா? கீழ இருக்குற ஆப்ஷன்ல தட்டுங்க — உடனே உதவி பண்றேங்க.`,
+        `பரவாயில்லைங்க${politeCall}, கொஞ்சம் கூட அவசரமில்லைங்க! விலை பத்தியா, பொருள் போட்டோ பாக்கணுமா, இல்ல டெலிவரி எப்ப வருமான்னு சின்ன டவுட்டா? கீழ இருக்குற ஆப்ஷன்ல தட்டுங்க — உடனே உதவி பண்றேங்க.`,
     };
   }
 
@@ -1401,7 +1404,7 @@ function buildCatalogAwareFallbackTamilReply(input: {
         return {
           intent: "catalog_wholesale",
           replyTamil:
-            `ஆமாங்க சார்/மேடம்! YAGA MOBILES Wholesale-ல ${wsLine} சிறப்பு மொத்த விலையில் இருக்குங்க${wsCats ? ` (வகைகள்: ${wsCats})` : ""}. ` +
+            `ஆமாங்க${politeCall}! YAGA MOBILES Wholesale-ல ${wsLine} சிறப்பு மொத்த விலையில் இருக்குங்க${wsCats ? ` (வகைகள்: ${wsCats})` : ""}. ` +
             `எத்தனை பீஸ் வேணும் சொல்லுங்க, ஓனர் கிட்ட பெஸ்ட் டீலர் ரேட் பேச வைக்கவா? இல்ல உங்க ${orderSummary} ஆர்டரை முதல்ல Confirm பண்ணலாமா?`,
         };
       }
@@ -1496,7 +1499,7 @@ function buildCatalogAwareFallbackTamilReply(input: {
     return {
       intent: "catalog_product_match",
       replyTamil:
-        `ஆமாங்க சார்/மேடம்! நம்ம YAGA-ல ${itemsText} பக்காவா ஸ்டாக்ல இருக்குங்க${guideTip}.${upsellLine} ` +
+        `ஆமாங்க${politeCall}! நம்ம YAGA-ல ${itemsText} பக்காவா ஸ்டாக்ல இருக்குங்க${guideTip}.${upsellLine} ` +
         `இதையும் சேர்த்து ஆர்டர் பண்ணிக்கலாமா, இல்ல ${orderSummary} ஆர்டரை Confirm பண்ணலாமா?`,
     };
   }
@@ -1550,10 +1553,19 @@ async function resolveOpenTamilReplyWithGemini(
       ? "BUYER OBJECTION DETECTED = THINKING / HESITATION: Stay warm and non-pushy (intent='question'). Ask which small detail is holding them back (Price, Photo, or Delivery speed) and invite them to tap one of the quick-choice buttons below."
       : "";
 
+  const resolvedHonorific = resolveCustomerHonorificTamil(
+    orderCtx.customerName,
+    `${customerText} ${recentHistory}`
+  );
+  const honorificInstruction = resolvedHonorific.honorific
+    ? `MUST address this customer respectfully as "${resolvedHonorific.honorific}" (${resolvedHonorific.honorificEn}) — NEVER use "சார்/மேடம்".`
+    : `Infer whether customer is male ("சார்") or female ("மேடம்") from their name (${orderCtx.customerName || "Customer"}) or context; if truly unclear use polite "-ங்க" endings and NEVER say "சார்/மேடம்" together.`;
+
   const prompt = [
     buildYagaSalesSystemPrompt(),
     "",
     "CURRENT WHATSAPP VOICE / PHONE SESSION CONTEXT:",
+    `- Customer Name & Honorific Rule: Name=${orderCtx.customerName || "Customer"} | ${honorificInstruction}`,
     `- Active Order/Enquiry: Product(s)=${orderCtx.productSummary || "Enquiry"}, Current Total=${formatApprovedInr(orderCtx.approvedOrderTotal || 0)}, Saved Address=${orderCtx.customerAddress || "Saved"}`,
     `- Delivery Estimate for this customer: ${catalogResult?.deliveryEta?.etaWindow || "2-4 working days"}`,
     `- Upsell Hint: ${catalogResult?.upsellHint || "Free delivery above Rs.499"}`,
