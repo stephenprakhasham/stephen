@@ -21,6 +21,7 @@ export interface KnowledgeProduct {
   description?: string;
   description_ta?: string;
   price: number;
+  wholesalePrice?: number;
   mrp?: number;
   hasImage?: boolean;
   imageVersion?: string | number;
@@ -90,6 +91,7 @@ interface SupabaseCatalogueRow {
   short_description?: string | null;
   description?: string | null;
   retail_price?: number | null;
+  wholesale_price?: number | null;
   compare_at_price?: number | null;
   status?: string | null;
 }
@@ -112,7 +114,7 @@ async function fetchSupabaseCatalogProducts(): Promise<KnowledgeProduct[]> {
   try {
     const [prodRes, catRes] = await Promise.all([
       fetch(
-        `${supaUrl}/rest/v1/catalogue_products?select=id,division_id,category_id,name,slug,short_description,description,retail_price,compare_at_price,status&limit=100`,
+        `${supaUrl}/rest/v1/catalogue_products?select=id,division_id,category_id,name,slug,short_description,description,retail_price,wholesale_price,compare_at_price,status&limit=150`,
         { headers, cache: "no-store" }
       ),
       fetch(`${supaUrl}/rest/v1/categories?select=id,name&limit=100`, {
@@ -146,6 +148,8 @@ async function fetchSupabaseCatalogProducts(): Promise<KnowledgeProduct[]> {
           (r.category_id && catMap.get(r.category_id)) ||
           (division === "jewellery" ? "Jewellery" : "Mobiles & Accessories");
         const slugPath = r.slug ? `/products/${encodeURIComponent(r.slug)}` : "";
+        const wholesalePrice = Number(r.wholesale_price) || 0;
+        const retailPrice = Number(r.retail_price) || 0;
         return {
           id: r.id,
           source: "supabase",
@@ -153,7 +157,8 @@ async function fetchSupabaseCatalogProducts(): Promise<KnowledgeProduct[]> {
           name: r.name.trim(),
           category: catName,
           description: r.short_description || r.description || undefined,
-          price: Number(r.retail_price) || 0,
+          price: retailPrice > 0 ? retailPrice : wholesalePrice,
+          ...(wholesalePrice > 0 ? { wholesalePrice } : {}),
           mrp: Number(r.compare_at_price) || 0,
           url: `${SITE_ORIGIN}/${division}${slugPath}`,
         };
@@ -217,17 +222,23 @@ export async function getWholeSiteKnowledge(options?: {
   return result;
 }
 
+const MOBILE_WHOLESALE_CATEGORY_RE =
+  /(charger|cable|keypad|earbud|neckband|bluetooth|speaker|battery|power\s*bank|headset|memory\s*card|pendrive|temper|glass|stand|adapter|otg|aux|protector|watch|receiver|microphone|soundbar|mobile|phone)/i;
+
 const QUERY_STOP_WORDS = new Set([
   "hi",
   "hello",
   "hey",
   "vanakkam",
+  "vanakam",
   "namaste",
   "please",
   "kindly",
   "pls",
+  "plz",
   "price",
   "rate",
+  "rates",
   "cost",
   "how",
   "much",
@@ -242,14 +253,25 @@ const QUERY_STOP_WORDS = new Set([
   "in",
   "on",
   "to",
+  "with",
+  "and",
+  "or",
   "show",
   "give",
   "send",
   "tell",
+  "share",
+  "provide",
   "me",
   "i",
+  "we",
+  "you",
+  "your",
+  "our",
+  "my",
   "want",
   "need",
+  "looking",
   "under",
   "below",
   "above",
@@ -267,11 +289,11 @@ const QUERY_STOP_WORDS = new Set([
   "range",
   "available",
   "avail",
+  "stock",
   "what",
   "which",
   "any",
   "do",
-  "you",
   "have",
   "about",
   "details",
@@ -282,6 +304,22 @@ const QUERY_STOP_WORDS = new Set([
   "service",
   "top",
   "best",
+  "model",
+  "models",
+  "type",
+  "types",
+  "variety",
+  "varieties",
+  "collection",
+  "collections",
+  "category",
+  "categories",
+  "brand",
+  "brands",
+  "order",
+  "buy",
+  "book",
+  "check",
   "tamil",
   "hindi",
   "english",
@@ -289,8 +327,48 @@ const QUERY_STOP_WORDS = new Set([
   "respond",
   "reply",
   "answer",
+  "wholesale",
+  "wholesales",
+  "retail",
+  "bulk",
+  "dealer",
+  "dealers",
+  "reseller",
+  "shopkeeper",
+  "moq",
+  "yaga",
+  "group",
+  "mart",
+  "namma",
+  "unga",
+  "ungalukku",
   "irukka",
+  "irukuma",
+  "irukkuma",
+  "kidaikuma",
+  "kedakkuma",
+  "kidaikkuma",
+  "venum",
+  "vendum",
+  "sollunga",
+  "sollu",
   "enna",
+  "ennenna",
+  "evlo",
+  "evalo",
+  "epdi",
+  "eppo",
+  "patti",
+  "pathu",
+  "konjam",
+  "vera",
+  "other",
+  "another",
+  "else",
+  "more",
+  "sir",
+  "madam",
+  "bro",
   "photo",
   "photos",
   "image",
@@ -300,15 +378,28 @@ const QUERY_STOP_WORDS = new Set([
   "picture",
   "pictures",
   "direct",
-  "please",
-  "pls",
-  "plz",
-  "kindly",
   "email",
   "mail",
   "விலை",
+  "ரேட்",
   "என்ன",
+  "என்னென்ன",
+  "எவ்வளவு",
+  "பொருள்",
   "பொருட்கள்",
+  "பட்டியல்",
+  "விவரம்",
+  "பத்தி",
+  "இருக்கா",
+  "கிடைக்குமா",
+  "வேணும்",
+  "சொல்லுங்க",
+  "மாதிரி",
+  "மொத்த",
+  "ஹோல்சேல்",
+  "விற்பனை",
+  "வேற",
+  "மத்த",
   "विवरण",
   "लिस्ट",
 ]);
@@ -317,8 +408,6 @@ const COMMERCE_SYNONYMS: Record<string, string[]> = {
   light: ["serial", "star", "lamp", "bulb", "torch"],
   lights: ["serial", "star", "lamp", "bulb", "torch"],
   lighting: ["serial", "star", "lamp", "bulb"],
-  disco: ["serial", "star", "lamp"],
-  fairy: ["serial", "star", "lamp"],
   earphone: ["earbuds", "neckband", "headset"],
   earphones: ["earbuds", "neckband", "headset"],
   headphone: ["earbuds", "neckband", "headset"],
@@ -327,6 +416,7 @@ const COMMERCE_SYNONYMS: Record<string, string[]> = {
   pods: ["earbuds"],
   earpod: ["earbuds"],
   earpods: ["earbuds"],
+  tws: ["earbuds"],
   valayal: ["bangles"],
   valayalgal: ["bangles"],
   kammal: ["earring", "jhumka", "jewel"],
@@ -337,7 +427,17 @@ const COMMERCE_SYNONYMS: Record<string, string[]> = {
   gifts: ["frame", "combo", "watch", "toy"],
   present: ["frame", "combo", "watch"],
   smartwatch: ["watch"],
-  mobile: ["keypad", "phone", "charger", "stand"],
+  mobile: ["keypad", "phone", "smartphone"],
+  mobiles: ["keypad", "phone", "smartphone"],
+  charger: ["adapter", "travel", "car"],
+  chargers: ["adapter", "travel", "car"],
+  cable: ["data", "aux", "otg", "type"],
+  cables: ["data", "aux", "otg", "type"],
+  powerbank: ["power", "bank"],
+  temper: ["glass"],
+  tempered: ["temper", "glass"],
+  memory: ["card", "sd"],
+  pendrive: ["pen", "drive", "flash"],
   diwali: ["serial", "christmas", "chirstmas", "bangles"],
   ads: ["digital", "nexus"],
   marketing: ["digital", "nexus"],
@@ -370,7 +470,8 @@ export function extractQueryTokens(query: string): string[] {
 
   const out: string[] = [];
   for (const w of cleaned) {
-    if (QUERY_STOP_WORDS.has(w) || /^\d+$/.test(w)) continue;
+    if (QUERY_STOP_WORDS.has(w)) continue;
+    if (/^\d+$/.test(w)) continue;
     if (w === "christmas" || w === "xmas") {
       out.push("christmas", "chirstmas");
       continue;
@@ -402,10 +503,55 @@ export interface CatalogSearchMeta {
   products: KnowledgeProduct[];
   coreTokens: string[];
   allCoreTokensMatched: boolean;
+  exactMatch: boolean;
+  matchedPrimaryGroups: number;
+  conceptGroupCount: number;
   topScore: number;
 }
 
-/** Word-boundary + synonym catalog search returning both results and match confidence metadata. */
+/**
+ * Picks a diverse sample across YAGA MOBILES Wholesale categories (Chargers, Cables,
+ * Earbuds, Neckbands, Keypad Phones, Speakers, Batteries, Power Banks, etc.) so
+ * wholesale overviews never show random non-mobile items at the top.
+ */
+export function pickDiverseMobileWholesaleItems(
+  knowledge: WholeSiteKnowledge,
+  limit = 6
+): KnowledgeProduct[] {
+  const supaWs = knowledge.supabaseCatalog.filter(
+    (p) => p.division === "mobiles" && (Number(p.wholesalePrice) || 0) > 0
+  );
+  const combined = [
+    ...supaWs,
+    ...knowledge.wholesale.filter((p) =>
+      MOBILE_WHOLESALE_CATEGORY_RE.test(`${p.category} ${p.name}`)
+    ),
+    ...knowledge.wholesale,
+  ];
+  const out: KnowledgeProduct[] = [];
+  const usedIds = new Set<string>();
+  const usedCategories = new Set<string>();
+
+  for (const p of combined) {
+    if (out.length >= limit) break;
+    const key = `${p.source}:${p.id}`;
+    const catKey = (p.category || "").toLowerCase();
+    if (usedIds.has(key) || (catKey && usedCategories.has(catKey))) continue;
+    usedIds.add(key);
+    if (catKey) usedCategories.add(catKey);
+    out.push(p);
+  }
+  for (const p of combined) {
+    if (out.length >= limit) break;
+    const key = `${p.source}:${p.id}`;
+    if (usedIds.has(key)) continue;
+    usedIds.add(key);
+    out.push(p);
+  }
+  return out;
+}
+
+/** Word-boundary + synonym catalog search returning both results and strict exactMatch confidence. */
 export function searchWholeSiteCatalogWithMeta(
   query: string,
   knowledge: WholeSiteKnowledge,
@@ -413,9 +559,12 @@ export function searchWholeSiteCatalogWithMeta(
 ): CatalogSearchMeta {
   const scope = options?.scope || "all";
   const limit = options?.limit || 5;
+  const supabaseMobilesWholesale = knowledge.supabaseCatalog.filter(
+    (p) => p.division === "mobiles" && (Number(p.wholesalePrice) || 0) > 0
+  );
   const pool =
     scope === "wholesale"
-      ? knowledge.wholesale
+      ? [...knowledge.wholesale, ...supabaseMobilesWholesale]
       : scope === "retail"
       ? [...knowledge.hotDeals, ...knowledge.supabaseCatalog]
       : knowledge.allProducts;
@@ -433,10 +582,33 @@ export function searchWholeSiteCatalogWithMeta(
         products: [...filtered].sort((a, b) => a.price - b.price).slice(0, limit),
         coreTokens: [],
         allCoreTokensMatched: true,
+        exactMatch: true,
+        matchedPrimaryGroups: 0,
+        conceptGroupCount: 0,
         topScore: 1,
       };
     }
-    return { products: [], coreTokens: [], allCoreTokensMatched: false, topScore: 0 };
+    if (scope === "wholesale") {
+      const diverse = pickDiverseMobileWholesaleItems(knowledge, limit);
+      return {
+        products: diverse,
+        coreTokens: [],
+        allCoreTokensMatched: true,
+        exactMatch: diverse.length > 0,
+        matchedPrimaryGroups: 0,
+        conceptGroupCount: 0,
+        topScore: diverse.length > 0 ? 4 : 0,
+      };
+    }
+    return {
+      products: [],
+      coreTokens: [],
+      allCoreTokensMatched: false,
+      exactMatch: false,
+      matchedPrimaryGroups: 0,
+      conceptGroupCount: 0,
+      topScore: 0,
+    };
   }
 
   // Group normalized token variants (e.g. "christmas"/"chirstmas", "light"/"lights") as logical concepts
@@ -528,22 +700,55 @@ export function searchWholeSiteCatalogWithMeta(
     .filter((x) => x.score > 0)
     .sort(
       (a, b) =>
+        b.matchedPrimaryGroups - a.matchedPrimaryGroups ||
         b.matchedGroups - a.matchedGroups ||
         b.score - a.score ||
         a.product.price - b.product.price
     );
 
   const top = scored[0];
-  const allMatched = Boolean(
+  const allPrimaryMatched = Boolean(
     top &&
       conceptGroups.length > 0 &&
       top.matchedPrimaryGroups >= conceptGroups.length
   );
+  const singleConceptSynonymMatched = Boolean(
+    top && conceptGroups.length === 1 && top.matchedGroups >= 1 && top.score >= 2
+  );
+  const exactMatch = Boolean(
+    top && (allPrimaryMatched || singleConceptSynonymMatched)
+  );
+
+  // Broad "mobile wholesale accessories" queries have only generic mobile tokens; show diverse mobile wholesale items if few matched
+  if (
+    scope === "wholesale" &&
+    conceptGroups.length === 1 &&
+    /^(mobile|mobiles|phone|phones|accessories|accessory)$/i.test(rawWords[0] || "") &&
+    scored.length < limit
+  ) {
+    const existingKeys = new Set(scored.map((s) => `${s.product.source}:${s.product.id}`));
+    const extras = pickDiverseMobileWholesaleItems(knowledge, limit).filter(
+      (p) => !existingKeys.has(`${p.source}:${p.id}`)
+    );
+    const merged = [...scored.map((x) => x.product), ...extras].slice(0, limit);
+    return {
+      products: merged,
+      coreTokens,
+      allCoreTokensMatched: merged.length > 0,
+      exactMatch: merged.length > 0,
+      matchedPrimaryGroups: top?.matchedPrimaryGroups || 0,
+      conceptGroupCount: conceptGroups.length,
+      topScore: top?.score || 3,
+    };
+  }
 
   return {
     products: scored.slice(0, limit).map((x) => x.product),
     coreTokens,
-    allCoreTokensMatched: allMatched,
+    allCoreTokensMatched: allPrimaryMatched,
+    exactMatch,
+    matchedPrimaryGroups: top?.matchedPrimaryGroups || 0,
+    conceptGroupCount: conceptGroups.length,
     topScore: top?.score || 0,
   };
 }
@@ -705,22 +910,30 @@ export function buildGroundedSiteContext(options: {
 }): string {
   const { knowledge, query, history, lang, rules = [], lastProductIds = [] } = options;
 
-  const matched = searchWholeSiteCatalog(query, knowledge, { scope: "all", limit: 15 });
+  const isWholesaleQuery = /(wholesale|bulk|dealer|moq|resell|மொத்த|ஹோல்சேல்|थोक)/i.test(query);
+  const matched = searchWholeSiteCatalog(query, knowledge, {
+    scope: isWholesaleQuery ? "wholesale" : "all",
+    limit: 15,
+  });
   const recentShown =
     lastProductIds.length > 0
       ? knowledge.allProducts.filter((p) => lastProductIds.includes(p.id))
       : [];
+  const diverseMobileWs = pickDiverseMobileWholesaleItems(knowledge, 60);
 
   const uniqueCatalog = new Map<string, KnowledgeProduct>();
-  for (const p of [...recentShown, ...matched, ...knowledge.supabaseCatalog, ...knowledge.hotDeals, ...knowledge.wholesale]) {
+  const orderedSeed = isWholesaleQuery
+    ? [...recentShown, ...matched, ...diverseMobileWs, ...knowledge.wholesale, ...knowledge.supabaseCatalog, ...knowledge.hotDeals]
+    : [...recentShown, ...matched, ...knowledge.supabaseCatalog, ...diverseMobileWs, ...knowledge.hotDeals.slice(0, 120), ...knowledge.wholesale];
+  for (const p of orderedSeed) {
     uniqueCatalog.set(`${p.source}:${p.id}`, p);
   }
 
   const catalogLines = [...uniqueCatalog.values()]
-    .slice(0, 220)
+    .slice(0, 260)
     .map(
       (p) =>
-        `- [${p.source === "wholesale" ? "Wholesale" : p.division}] ${p.name} (${p.category}): ${p.price > 0 ? formatInrSimple(p.price) : "Quote"}${p.mrp && p.mrp > p.price ? ` MRP ${formatInrSimple(p.mrp)}` : ""}${p.moq ? ` MOQ ${p.moq}` : ""}${p.hasImage ? " [photo]" : ""} -> ${p.url} (id:${p.id})`
+        `- [${p.source === "wholesale" ? "Wholesale" : p.division}] ${p.name} (${p.category}): ${p.price > 0 ? formatInrSimple(p.price) : "Quote"}${p.wholesalePrice ? ` (WS ${formatInrSimple(p.wholesalePrice)})` : ""}${p.mrp && p.mrp > p.price ? ` MRP ${formatInrSimple(p.mrp)}` : ""}${p.moq ? ` MOQ ${p.moq}` : ""}${p.hasImage ? " [photo]" : ""} -> ${p.url} (id:${p.id})`
     )
     .join("\n");
 
@@ -740,7 +953,12 @@ export function buildGroundedSiteContext(options: {
       : "";
 
   const catSummary = knowledge.hotDealsCategories
-    .slice(0, 12)
+    .slice(0, 15)
+    .map((c) => `${c.name} (${c.count})`)
+    .join(", ");
+
+  const wsCatSummary = knowledge.wholesaleCategories
+    .slice(0, 28)
     .map((c) => `${c.name} (${c.count})`)
     .join(", ");
 
@@ -769,10 +987,18 @@ export function buildGroundedSiteContext(options: {
     `Mobile Bundle Kits: ${bundleSummary}\n` +
     `Yaga Digital Nexus Services (${digitalServices.slice(0, 8).join(", ")}): ${digitalSummary}\n` +
     `Hot Deals Categories (${knowledge.hotDeals.length} active total): ${catSummary}\n` +
-    `Wholesale Catalog: ${knowledge.wholesale.length} bulk products at ${SITE_ORIGIN}/yagawholesale\n` +
-    `STRICT RULES: ONLY cite products, services, prices, emails, and policies explicitly listed in OWNER SPECIAL INSTRUCTIONS or below. NEVER invent stock, prices, emails, or tracking numbers. If an item is unavailable (e.g. Disco lights), say honestly we don't carry that exact item and suggest relevant stocked alternatives. Never repeat greetings if Recent Chat Context already has assistant replies. When the user asks for a photo/image of a product that has [photo], call send_product_image first! Keep replies natural, scannable, and under 7 lines. ` +
+    `YAGA MOBILES WHOLESALE Catalog (${knowledge.wholesale.length} bulk products at ${SITE_ORIGIN}/yagawholesale) Categories: ${wsCatSummary || "Chargers, Data Cables, Keypad Phones, Earbuds, Neckbands, Batteries, Bluetooth Speakers, Power Banks, Tempered Glass"}\n` +
+    `STRICT RULES:\n` +
+    `1. ONLY cite products, services, prices, emails, and policies explicitly listed in OWNER SPECIAL INSTRUCTIONS or below. NEVER invent stock, prices, emails, or tracking numbers.\n` +
+    `2. ANSWER EXACTLY WHAT THE CUSTOMER ASKED FOR: If the exact product/brand/model requested (e.g. a specific phone model or Disco lights) is NOT listed in the catalog (` +
+    "`allKeywordsMatched: false`" +
+    `), NEVER silently substitute another random product as if it matched! Honestly say that exact model isn't currently listed, and clearly label any other items as similar/related stocked alternatives.\n` +
+    `3. For Mobile Wholesale enquiries, call ` +
+    "`search_catalog(scope='wholesale')`" +
+    ` and quote verified Mobile Wholesale categories (Chargers, Cables, Neckbands, Earbuds, Keypad Phones, Speakers, Batteries, Power Banks), wholesale ₹ prices, and MOQ.\n` +
+    `4. Never repeat greetings if Recent Chat Context already has assistant replies. When user asks for a photo of an exact matched item with [photo], call send_product_image first! Keep replies natural, scannable, and under 8 lines. ` +
     (lang === "ta"
-      ? `Reply in polite, natural Tamil.`
+      ? `Reply in polite, natural Tamil Nadu spoken Tamil.`
       : lang === "hi"
       ? `Reply in polite, natural Hindi (Devanagari).`
       : `Reply in polite English (or match the customer's language).`) +
