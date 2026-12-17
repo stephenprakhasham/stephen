@@ -426,10 +426,24 @@ export interface SocialCommentReplyResult {
   reason?: string;
 }
 
+function parseConfiguredIds(raw?: string): string[] {
+  return (raw || "")
+    .split(",")
+    .map((s) => s.trim())
+    .filter(Boolean);
+}
+
+function resolveTargetSocialId(rawEnv: string | undefined, preferred?: string): string {
+  const ids = parseConfiguredIds(rawEnv);
+  if (preferred && ids.includes(preferred)) return preferred;
+  return preferred || ids[0] || "";
+}
+
 export async function replyToMetaSocialComment(input: {
   platform: "instagram" | "facebook";
   commentId: string;
   commentText: string;
+  accountId?: string;
   dryRun?: boolean;
 }): Promise<SocialCommentReplyResult> {
   const intent = shouldAutoReplyToSocialComment(input.commentText);
@@ -479,7 +493,7 @@ export async function replyToMetaSocialComment(input: {
   let dmSent = false;
 
   if (input.platform === "instagram") {
-    const igUserId = process.env.IG_USER_ID?.trim() || "";
+    const igUserId = resolveTargetSocialId(process.env.IG_USER_ID, input.accountId);
     const r1 = await fetch(
       `https://graph.facebook.com/${GRAPH_VERSION}/${encodeURIComponent(input.commentId)}/replies`,
       {
@@ -506,7 +520,10 @@ export async function replyToMetaSocialComment(input: {
       dmSent = Boolean(r2?.ok);
     }
   } else {
-    const fbPageId = process.env.FB_PAGE_ID?.trim() || process.env.META_FB_PAGE_ID?.trim() || "";
+    const fbPageId = resolveTargetSocialId(
+      process.env.FB_PAGE_ID || process.env.META_FB_PAGE_ID,
+      input.accountId
+    );
     const pageToken = fbPageId ? await resolveFacebookPageToken(fbPageId, token, false) : token;
     const r1 = await fetch(
       `https://graph.facebook.com/${GRAPH_VERSION}/${encodeURIComponent(input.commentId)}/comments`,
@@ -563,10 +580,11 @@ export async function handleMetaSocialWebhookPayload(
   const commentResults: SocialCommentReplyResult[] = [];
   const leadResults: Array<{ leadId: string; ok: boolean; queueId?: string; reason?: string }> = [];
   const token = process.env.META_SOCIAL_TOKEN?.trim() || process.env.WHATSAPP_TOKEN?.trim() || "";
-  const ownIgId = process.env.IG_USER_ID?.trim() || "";
-  const ownPageId = process.env.FB_PAGE_ID?.trim() || process.env.META_FB_PAGE_ID?.trim() || "";
+  const ownIgIds = parseConfiguredIds(process.env.IG_USER_ID);
+  const ownPageIds = parseConfiguredIds(process.env.FB_PAGE_ID || process.env.META_FB_PAGE_ID);
 
   for (const entry of body.entry || []) {
+    const entryId = String(entry.id || "").trim();
     for (const change of entry.changes || []) {
       const field = String(change.field || "").toLowerCase();
       const val = (change.value || {}) as Record<string, unknown>;
@@ -575,12 +593,13 @@ export async function handleMetaSocialWebhookPayload(
         const commentId = String(val.id || "").trim();
         const text = String(val.text || "").trim();
         const fromId = String((val.from as { id?: string } | undefined)?.id || "").trim();
-        if (!commentId || !text || (ownIgId && fromId === ownIgId)) continue;
+        if (!commentId || !text || (fromId && ownIgIds.includes(fromId))) continue;
         commentResults.push(
           await replyToMetaSocialComment({
             platform: "instagram",
             commentId,
             commentText: text,
+            accountId: entryId || undefined,
             dryRun,
           })
         );
@@ -588,12 +607,13 @@ export async function handleMetaSocialWebhookPayload(
         const commentId = String(val.comment_id || "").trim();
         const text = String(val.message || "").trim();
         const fromId = String((val.from as { id?: string } | undefined)?.id || "").trim();
-        if (!commentId || !text || (ownPageId && fromId === ownPageId)) continue;
+        if (!commentId || !text || (fromId && ownPageIds.includes(fromId))) continue;
         commentResults.push(
           await replyToMetaSocialComment({
             platform: "facebook",
             commentId,
             commentText: text,
+            accountId: entryId || undefined,
             dryRun,
           })
         );
