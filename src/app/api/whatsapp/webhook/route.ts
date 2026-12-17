@@ -50,6 +50,7 @@ interface WebhookMessagePayload {
     headline?: string;
     body?: string;
     source_url?: string;
+    ctwa_clid?: string;
   };
 }
 
@@ -180,11 +181,16 @@ export async function POST(req: Request) {
           }
 
           const adReferral =
-            m.referral && (m.referral.source_id || m.referral.headline || m.referral.source_url)
+            m.referral &&
+            (m.referral.source_id ||
+              m.referral.headline ||
+              m.referral.source_url ||
+              m.referral.ctwa_clid)
               ? {
                   sourceId: m.referral.source_id,
                   headline: m.referral.headline || m.referral.body,
                   sourceUrl: m.referral.source_url,
+                  ctwaClid: m.referral.ctwa_clid,
                 }
               : undefined;
 

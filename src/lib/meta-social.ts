@@ -1,4 +1,8 @@
+import { enqueueLeadForVoiceCall } from "@/lib/voice-sales";
+
 const GRAPH_VERSION = process.env.WHATSAPP_GRAPH_VERSION || "v21.0";
+const SITE_ORIGIN = process.env.NEXT_PUBLIC_SITE_URL || "https://yagagroup.vercel.app";
+const STORE_WA_DIGITS = "919787608569";
 
 export interface MetaSocialPublishResult {
   ok: boolean;
@@ -394,4 +398,271 @@ export async function publishFacebookReel(
       reason: err instanceof Error ? err.message : "Facebook reel publish failed",
     };
   }
+}
+
+export function shouldAutoReplyToSocialComment(text: string): {
+  match: boolean;
+  isWholesale: boolean;
+  isDigital: boolean;
+} {
+  const clean = String(text || "").trim();
+  if (!clean) return { match: false, isWholesale: false, isDigital: false };
+  const isWholesale = /\b(wholesale|bulk|dealer|moq|retailer)\b|மொத்த|ஹோல்சேல்/i.test(clean);
+  const isDigital = /\b(website|reel|digital|ads|marketing)\b|வெப்சைட்|டிஜிட்டல்/i.test(clean);
+  const match =
+    isWholesale ||
+    isDigital ||
+    /\b(price|pp|rate|link|details?|order|cod|dm|info|available|cost)\b/i.test(clean) ||
+    /(விலை|ரேட்|லிங்க்|ஆர்டர்|எவ்ளோ|எவ்வளவு)/.test(clean);
+  return { match, isWholesale, isDigital };
+}
+
+export interface SocialCommentReplyResult {
+  platform: "instagram" | "facebook";
+  commentId: string;
+  replied: boolean;
+  dmSent: boolean;
+  skipped?: boolean;
+  reason?: string;
+}
+
+export async function replyToMetaSocialComment(input: {
+  platform: "instagram" | "facebook";
+  commentId: string;
+  commentText: string;
+  dryRun?: boolean;
+}): Promise<SocialCommentReplyResult> {
+  const intent = shouldAutoReplyToSocialComment(input.commentText);
+  if (!intent.match) {
+    return {
+      platform: input.platform,
+      commentId: input.commentId,
+      replied: false,
+      dmSent: false,
+      skipped: true,
+      reason: "no_purchase_intent_keyword",
+    };
+  }
+
+  const refTag = intent.isWholesale ? "WHOLESALE" : intent.isDigital ? "DIGITAL" : "HOTDEALS";
+  const targetUrl = intent.isWholesale
+    ? `${SITE_ORIGIN}/yagawholesale`
+    : intent.isDigital
+      ? `${SITE_ORIGIN}/digital-marketing`
+      : `${SITE_ORIGIN}/yaga-hot-deals`;
+  const waLink = `https://wa.me/${STORE_WA_DIGITS}?text=${encodeURIComponent(`Hi REF:${refTag}`)}`;
+  const publicReply =
+    intent.isWholesale
+      ? `Check DM / WhatsApp! Wholesale slab rates & order link sent (${targetUrl}) 🏭`
+      : `Sent full price & COD order link to your DM / WhatsApp! 🛍️ (${targetUrl})`;
+  const dmText =
+    `Vanakkam from YAGA'S MART! 🙏\n` +
+    (intent.isWholesale
+      ? `Here is our Mobile Wholesale link (106+ SKUs, low MOQ):\n🔗 ${targetUrl}\n📲 Instant WhatsApp Rate Card: ${waLink}`
+      : intent.isDigital
+        ? `YAGA Digital Nexus — AI Reels ₹499 & Websites ₹6,999:\n🔗 ${targetUrl}\n📲 WhatsApp: ${waLink}`
+        : `Today's Offer & 100% COD Order Link (Free Delivery ₹499+):\n🔗 ${targetUrl}\n📲 Order / Ask Price in Tamil on WhatsApp: ${waLink}`);
+
+  const token = process.env.META_SOCIAL_TOKEN?.trim() || process.env.WHATSAPP_TOKEN?.trim() || "";
+  if (input.dryRun || !token) {
+    return {
+      platform: input.platform,
+      commentId: input.commentId,
+      replied: Boolean(input.dryRun),
+      dmSent: Boolean(input.dryRun),
+      skipped: !input.dryRun,
+      reason: input.dryRun ? "dry_run" : "META_SOCIAL_TOKEN not set",
+    };
+  }
+
+  let replied = false;
+  let dmSent = false;
+
+  if (input.platform === "instagram") {
+    const igUserId = process.env.IG_USER_ID?.trim() || "";
+    const r1 = await fetch(
+      `https://graph.facebook.com/${GRAPH_VERSION}/${encodeURIComponent(input.commentId)}/replies`,
+      {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ message: publicReply, access_token: token }),
+      }
+    ).catch(() => null);
+    replied = Boolean(r1?.ok);
+
+    if (igUserId) {
+      const r2 = await fetch(
+        `https://graph.facebook.com/${GRAPH_VERSION}/${encodeURIComponent(igUserId)}/messages`,
+        {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            recipient: { comment_id: input.commentId },
+            message: { text: dmText },
+            access_token: token,
+          }),
+        }
+      ).catch(() => null);
+      dmSent = Boolean(r2?.ok);
+    }
+  } else {
+    const fbPageId = process.env.FB_PAGE_ID?.trim() || process.env.META_FB_PAGE_ID?.trim() || "";
+    const pageToken = fbPageId ? await resolveFacebookPageToken(fbPageId, token, false) : token;
+    const r1 = await fetch(
+      `https://graph.facebook.com/${GRAPH_VERSION}/${encodeURIComponent(input.commentId)}/comments`,
+      {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ message: publicReply, access_token: pageToken }),
+      }
+    ).catch(() => null);
+    replied = Boolean(r1?.ok);
+
+    if (fbPageId) {
+      const r2 = await fetch(
+        `https://graph.facebook.com/${GRAPH_VERSION}/${encodeURIComponent(fbPageId)}/messages`,
+        {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            recipient: { comment_id: input.commentId },
+            message: { text: dmText },
+            access_token: pageToken,
+          }),
+        }
+      ).catch(() => null);
+      dmSent = Boolean(r2?.ok);
+    }
+  }
+
+  return { platform: input.platform, commentId: input.commentId, replied, dmSent };
+}
+
+export async function handleMetaSocialWebhookPayload(
+  body: {
+    object?: string;
+    dryRun?: boolean;
+    entry?: Array<{
+      id?: string;
+      changes?: Array<{
+        field?: string;
+        value?: Record<string, unknown>;
+      }>;
+    }>;
+  },
+  options: { dryRun?: boolean } = {}
+): Promise<{
+  ok: boolean;
+  commentsProcessed: number;
+  commentResults: SocialCommentReplyResult[];
+  leadsIngested: number;
+  leadResults: Array<{ leadId: string; ok: boolean; queueId?: string; reason?: string }>;
+}> {
+  const dryRun = Boolean(options.dryRun ?? body.dryRun);
+  const obj = String(body.object || "").toLowerCase();
+  const commentResults: SocialCommentReplyResult[] = [];
+  const leadResults: Array<{ leadId: string; ok: boolean; queueId?: string; reason?: string }> = [];
+  const token = process.env.META_SOCIAL_TOKEN?.trim() || process.env.WHATSAPP_TOKEN?.trim() || "";
+  const ownIgId = process.env.IG_USER_ID?.trim() || "";
+  const ownPageId = process.env.FB_PAGE_ID?.trim() || process.env.META_FB_PAGE_ID?.trim() || "";
+
+  for (const entry of body.entry || []) {
+    for (const change of entry.changes || []) {
+      const field = String(change.field || "").toLowerCase();
+      const val = (change.value || {}) as Record<string, unknown>;
+
+      if (field === "comments" && (obj === "instagram" || !obj)) {
+        const commentId = String(val.id || "").trim();
+        const text = String(val.text || "").trim();
+        const fromId = String((val.from as { id?: string } | undefined)?.id || "").trim();
+        if (!commentId || !text || (ownIgId && fromId === ownIgId)) continue;
+        commentResults.push(
+          await replyToMetaSocialComment({
+            platform: "instagram",
+            commentId,
+            commentText: text,
+            dryRun,
+          })
+        );
+      } else if (field === "feed" && String(val.item || "") === "comment" && String(val.verb || "") === "add") {
+        const commentId = String(val.comment_id || "").trim();
+        const text = String(val.message || "").trim();
+        const fromId = String((val.from as { id?: string } | undefined)?.id || "").trim();
+        if (!commentId || !text || (ownPageId && fromId === ownPageId)) continue;
+        commentResults.push(
+          await replyToMetaSocialComment({
+            platform: "facebook",
+            commentId,
+            commentText: text,
+            dryRun,
+          })
+        );
+      } else if (field === "leadgen") {
+        const leadgenId = String(val.leadgen_id || "").trim();
+        const adId = typeof val.ad_id === "string" ? val.ad_id : undefined;
+        const formId = typeof val.form_id === "string" ? val.form_id : undefined;
+        if (!leadgenId) continue;
+
+        let name = typeof val.name === "string" ? val.name : "";
+        let phone = typeof val.phone === "string" ? val.phone : "";
+        let city = typeof val.city === "string" ? val.city : "";
+        let shopName = typeof val.shop_name === "string" ? val.shop_name : "";
+        let interest = typeof val.interest === "string" ? val.interest : "";
+
+        if ((!phone || !name) && !dryRun && token) {
+          const fbRes = await fetch(
+            `https://graph.facebook.com/${GRAPH_VERSION}/${encodeURIComponent(
+              leadgenId
+            )}?fields=field_data,ad_id,form_id,created_time&access_token=${encodeURIComponent(token)}`
+          )
+            .then((r) => (r.ok ? r.json() : null))
+            .catch(() => null);
+          const fieldData = (fbRes?.field_data as Array<{ name?: string; values?: string[] }> | undefined) || [];
+          for (const fd of fieldData) {
+            const k = String(fd.name || "").toLowerCase();
+            const v = String(fd.values?.[0] || "").trim();
+            if (!v) continue;
+            if (/phone|mobile/.test(k) && !phone) phone = v;
+            else if (/name/.test(k) && !name) name = v;
+            else if (/city|district|pincode/.test(k) && !city) city = v;
+            else if (/shop|company|business/.test(k) && !shopName) shopName = v;
+            else if (!interest) interest = v;
+          }
+        }
+
+        const enq = await enqueueLeadForVoiceCall(
+          {
+            leadId: `lg_${leadgenId}`,
+            name: name || "Meta Lead Customer",
+            phone,
+            district: city || undefined,
+            shopName: shopName || undefined,
+            productSummary: interest || (shopName ? "Wholesale Instant Form Lead" : "Meta Instant Form Enquiry"),
+            division: shopName ? "wholesale" : "hot_deals",
+            page: "meta-leadgen",
+            source: "meta_leadgen",
+            adSourceId: adId,
+            utmSource: obj === "instagram" ? "instagram_leadgen" : "facebook_leadgen",
+            utmCampaign: formId,
+            consent: true,
+          },
+          { tryInstantDispatch: !dryRun }
+        );
+        leadResults.push({
+          leadId: `lg_${leadgenId}`,
+          ok: enq.ok,
+          queueId: enq.queueId,
+          reason: enq.reason,
+        });
+      }
+    }
+  }
+
+  return {
+    ok: true,
+    commentsProcessed: commentResults.length,
+    commentResults,
+    leadsIngested: leadResults.filter((r) => r.ok).length,
+    leadResults,
+  };
 }

@@ -168,6 +168,7 @@ async function prepareModules() {
     "data.ts",
     "mobiles.ts",
     "cloudinary.ts",
+    "meta-capi.ts",
     "meta-social.ts",
     "rtdb.ts",
     "voice-provider.ts",
@@ -186,8 +187,8 @@ async function prepareModules() {
   for (const file of files) {
     const source = await fs.readFile(path.join(SRC_LIB, file), "utf8");
     const rewritten = source
-      .replace(/from\s+"@\/lib\/(whatsapp-[a-z]+|data|mobiles|rtdb|voice-[a-z]+|audio-mixer|cloudinary|meta-social|video-skills|social-reels)"/g, 'from "./$1.ts"')
-      .replace(/from\s+'@\/lib\/(whatsapp-[a-z]+|data|mobiles|rtdb|voice-[a-z]+|audio-mixer|cloudinary|meta-social|video-skills|social-reels)'/g, "from './$1.ts'");
+      .replace(/from\s+"@\/lib\/(whatsapp-[a-z]+|data|mobiles|rtdb|voice-[a-z]+|audio-mixer|cloudinary|meta-social|meta-capi|video-skills|social-reels)"/g, 'from "./$1.ts"')
+      .replace(/from\s+'@\/lib\/(whatsapp-[a-z]+|data|mobiles|rtdb|voice-[a-z]+|audio-mixer|cloudinary|meta-social|meta-capi|video-skills|social-reels)'/g, "from './$1.ts'");
     await fs.writeFile(path.join(MODULE_DIR, file), rewritten, "utf8");
   }
 
@@ -834,7 +835,7 @@ async function testWholeSiteKnowledge(knowledgeMod, bot) {
   );
 }
 
-async function testOwnerRulesAndPrecision(knowledgeMod, bot, followup, store) {
+async function testOwnerRulesAndPrecision(knowledgeMod, bot, followup, store, metaSocial) {
   console.log("\n[14] Owner rules (7406624874), word-boundary search & personalized follow-up");
   bot.clearBotRulesCache();
   knowledgeMod.clearKnowledgeCache();
@@ -1007,6 +1008,75 @@ async function testOwnerRulesAndPrecision(knowledgeMod, bot, followup, store) {
       preferredDivision: anithaChat?.profile?.preferredDivision,
       honorific: anithaChat?.profile?.honorific,
     })
+  );
+
+  // Stage 1: CTWA / REF Attribution + 2-Tap Micro-Qualification + Hot/Warm/Cold Tiering
+  const attrWa = "919000000666";
+  const refWsRes = await bot.handleIncomingWhatsAppMessage(
+    {
+      id: `ws_attr_${Date.now()}`,
+      from: attrWa,
+      senderName: "Karthik",
+      text: "Hi REF:WHOLESALE utm_campaign=dec_reels",
+      adReferral: {
+        sourceId: "ad_reel_123",
+        headline: "Wholesale Mobiles Reel",
+        ctwaClid: "ctwa_clid_abc123",
+      },
+    },
+    { dryRun: true, logChat: true }
+  );
+  const qualWsRes = await bot.handleIncomingWhatsAppMessage(
+    { id: `ws_qws_${Date.now()}`, from: attrWa, text: "50+ Bulk", interactiveId: "qual_ws_50_plus" },
+    { dryRun: true, logChat: true }
+  );
+  const qualPinRes = await bot.handleIncomingWhatsAppMessage(
+    { id: `ws_qpin_${Date.now()}`, from: attrWa, text: "621714" },
+    { dryRun: true, logChat: true }
+  );
+  const attrChat = await store.getLocalChat(attrWa);
+  check(
+    "CTWA + REF:WHOLESALE attribution routes straight to wholesale & 2-tap qty/pincode upgrades profile to HOT",
+    refWsRes.action === "wholesale_info" &&
+      qualWsRes.action === "lead_qualified_wholesale" &&
+      qualPinRes.action === "lead_qualified_pincode" &&
+      /1[–-]2/.test(qualPinRes.replyText || "") &&
+      attrChat?.profile?.ctwaClid === "ctwa_clid_abc123" &&
+      attrChat?.profile?.refTag === "WHOLESALE" &&
+      attrChat?.profile?.qualifiedFields?.qtyBracket === "50+ pcs" &&
+      attrChat?.profile?.qualifiedFields?.pincode === "621714" &&
+      attrChat?.profile?.leadTier === "hot" &&
+      (attrChat?.profile?.leadScore || 0) >= 75,
+    JSON.stringify({
+      actions: [refWsRes.action, qualWsRes.action, qualPinRes.action],
+      profile: attrChat?.profile,
+    })
+  );
+
+  // Stage 3: IG/FB Social Comment-to-DM intent matching
+  const igHook = await metaSocial.handleMetaSocialWebhookPayload(
+    {
+      object: "instagram",
+      dryRun: true,
+      entry: [
+        {
+          id: "ig_1",
+          changes: [
+            { field: "comments", value: { id: "c_1", text: "Price please?", from: { id: "u1" } } },
+            { field: "comments", value: { id: "c_2", text: "Nice photo", from: { id: "u2" } } },
+          ],
+        },
+      ],
+    },
+    { dryRun: true }
+  );
+  check(
+    "IG Comment-to-DM replies + DMs on 'Price please?' and skips casual comments",
+    igHook.commentsProcessed === 2 &&
+      igHook.commentResults[0]?.replied === true &&
+      igHook.commentResults[0]?.dmSent === true &&
+      igHook.commentResults[1]?.skipped === true,
+    JSON.stringify(igHook)
   );
 
   // Interest-matched 24h auto-reminder picks customer's viewed category (Jewels, not p1 Christmas Star)
@@ -1684,7 +1754,7 @@ async function main() {
   await testMultilingual(bot);
   await testFollowups(followup, bot, store);
   await testWholeSiteKnowledge(knowledge, bot);
-  await testOwnerRulesAndPrecision(knowledge, bot, followup, store);
+  await testOwnerRulesAndPrecision(knowledge, bot, followup, store, metaSocial);
   await testVoiceInstructions(cloud, knowledge, bot);
   await testDailyReelsAutoPost(audioMixer, cloudinary, metaSocial, skills, reels, cloud);
 
