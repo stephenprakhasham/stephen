@@ -434,23 +434,100 @@ function splitSpeechChunks(text: string, maxLen = 155): string[] {
   return chunks.slice(0, 6);
 }
 
+const TAMIL_NATIVITY_REPLACEMENTS: Array<[RegExp, string]> = [
+  [/https?:\/\/\S+/gi, " "],
+  [/#[A-Za-z0-9_-]{4,}/g, " "],
+  [/(\d)\s*[–-]\s*(\d)/g, "$1 முதல் $2 "],
+  [/(\d+)\s*[- ]?(?:day|days)\b/gi, "$1 நாள்"],
+  [/(\d+)\s*[- ]?(?:year|years|yr|yrs)\b/gi, "$1 வருஷம்"],
+  [/[×x]\s*1\b/gi, " ஒரு பீஸ் "],
+  [/[×x]\s*(\d+)/gi, " $1 பீஸ் "],
+  [/\+91\s*/g, " 91 "],
+  [/YAGA\s+DIGITAL\s+NEXUS/gi, "யாகா டிஜிட்டல் நெக்ஸஸ்"],
+  [/YAGA\s+GOLD\s*(?:&|மற்றும்)\s*FASHION/gi, "யாகா கோல்டு அண்ட் ஃபேஷன்"],
+  [/YAGA'?S\s*MART/gi, "யாகாஸ் மார்ட்"],
+  [/YAGA\s+HOT\s+DEALS[- ]?லிருந்து/gi, "யாகா ஹாட் டீல்ஸ்ல இருந்து "],
+  [/YAGA\s+HOT\s+DEALS/gi, "யாகா ஹாட் டீல்ஸ்"],
+  [/YAGA\s+MOBILES/gi, "யாகா மொபைல்ஸ்"],
+  [/YAGA\s+WHOLESALE/gi, "யாகா ஹோல்சேல்"],
+  [/YAGA\s+GROUP/gi, "யாகா குரூப்"],
+  [/\bYAGA\b/gi, "யாகா"],
+  [/Cash\s+on\s+Delivery\s*\(COD\)/gi, "கேஷ் ஆன் டெலிவரி"],
+  [/\bCOD\b/gi, "கேஷ் ஆன் டெலிவரி"],
+  [/\bUPI\b/gi, "யூ பி ஐ"],
+  [/\bGPay\b/gi, "ஜிபே"],
+  [/\bWhatsApp\b/gi, "வாட்ஸ்அப்"],
+  [/\bFree\s+(?:Delivery|Shipping)\b/gi, "ஃப்ரீ டெலிவரி"],
+  [/\bAI\s+Promotional\s+Video\b/gi, "ஏஐ ப்ரொமோஷனல் வீடியோ"],
+  [/\b30s\s*Reel\b/gi, "முப்பது செகண்ட் ரீல்"],
+  [/\bAI\s+Reels?\b/gi, "ஏஐ ரீல்ஸ்"],
+  [/\bSocial\s+Media\s+Content\s+Package\b/gi, "சோஷியல் மீடியா பேக்கேஜ்"],
+  [/\bPremium\s+Social\s+Media\s+Package\b/gi, "ப்ரீமியம் சோஷியல் மீடியா பேக்கேஜ்"],
+  [/\bCompany\s+Website\s+Development\b/gi, "கம்பெனி வெப்சைட் டெவலப்மெண்ட்"],
+  [/\bE-?commerce\s+Online\s+Store\b/gi, "ஈ-காமர்ஸ் ஆன்லைன் ஸ்டோர்"],
+  [/\bMeta\s*(?:\/|&|and|மற்றும்)?\s*Google\s+Ads\b/gi, "மெட்டா மற்றும் கூகுள் ஆட்ஸ்"],
+  [/\bSmart\s+Gadgets\b/gi, "ஸ்மார்ட் கேட்ஜெட்ஸ்"],
+  [/\bLED\s+Decor\b/gi, "எல்ஈடி டெகார்"],
+  [/\bFashion\s+Jewellery\b/gi, "ஃபேஷன் நகைகள்"],
+  [/\bJewellery\b/gi, "நகைகள்"],
+  [/\bAudio\s+Kit\b/gi, "ஆடியோ கிட்"],
+  [/\bCar\s+Kit\b/gi, "கார் கிட்"],
+  [/\bPower\s+Kit\b/gi, "பவர் கிட்"],
+  [/\bPower\s*Bank\b/gi, "பவர் பேங்க்"],
+  [/\bSmart\s*watch\b/gi, "ஸ்மார்ட்வாட்ச்"],
+  [/\bWireless\b/gi, "வயர்லெஸ்"],
+  [/\bEarbuds\b/gi, "இயர்பட்ஸ்"],
+  [/\bNeckband\b/gi, "நெக்பேண்ட்"],
+  [/\bBluetooth\b/gi, "ப்ளூடூத்"],
+  [/\bCharger\b/gi, "சார்ஜர்"],
+  [/\bSpeaker\b/gi, "ஸ்பீக்கர்"],
+  [/\bShowpiece\b/gi, "ஷோபீஸ்"],
+  [/\bPhoto\s+frame\b/gi, "ஃபோட்டோ ஃபிரேம்"],
+  [/\bLED\b/g, "எல்ஈடி"],
+  [/\bTWS\b/g, "டி டபுள்யூ எஸ்"],
+  [/\bANC\b/g, "ஏ என் சி"],
+  [/\bPro\b/g, "புரோ"],
+  [/\bConfirm\b/gi, "கன்ஃபார்ம்"],
+  [/\bWholesale\b/gi, "ஹோல்சேல்"],
+  [/\bWebsite\b/gi, "வெப்சைட்"],
+  [/\bOffer\s*Price\b/gi, "ஆஃபர் விலை"],
+  [/\bOffer\b/gi, "ஆஃபர்"],
+  [/\bMRP\b/gi, "எம்ஆர்பி"],
+  [/\bMOQ\b/gi, "மினிமம் ஆர்டர் அளவு"],
+  [/\bWarranty\b/gi, "வாரண்டி"],
+  [/\bReturn\b/gi, "ரிட்டர்ன்"],
+  [/\bCombo\b/gi, "காம்போ"],
+  [/\bDiscount\b/gi, "டிஸ்கவுண்ட்"],
+  [/\bStock\b/gi, "ஸ்டாக்"],
+  [/\bOriginal\b/gi, "ஒரிஜினல்"],
+  [/\bQuality\b/gi, "குவாலிட்டி"],
+  [/\bDelivery\b/gi, "டெலிவரி"],
+  [/\bMobiles?\b/gi, "மொபைல்"],
+  [/\bPackage\b/gi, "பேக்கேஜ்"],
+  [/\bOrder\b/gi, "ஆர்டர்"],
+  [/\bItem\b/gi, "பொருள்"],
+  [/\bzero-risk\b/gi, "பயமில்லாத"],
+  [/\s*&\s*/g, " மற்றும் "],
+  [/\s*\/\s*/g, ", "],
+  [/[—–|·]/g, ", "],
+  [/['"()•*👇🎙️📞🔥✨📦🛒📲🛑🎉]/gu, " "],
+  [/\s+,/g, ","],
+  [/,{2,}/g, ","],
+  [/\s+/g, " "],
+];
+
+function convertToNativeTamilSpeechText(raw: string): string {
+  let out = String(raw || "")
+    .replace(/₹\s*([\d,]+)/g, (_, n: string) => `${n.replace(/,/g, "")} ரூபாய் `)
+    .replace(/\bRs\.?\s*([\d,]+)/gi, (_, n: string) => `${n.replace(/,/g, "")} ரூபாய் `);
+  for (const [pattern, replacement] of TAMIL_NATIVITY_REPLACEMENTS) {
+    out = out.replace(pattern, replacement);
+  }
+  return out.trim();
+}
+
 function normalizeTamilSpeechText(raw: string): string {
-  return String(raw || "")
-    .replace(/₹\s*([\d,]+)/g, (_, n) => `${n.replace(/,/g, "")} ரூபாய் `)
-    .replace(/[×x]\s*1\b/gi, " ஒரு பீஸ் ")
-    .replace(/[×x]\s*(\d+)/gi, " $1 பீஸ் ")
-    .replace(/YAGA\s+HOT\s+DEALS[- ]?லிருந்து/gi, "யாகா ஹாட் டீல்ஸ்ல இருந்து ")
-    .replace(/YAGA\s+HOT\s+DEALS/gi, "யாகா ஹாட் டீல்ஸ் ")
-    .replace(/Cash\s+on\s+Delivery\s*\(COD\)/gi, "கேஷ் ஆன் டெலிவரி")
-    .replace(/\bCOD\b/gi, "கேஷ் ஆன் டெலிவரி")
-    .replace(/\bUPI\b/gi, "யூ பி ஐ")
-    .replace(/\bGPay\b/gi, "ஜிபே")
-    .replace(/\bWhatsApp\b/gi, "வாட்ஸ்அப்")
-    .replace(/\bConfirm\b/gi, "கன்ஃபார்ம்")
-    .replace(/\bFree\s+Delivery\b/gi, "ஃப்ரீ டெலிவரி")
-    .replace(/['"()•*]/g, " ")
-    .replace(/\s+/g, " ")
-    .trim();
+  return convertToNativeTamilSpeechText(raw);
 }
 
 function splitBilingualSpeechSegments(
@@ -481,27 +558,11 @@ function splitBilingualSpeechSegments(
 }
 
 /**
- * Converts currency, quantities, and hyphens into natural Tamil spoken words
- * while leaving English customer/product names intact for native Indian-Tamil
- * neural pronunciation.
+ * Converts currency, quantities, brand/product English terms, and symbols into
+ * pure spoken Tamil Nadu phonetic script for authentic native Tamil pronunciation.
  */
 function prepareNativeTamilNeuralText(raw: string): string {
-  return String(raw || "")
-    .replace(/₹\s*([\d,]+)/g, (_, n) => `${n.replace(/,/g, "")} ரூபாய் `)
-    .replace(/[×x]\s*1\b/gi, " ஒரு பீஸ் ")
-    .replace(/[×x]\s*(\d+)/gi, " $1 பீஸ் ")
-    .replace(/YAGA\s+HOT\s+DEALS[- ]?லிருந்து/gi, "யாகா ஹாட் டீல்ஸ்ல இருந்து ")
-    .replace(/YAGA\s+HOT\s+DEALS/gi, "யாகா ஹாட் டீல்ஸ் ")
-    .replace(/Cash\s+on\s+Delivery\s*\(COD\)/gi, "கேஷ் ஆன் டெலிவரி")
-    .replace(/\bCOD\b/gi, "கேஷ் ஆன் டெலிவரி")
-    .replace(/\bUPI\b/gi, "யூ பி ஐ")
-    .replace(/\bGPay\b/gi, "ஜிபே")
-    .replace(/\bWhatsApp\b/gi, "வாட்ஸ்அப்")
-    .replace(/\bConfirm\b/gi, "கன்ஃபார்ம்")
-    .replace(/\bFree\s+Delivery\b/gi, "ஃப்ரீ டெலிவரி")
-    .replace(/['"()•*]/g, " ")
-    .replace(/\s+/g, " ")
-    .trim();
+  return convertToNativeTamilSpeechText(raw);
 }
 
 let cachedGcpTtsToken: { accessToken: string; expiresAt: number } | null = null;
@@ -627,11 +688,11 @@ async function synthesizeGoogleChirp3Audio(
   const voiceName =
     options.voiceName ||
     process.env.GOOGLE_CHIRP3_TAMIL_VOICE?.trim() ||
-    "ta-IN-Chirp3-HD-Kore";
+    "ta-IN-Chirp3-HD-Aoede";
   const envRate = Number(process.env.GOOGLE_CHIRP3_SPEAKING_RATE);
   const speakingRate = Math.min(
     2.0,
-    Math.max(0.75, Number.isFinite(envRate) && envRate > 0 ? envRate : options.speakingRate ?? 1.2)
+    Math.max(0.75, Number.isFinite(envRate) && envRate > 0 ? envRate : options.speakingRate ?? 1.08)
   );
   const encoding = options.audioEncoding === "LINEAR16" ? "LINEAR16" : "MP3";
 
@@ -859,9 +920,12 @@ export async function synthesizeFastTamilSpeechDataUri(
 
   const chirpVoice =
     options.voice === "ta-IN-ValluvarNeural"
-      ? "ta-IN-Chirp3-HD-Charon"
-      : process.env.GOOGLE_CHIRP3_TAMIL_VOICE?.trim() || "ta-IN-Chirp3-HD-Kore";
-  const chirpBuf = await synthesizeGoogleChirp3TamilMp3(clean, { voiceName: chirpVoice });
+      ? "ta-IN-Chirp3-HD-Fenrir"
+      : process.env.GOOGLE_CHIRP3_TAMIL_VOICE?.trim() || "ta-IN-Chirp3-HD-Aoede";
+  const chirpBuf = await synthesizeGoogleChirp3TamilMp3(clean, {
+    voiceName: chirpVoice,
+    speakingRate: 1.08,
+  });
   if (chirpBuf) {
     return {
       audioUri: `data:audio/mpeg;base64,${chirpBuf.toString("base64")}`,
@@ -872,7 +936,7 @@ export async function synthesizeFastTamilSpeechDataUri(
   const neuralBuf = await synthesizeEdgeNeuralTamilMp3(
     clean,
     options.voice || "ta-IN-PallaviNeural",
-    options.rate || "+28%"
+    options.rate || "+18%"
   );
   if (neuralBuf) {
     return {
@@ -921,13 +985,20 @@ export async function synthesizeWhatsAppTamilMp3WithEngine(
   if (!clean) return { buffer: null, engine: "none" };
 
   if (!options.skipNeural) {
-    const chirp = await synthesizeGoogleChirp3TamilMp3(clean);
+    const chirpVoice =
+      options.voice === "ta-IN-ValluvarNeural"
+        ? "ta-IN-Chirp3-HD-Fenrir"
+        : process.env.GOOGLE_CHIRP3_TAMIL_VOICE?.trim() || "ta-IN-Chirp3-HD-Aoede";
+    const chirp = await synthesizeGoogleChirp3TamilMp3(clean, {
+      voiceName: chirpVoice,
+      speakingRate: 1.08,
+    });
     if (chirp) return { buffer: chirp, engine: "google_chirp3_hd" };
 
     const neural = await synthesizeEdgeNeuralTamilMp3(
       clean,
       options.voice || "ta-IN-PallaviNeural",
-      options.rate || "+28%"
+      options.rate || "+18%"
     );
     if (neural) return { buffer: neural, engine: "edge_neural" };
   }

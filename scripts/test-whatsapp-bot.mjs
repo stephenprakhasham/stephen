@@ -104,8 +104,16 @@ function resolveFixture(target) {
   return null;
 }
 
+let lastTtsPayload = null;
 globalThis.fetch = async (url, init = {}) => {
   const target = typeof url === "string" ? url : String(url);
+  if (/texttospeech\.googleapis\.com\/v1\/text:synthesize/.test(target) && typeof init?.body === "string") {
+    try {
+      lastTtsPayload = JSON.parse(init.body);
+    } catch {
+      lastTtsPayload = null;
+    }
+  }
   networkCalls.push({ url: target, method: init?.method || "GET" });
 
   if (mediaBytesFixture && target === "https://stub.fbcdn/voice.ogg") {
@@ -1365,13 +1373,23 @@ async function testDailyReelsAutoPost(audioMixer, cloudinary, metaSocial, skills
 
   process.env.GOOGLE_CLOUD_TTS_ACCESS_TOKEN = "stub_gcp_token";
   const chirpRes = await audioMixer.synthesizeWhatsAppTamilMp3WithEngine(
-    "வணக்கம்! உங்க ஆர்டர் Confirm பண்ணலாமா?"
+    "வணக்கம்! YAGA Earbuds Offer ₹599 + Free Delivery. உங்க ஆர்டர் Confirm பண்ணலாமா?"
   );
   delete process.env.GOOGLE_CLOUD_TTS_ACCESS_TOKEN;
   check(
     "Google Cloud Chirp 3 HD synthesizes native Tamil MP3 when GCP credentials exist",
     chirpRes.engine === "google_chirp3_hd" && chirpRes.buffer?.toString("utf8") === "ID3_CHIRP3_TAMIL_MP3",
     JSON.stringify({ engine: chirpRes.engine, len: chirpRes.buffer?.length })
+  );
+  check(
+    "WhatsApp Tamil Nativity TTS uses Aoede @ 1.08x & pure phonetic Tamil script",
+    lastTtsPayload?.voice?.name === "ta-IN-Chirp3-HD-Aoede" &&
+      lastTtsPayload?.audioConfig?.speakingRate === 1.08 &&
+      /யாகா/.test(lastTtsPayload?.input?.text || "") &&
+      /இயர்பட்ஸ்/.test(lastTtsPayload?.input?.text || "") &&
+      /599 ரூபாய்/.test(lastTtsPayload?.input?.text || "") &&
+      /ஃப்ரீ டெலிவரி/.test(lastTtsPayload?.input?.text || ""),
+    JSON.stringify(lastTtsPayload)
   );
 
   const waCompat720 = reels.buildWhatsAppCompatibleReelUrl(

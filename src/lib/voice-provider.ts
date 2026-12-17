@@ -198,9 +198,9 @@ export function buildTamilGreetingPrompt(input: {
 
   const total = formatApprovedInr(input.approvedOrderTotal);
   return (
-    `வணக்கம் ${name}! யாகா ஹாட் டீல்ஸ்ல இருந்து பேசுறோங்க. ` +
-    `நீங்க ஆர்டர் பண்ணியிருக்க ${summary}, மொத்த தொகை ${total}. ` +
-    `இந்த ஆர்டரை கன்ஃபார்ம் பண்ணலாமா? ஆமாம் சொல்லுங்க, இல்லனா கேஷ் ஆன் டெலிவரி பத்தி கேளுங்க.`
+    `வணக்கம் ${name}! நம்ம யாகா ஹாட் டீல்ஸ்ல இருந்து பேசுறோங்க. ` +
+    `நீங்க ஆர்டர் பண்ணியிருக்கிற ${summary}-க்கு மொத்த ரேட் ${total} வருதுங்க. ` +
+    `இதை இப்பவே கன்ஃபார்ம் பண்ணிக்கலாமா? ஆமாம்னு சொல்லுங்க, இல்லனா கேஷ் ஆன் டெலிவரி, டெலிவரி இல்ல வேற பொருளைப் பத்தியும் தாராளமா கேளுங்க.`
   );
 }
 
@@ -452,7 +452,7 @@ export function classifyTamilCustomerReply(
       outcome: "question",
       confidence: 0.93,
       intent: "faq_cod",
-      replyTamil: `ஆமாம்! கேஷ் ஆன் டெலிவரி மற்றும் ஜிபே வசதி இருக்குங்க. பொருள் கைக்கு வந்ததும் பணம் கொடுக்கலாம். உங்க ஆர்டர்${orderTag} கன்ஃபார்ம் பண்ணலாமா?`,
+      replyTamil: `ஆமாங்க! நம்மலிட்ட கேஷ் ஆன் டெலிவரி, ஜிபே வசதி எல்லாமே இருக்குங்க. பொருள் கைக்கு வந்ததுக்கு அப்புறம் பணம் கொடுத்தா போதும். உங்க ஆர்டர்${orderTag} கன்ஃபார்ம் பண்ணிக்கலாமா?`,
       isFinal: false,
       humanHandoffRequired: false,
     };
@@ -468,7 +468,7 @@ export function classifyTamilCustomerReply(
       outcome: "question",
       confidence: 0.92,
       intent: "faq_delivery",
-      replyTamil: `பொதுவா 2 முதல் 4 நாள்ல உங்க முகவரிக்கு டெலிவரி வந்துடும். ₹499 மேல ஃப்ரீ டெலிவரி இருக்கு. இந்த ஆர்டர்${orderTag} கன்ஃபார்ம் பண்ணலாமா?`,
+      replyTamil: `கண்டிப்பா ரெண்டு முதல் நாலு நாளுக்குள்ள உங்க வீடு தேடி டெலிவரி வந்துருங்க. ₹499-க்கு மேல வாங்குனா ஃப்ரீ டெலிவரியும் உண்டுங்க. இந்த ஆர்டர்${orderTag} கன்ஃபார்ம் பண்ணலாமா?`,
       isFinal: false,
       humanHandoffRequired: false,
     };
@@ -480,12 +480,12 @@ export function classifyTamilCustomerReply(
       /(விலை|எவ்வளவு|மொத்தம்|என்ன பொருள்|ஆர்டர் விவரம்|முகவரி|பின்கோடு|பிரைஸ்|டோட்டல்)/,
     ])
   ) {
-    const addrNote = orderCtx?.customerAddress ? ` முகவரி: ${orderCtx.customerAddress}.` : "";
+    const addrNote = orderCtx?.customerAddress ? ` அட்ரஸ்: ${orderCtx.customerAddress}.` : "";
     return {
       outcome: "question",
       confidence: 0.92,
       intent: "faq_order_details",
-      replyTamil: `உங்க ஆர்டர்${orderTag}.${addrNote} இத கன்ஃபார்ம் பண்ணலாமா?`,
+      replyTamil: `உங்க ஆர்டர் விவரம்${orderTag}.${addrNote} இதை கன்ஃபார்ம் பண்ணிக்கலாமாங்க?`,
       isFinal: false,
       humanHandoffRequired: false,
     };
@@ -501,7 +501,7 @@ export function classifyTamilCustomerReply(
       outcome: "question",
       confidence: 0.9,
       intent: "faq_return_warranty",
-      replyTamil: `எல்லா பொருட்களும் 100% தரம் செக் பண்ணி அனுப்புறோங்க. 3 நாள் ரிட்டர்ன் வசதி இருக்கு. உங்க ஆர்டர்${orderTag} கன்ஃபார்ம் பண்ணலாமா?`,
+      replyTamil: `கொஞ்சம் கூட யோசிக்க வேண்டாங்க! எல்லாப் பொருளும் பக்காவா தரம் செக் பண்ணி அனுப்புறோம், மூணு நாள் ரிட்டர்ன் வசதியும் இருக்குங்க. உங்க ஆர்டர்${orderTag} கன்ஃபார்ம் பண்ணலாமா?`,
       isFinal: false,
       humanHandoffRequired: false,
     };
@@ -518,7 +518,7 @@ export function classifyTamilCustomerReply(
       confidence: 0.95,
       intent: "order_confirmed",
       replyTamil:
-        "ரொம்ப நன்றிங்க! உங்க ஆர்டர் கன்ஃபார்ம் ஆயிடுச்சு. விவரம் வாட்ஸ்அப்ல அனுப்புறோம். நன்றி!",
+        "ரொம்ப நன்றிங்க! உங்க ஆர்டர் பக்காவா கன்ஃபார்ம் ஆயிடுச்சுங்க. முழு விவரத்தை உடனே வாட்ஸ்அப்ல அனுப்புறோம். நன்றிங்க!",
       isFinal: true,
       humanHandoffRequired: false,
     };
