@@ -1643,14 +1643,14 @@ if (window.self === window.top) {
                 </select>
               </label>
             </div>
-            <div style="display:grid;gap:8px;padding:12px;border-radius:10px;background:#faf8f4;border:1px dashed #e6ddd2;font-size:12px">
+            <div style="display:grid;gap:8px;padding:12px;border-radius:10px;background:#faf8f4;border:1px dashed #e6ddd2;font-size:12px;min-width:0;overflow:hidden">
               <b>🎵 Multi-Song Cloudinary Playlist (Direct Upload · Multiple .mp3 / .wav Files):</b>
-              <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center">
-                <input id="reelAudioFile" type="file" accept="audio/*" multiple style="flex:1;min-width:180px">
-                <button type="button" id="reelAudioUploadBtn" class="btn-secondary" style="padding:7px 12px;font-size:12px">Upload to Playlist</button>
+              <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;min-width:0">
+                <input id="reelAudioFile" type="file" accept="audio/*" multiple style="flex:1;min-width:0;max-width:100%">
+                <button type="button" id="reelAudioUploadBtn" class="btn-secondary" style="padding:7px 12px;font-size:12px;white-space:nowrap">Upload to Playlist</button>
               </div>
               <span id="reelCustomAudioStatus" style="color:#6f6b70"></span>
-              <div id="reelSongPlaylist" style="display:grid;gap:6px;margin-top:4px"></div>
+              <div id="reelSongPlaylist" style="display:grid;gap:8px;margin-top:4px;min-width:0"></div>
             </div>
             <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:4px">
               <button type="submit" id="reelSaveBtn" class="admin-action" style="width:100%">💾 Save Settings</button>
@@ -3726,16 +3726,16 @@ function renderReelSongPlaylist(songs, pinnedId){
   box.innerHTML = reelsSongsCache.map(s=>{
     const isPinned = pinnedId && (pinnedId === s.id || pinnedId === s.publicId);
     const dur = s.durationSec ? ` · ${s.durationSec}s` : "";
-    return `<div style="display:flex;justify-content:space-between;align-items:center;gap:8px;padding:7px 9px;border-radius:8px;background:#fff;border:1px solid ${s.active?"#d1fae5":"#e5e7eb"}">` +
-      `<div style="min-width:0;flex:1">` +
-        `<div style="font-weight:700;color:#111827;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${esc(s.title)}${esc(dur)} ${isPinned?'<span style="color:#d97706">★ Pinned</span>':''}</div>` +
-        `<audio src="${esc(s.secureUrl)}" controls preload="none" style="width:100%;height:28px;margin-top:4px"></audio>` +
+    return `<div style="display:grid;gap:6px;padding:9px 10px;border-radius:9px;background:#fff;border:1px solid ${isPinned?"#f59e0b":(s.active?"#86efac":"#e5e7eb")};min-width:0">` +
+      `<div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;min-width:0">` +
+        `<div style="font-weight:700;color:#111827;min-width:0;flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${esc(s.title)}${esc(dur)} ${isPinned?'<span style="color:#d97706">★ Pinned</span>':''}</div>` +
+        `<div style="display:flex;gap:5px;flex-shrink:0;flex-wrap:wrap">` +
+          `<button type="button" class="btn-secondary" data-pin-song="${esc(s.id)}" style="padding:4px 9px;font-size:11px;min-height:28px;${isPinned?"background:#fef3c7;border-color:#f59e0b;color:#92400e":""}">${isPinned?"★ Pinned":"📌 Pin"}</button>` +
+          `<button type="button" class="btn-secondary" data-toggle-song="${esc(s.id)}" data-next-active="${s.active?"0":"1"}" style="padding:4px 9px;font-size:11px;min-height:28px;${s.active?"background:#dcfce7;border-color:#86efac;color:#166534":""}">${s.active?"Active":"Paused"}</button>` +
+          `<button type="button" class="btn-secondary" data-del-song="${esc(s.id)}" style="padding:4px 9px;font-size:11px;min-height:28px;color:#dc2626;border-color:#fecaca">Del</button>` +
+        `</div>` +
       `</div>` +
-      `<div style="display:flex;gap:5px;flex-wrap:wrap">` +
-        `<button type="button" class="btn-secondary" data-pin-song="${esc(s.id)}" style="padding:4px 8px;font-size:11px">${isPinned?"Pinned":"Pin"}</button>` +
-        `<button type="button" class="btn-secondary" data-toggle-song="${esc(s.id)}" data-next-active="${s.active?"0":"1"}" style="padding:4px 8px;font-size:11px">${s.active?"Active":"Paused"}</button>` +
-        `<button type="button" class="btn-secondary" data-del-song="${esc(s.id)}" style="padding:4px 8px;font-size:11px;color:#dc2626">Del</button>` +
-      `</div>` +
+      `<audio src="${esc(s.secureUrl)}" controls preload="none" style="width:100%;max-width:100%;height:32px;display:block"></audio>` +
     `</div>`;
   }).join("");
 

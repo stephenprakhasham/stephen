@@ -682,11 +682,12 @@ export function buildFallbackReelCaption(candidate: ReelCandidate): string {
       : `🔥 Special Price: ₹${candidate.price}`
     : "🔥 Today's Featured YAGA Offer!";
 
+  const detailLine = (candidate.subtitle || candidate.title || "").trim().slice(0, 120);
   return [
     `✨ ${candidate.title}`,
     `இன்றைய சிறப்பு சலுகை — YAGA'S MART!`,
     priceText,
-    candidate.subtitle ? `📦 ${candidate.subtitle.slice(0, 120)}` : "",
+    detailLine ? `📦 ${detailLine}` : "",
     `🛒 Order now: ${candidate.linkUrl}`,
     `📲 WhatsApp Order: ${STORE_PHONE}`,
     `#YagasMart #YagaGroup #DindigulShopping #TamilNaduDeals #DailyOffer #${candidate.category.replace(/[^a-zA-Z0-9]/g, "") || "HotDeals"}`,
@@ -697,54 +698,10 @@ export function buildFallbackReelCaption(candidate: ReelCandidate): string {
 
 export async function generateReelCaption(
   candidate: ReelCandidate,
-  dryRun = false
+  _dryRun = false
 ): Promise<string> {
-  const apiKey = process.env.GEMINI_API_KEY?.trim();
-  if (dryRun || !apiKey) {
-    return buildFallbackReelCaption(candidate);
-  }
-
-  try {
-    const prompt = [
-      "Write a crisp, high-converting Instagram/Facebook Reels caption in natural Tamil + English mix for YAGA'S MART (Sendurai, Dindigul).",
-      "Use strictly the exact facts provided below. Do not invent prices or stock counts.",
-      `Product/Banner Title: ${candidate.title}`,
-      `Category: ${candidate.category}`,
-      `Shop: ${candidate.shop === "wholesale" ? "YAGA Wholesale" : "YAGA'S MART Hot Deals"}`,
-      candidate.price ? `Offer Price: Rs.${candidate.price}` : "",
-      candidate.mrp && candidate.price && candidate.mrp > candidate.price
-        ? `MRP: Rs.${candidate.mrp}`
-        : "",
-      candidate.subtitle ? `Details: ${candidate.subtitle}` : "",
-      `Website Link: ${candidate.linkUrl}`,
-      `WhatsApp Order Number: ${STORE_PHONE}`,
-      "Include 4-6 relevant Tamil/India shopping hashtags at the end. Keep total under 700 characters.",
-    ]
-      .filter(Boolean)
-      .join("\n");
-
-    const res = await fetch(
-      `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash-lite:generateContent?key=${encodeURIComponent(
-        apiKey
-      )}`,
-      {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          contents: [{ role: "user", parts: [{ text: prompt }] }],
-          generationConfig: { temperature: 0.4, maxOutputTokens: 320 },
-        }),
-      }
-    );
-    if (!res.ok) return buildFallbackReelCaption(candidate);
-    const data = (await res.json()) as {
-      candidates?: Array<{ content?: { parts?: Array<{ text?: string }> } }>;
-    };
-    const text = data.candidates?.[0]?.content?.parts?.[0]?.text?.trim();
-    return text || buildFallbackReelCaption(candidate);
-  } catch {
-    return buildFallbackReelCaption(candidate);
-  }
+  // Always return the exact structured Tamil + English offer card format requested by YAGA'S MART
+  return buildFallbackReelCaption(candidate);
 }
 
 export function getMetaSocialStatus() {
@@ -1235,20 +1192,26 @@ export async function stitchDailyReel(
   const waPresetUrl = buildWhatsAppCompatibleReelUrl(finalVideoUrl, false);
   let waVideoUrl: string | undefined = waPresetUrl || undefined;
   if (!skipCloudinary && waPresetUrl && waPresetUrl !== finalVideoUrl) {
-    // Bake a static 720p H.264 Baseline 3.0 MP4 asset on Cloudinary during stitch
-    // so Step 3 (publish) downloads static CDN bytes in ~2s with zero 131053 errors.
-    const waStamp = Date.now().toString(36);
-    const waUp = await uploadVideoToCloudinary(
-      waPresetUrl,
-      `wa_${basePrepared.candidate.shop}_${basePrepared.candidate.id}_${waStamp}`,
-      { folder: "yaga-reels-master", dryRun: false, config: cloudinary }
-    ).catch(() => null);
-    if (waUp?.ok && waUp.secureUrl) {
-      waVideoUrl = waUp.secureUrl;
-    } else {
-      await fetch(waPresetUrl, { method: "HEAD", signal: AbortSignal.timeout(30000) }).catch(
-        () => null
-      );
+    // Download the transcoded 720p Baseline 3.0 MP4 bytes right inside Step 2 (stitch)
+    // and upload that static binary to Cloudinary so Step 3 (publish) gets instant <2s CDN bytes.
+    try {
+      const waFetch = await fetch(waPresetUrl, { signal: AbortSignal.timeout(40000) });
+      if (waFetch.ok) {
+        const waBuf = Buffer.from(await waFetch.arrayBuffer());
+        if (waBuf.byteLength > 0 && !isMp4HighProfile(waBuf)) {
+          const waStamp = Date.now().toString(36);
+          const waUp = await uploadVideoToCloudinary(
+            waBuf,
+            `wa_${basePrepared.candidate.shop}_${basePrepared.candidate.id}_${waStamp}`,
+            { folder: "yaga-reels-master", dryRun: false, config: cloudinary }
+          ).catch(() => null);
+          if (waUp?.ok && waUp.secureUrl) {
+            waVideoUrl = waUp.secureUrl;
+          }
+        }
+      }
+    } catch {
+      // waVideoUrl remains waPresetUrl fallback for Step 3
     }
   }
 
