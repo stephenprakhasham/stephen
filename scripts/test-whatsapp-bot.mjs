@@ -1477,6 +1477,39 @@ async function testDailyReelsAutoPost(audioMixer, cloudinary, metaSocial, skills
       afterMale.voiceName === "tamil_female",
     JSON.stringify({ afterFemale, afterMale })
   );
+
+  await reels.saveCustomReelQueue({
+    id: "cq_single_img_test",
+    customTitle: "Single Custom Necklace",
+    customPrice: 499,
+    customCategory: "Jewels",
+    media: [
+      {
+        id: "img_only_1",
+        type: "image",
+        url: "https://res.cloudinary.com/demo/image/upload/custom_only_one.jpg",
+        title: "Single Custom Necklace",
+      },
+    ],
+    createdAt: Date.now(),
+  });
+  const singleJobRes = await reels.buildStudioRenderJob({ dryRun: false, includeVoicePcm: false });
+  await reels.saveCustomReelQueue(null);
+  check(
+    "Hybrid Studio with 1 uploaded image keeps showcase length = 1 without adding extra catalog images",
+    Boolean(
+      singleJobRes.ok &&
+        singleJobRes.job &&
+        singleJobRes.job.showcase.length === 1 &&
+        singleJobRes.job.showcase[0].imageUrl === "https://res.cloudinary.com/demo/image/upload/custom_only_one.jpg" &&
+        singleJobRes.job.candidate.imageUrl === "https://res.cloudinary.com/demo/image/upload/custom_only_one.jpg"
+    ),
+    JSON.stringify({
+      ok: singleJobRes.ok,
+      len: singleJobRes.job?.showcase?.length,
+      imgs: singleJobRes.job?.showcase?.map((s) => s.imageUrl),
+    })
+  );
 }
 
 // ---------------------------------------------------------------------------
