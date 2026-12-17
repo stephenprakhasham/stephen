@@ -1552,7 +1552,7 @@ if (window.self === window.top) {
             <label style="display:grid;gap:4px;font-size:13px;font-weight:700">
               <span>WhatsApp 6:00 AM Delivery</span>
               <select id="reelWaMode">
-                <option value="owner_forward">Send MP4 to Owner WhatsApp (Tap Forward → Status)</option>
+                <option value="owner_forward">Send Playable MP4 Video to Owner WhatsApp</option>
                 <option value="active_24h">Owner + Active 24h Window Customers (₹0)</option>
                 <option value="none">Do Not Send on WhatsApp</option>
               </select>
@@ -1652,18 +1652,22 @@ if (window.self === window.top) {
               <span id="reelCustomAudioStatus" style="color:#6f6b70"></span>
               <div id="reelSongPlaylist" style="display:grid;gap:6px;margin-top:4px"></div>
             </div>
-            <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:4px">
-              <button type="submit" id="reelSaveBtn" class="admin-action">Save Settings</button>
-              <button type="button" id="reelDryRunBtn" class="btn-secondary">Test 30s Dry-Run</button>
-              <button type="button" id="reelRunNowBtn" class="admin-action" style="background:linear-gradient(110deg,#16a34a,#15803d)!important">Generate &amp; Post 30s Reel Now</button>
-              <button type="button" id="reelDispatchWorkerBtn" class="btn-secondary hidden">⚡ Run Motion Studio Worker</button>
-              <button type="button" id="reelFinalizeIgBtn" class="btn-secondary hidden">Finalize Pending IG</button>
+            <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:4px">
+              <button type="submit" id="reelSaveBtn" class="admin-action" style="width:100%">💾 Save Settings</button>
+              <button type="button" id="reelDryRunBtn" class="btn-secondary" style="width:100%">🧪 Test 30s Dry-Run</button>
             </div>
           </form>
           <div class="reel-card">
-            <div style="display:flex;justify-content:space-between;align-items:center;gap:8px">
-              <strong style="font-size:15px">👀 Next 6:00 AM Reel Preview</strong>
+            <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap">
+              <strong style="font-size:15px">🚀 Instant Publish &amp; 6:00 AM Preview</strong>
               <button type="button" id="reelRefreshBtn" class="btn-secondary" style="padding:6px 10px;font-size:12px">↻ Refresh</button>
+            </div>
+            <div style="display:grid;gap:8px;padding:10px;border-radius:10px;background:#f0fdf4;border:1px solid #86efac">
+              <button type="button" id="reelRunNowBtn" class="admin-action" style="width:100%;padding:12px 16px;font-size:14px;font-weight:800;background:linear-gradient(110deg,#16a34a,#15803d)!important">🚀 Generate &amp; Post 30s Reel Now</button>
+              <div style="display:flex;gap:8px;flex-wrap:wrap">
+                <button type="button" id="reelDispatchWorkerBtn" class="btn-secondary hidden" style="flex:1">⚡ Run Motion Studio Worker</button>
+                <button type="button" id="reelFinalizeIgBtn" class="btn-secondary hidden" style="flex:1">Finalize Pending IG</button>
+              </div>
             </div>
             <div id="reelsNextPreview" style="font-size:13px;color:#6f6b70">Loading preview…</div>
             <div style="padding:10px;border-radius:10px;background:#f8fafc;border:1px solid #e2e8f0;font-size:12px;color:#334155;line-height:1.55">

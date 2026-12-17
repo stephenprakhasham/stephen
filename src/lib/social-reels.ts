@@ -1232,11 +1232,24 @@ export async function stitchDailyReel(
 
   const finalVideoUrl =
     !skipCloudinary && uploadRes.secureUrl ? uploadRes.secureUrl : transformUrl;
-  const waVideoUrl = buildWhatsAppCompatibleReelUrl(finalVideoUrl, false) || undefined;
-  if (!skipCloudinary && waVideoUrl && waVideoUrl !== finalVideoUrl) {
-    await fetch(waVideoUrl, { method: "HEAD", signal: AbortSignal.timeout(15000) }).catch(
-      () => null
-    );
+  const waPresetUrl = buildWhatsAppCompatibleReelUrl(finalVideoUrl, false);
+  let waVideoUrl: string | undefined = waPresetUrl || undefined;
+  if (!skipCloudinary && waPresetUrl && waPresetUrl !== finalVideoUrl) {
+    // Bake a static 720p H.264 Baseline 3.0 MP4 asset on Cloudinary during stitch
+    // so Step 3 (publish) downloads static CDN bytes in ~2s with zero 131053 errors.
+    const waStamp = Date.now().toString(36);
+    const waUp = await uploadVideoToCloudinary(
+      waPresetUrl,
+      `wa_${basePrepared.candidate.shop}_${basePrepared.candidate.id}_${waStamp}`,
+      { folder: "yaga-reels-master", dryRun: false, config: cloudinary }
+    ).catch(() => null);
+    if (waUp?.ok && waUp.secureUrl) {
+      waVideoUrl = waUp.secureUrl;
+    } else {
+      await fetch(waPresetUrl, { method: "HEAD", signal: AbortSignal.timeout(30000) }).catch(
+        () => null
+      );
+    }
   }
 
   const finalized: PreparedReel = {
@@ -1422,11 +1435,11 @@ async function sendReelViaWhatsApp(
     const MAX_WA_BYTES = 15.5 * 1024 * 1024;
     for (const candUrl of waCandidates) {
       try {
-        const vidRes = await fetch(candUrl, { signal: AbortSignal.timeout(25000) });
+        const vidRes = await fetch(candUrl, { signal: AbortSignal.timeout(38000) });
         if (!vidRes.ok) continue;
         const buf = Buffer.from(await vidRes.arrayBuffer());
         if (buf.byteLength === 0 || buf.byteLength > MAX_WA_BYTES) continue;
-        // Skip raw 1080p High-Profile MP4 if we still have transcoded candidates
+        // Skip raw High-Profile (avcC profile 100) MP4 so Meta media scrutiny never returns 131053
         if (isMp4HighProfile(buf) && candUrl === prepared.videoUrl && waCandidates.length > 1) {
           continue;
         }
@@ -1435,7 +1448,7 @@ async function sendReelViaWhatsApp(
           uploadedMime,
           "yaga-6am-reel.mp4",
           dryRun,
-          25000
+          30000
         );
         if (up.ok && up.mediaId && !up.skipped) {
           uploadedMediaId = up.mediaId;
