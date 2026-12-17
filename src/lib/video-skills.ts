@@ -326,11 +326,18 @@ export function selectVideoEditingSkill(
 
   if (!chosenId) {
     const hay = `${input.title} ${input.category}`.toLowerCase();
+    const hasHistoryArray = Array.isArray(input.recentSkillIds);
+    const recent = new Set((input.recentSkillIds || []).filter(Boolean));
+    const pickFromPool = (pool: Array<Exclude<VideoEditingSkillId, "auto" | "random">>) => {
+      const fresh = pool.filter((id) => !recent.has(id));
+      const candidatesPool = fresh.length > 0 ? fresh : pool.filter((id) => id !== input.recentSkillIds?.[0]);
+      const finalPool = candidatesPool.length > 0 ? candidatesPool : pool;
+      return finalPool[Math.floor(Math.random() * finalPool.length)] || finalPool[0];
+    };
+
     if (input.hasCustomVideo) {
-      chosenId = input.recentSkillIds?.includes("velocity_beat_freeze")
-        ? "depth_kinetic_poster"
-        : "velocity_beat_freeze";
-      selectionReason = "Matched uploaded AI video clip with Velocity Speed-Ramp / Depth Poster";
+      chosenId = pickFromPool(["velocity_beat_freeze", "depth_kinetic_poster", "glass_3d_orbit", "analog_luxury_halation"]);
+      selectionReason = `Matched uploaded AI video clip (${chosenId})`;
     } else if (input.shop === "wholesale") {
       chosenId = "wholesale_catalogue";
       selectionReason = "Matched Wholesale B2B catalogue mode";
@@ -339,26 +346,57 @@ export function selectVideoEditingSkill(
         hay
       )
     ) {
-      chosenId = "tech_macro_grid";
-      selectionReason = "Matched Gadgets / Mobile Accessories category";
+      if (hasHistoryArray) {
+        chosenId = pickFromPool(["glass_3d_orbit", "depth_kinetic_poster", "cyber_glitch_trailerslam", "tech_macro_grid"]);
+        selectionReason = `Auto AI Director (Tech/Gadget rotation: ${chosenId})`;
+      } else {
+        chosenId = "tech_macro_grid";
+        selectionReason = "Matched Gadgets / Mobile Accessories category";
+      }
     } else if (
       /(bangle|jhumka|earring|jewel|necklace|saree|silk|chain|ring|bracelet|anklet|beauty|gold|festive|gift)/i.test(
         hay
       )
     ) {
-      chosenId = "luxury_velvet";
-      selectionReason = "Matched Jewellery / Lifestyle luxury showcase";
+      if (hasHistoryArray) {
+        chosenId = pickFromPool(["analog_luxury_halation", "depth_kinetic_poster", "hollywood_golden_slowmo", "luxury_velvet"]);
+        selectionReason = `Auto AI Director (Jewellery/Luxury rotation: ${chosenId})`;
+      } else {
+        chosenId = "luxury_velvet";
+        selectionReason = "Matched Jewellery / Lifestyle luxury showcase";
+      }
     } else if (/(rc|remote|car|helicopter|drone|toy|kids|laser|aircraft|racing|stunt)/i.test(hay)) {
-      chosenId = "neon_hyper_cut";
-      selectionReason = "Matched RC Toys / High-Energy gadget category";
+      if (hasHistoryArray) {
+        chosenId = pickFromPool(["velocity_beat_freeze", "imax_anamorphic_blockbuster", "cyber_glitch_trailerslam", "neon_hyper_cut"]);
+        selectionReason = `Auto AI Director (Action/Toy rotation: ${chosenId})`;
+      } else {
+        chosenId = "neon_hyper_cut";
+        selectionReason = "Matched RC Toys / High-Energy gadget category";
+      }
     } else if (discountPct >= 35 || input.kind === "banner") {
-      chosenId = "mega_flash_urgency";
-      selectionReason = discountPct >= 35
-        ? `High ${discountPct}% discount triggered Mega Flash Urgency`
-        : "Promotional banner triggered Mega Flash Urgency";
+      if (hasHistoryArray) {
+        chosenId = pickFromPool(["velocity_beat_freeze", "depth_kinetic_poster", "mega_flash_urgency", "imax_anamorphic_blockbuster"]);
+        selectionReason = `Auto AI Director (Mega Offer rotation: ${chosenId})`;
+      } else {
+        chosenId = "mega_flash_urgency";
+        selectionReason = discountPct >= 35
+          ? `High ${discountPct}% discount triggered Mega Flash Urgency`
+          : "Promotional banner triggered Mega Flash Urgency";
+      }
     } else {
-      chosenId = "neon_hyper_cut";
-      selectionReason = "Default high-retention fast-cut promo style";
+      if (hasHistoryArray) {
+        chosenId = pickFromPool([
+          "depth_kinetic_poster",
+          "velocity_beat_freeze",
+          "glass_3d_orbit",
+          "analog_luxury_halation",
+          "neon_hyper_cut",
+        ]);
+        selectionReason = `Auto AI Director (Trending viral rotation: ${chosenId})`;
+      } else {
+        chosenId = "neon_hyper_cut";
+        selectionReason = "Default high-retention fast-cut promo style";
+      }
     }
   }
 
