@@ -1320,7 +1320,21 @@ async function testDailyReelsAutoPost(audioMixer, cloudinary, metaSocial, skills
     kind: "product",
     hasCustomVideo: true,
   });
-  checkEqual("Custom AI video selects velocity_beat_freeze skill", skCustomVid.id, "velocity_beat_freeze");
+  check(
+    "Custom AI video auto-selects a new viral skill",
+    ["velocity_beat_freeze", "depth_kinetic_poster", "glass_3d_orbit", "analog_luxury_halation"].includes(skCustomVid.id),
+    JSON.stringify(skCustomVid.id)
+  );
+
+  const skAutoTech = skills.selectVideoEditingSkill({
+    title: "Fast Type-C Charger",
+    category: "Chargers",
+    shop: "hot_deals",
+    kind: "product",
+    skillOverride: "auto",
+    recentSkillIds: ["tech_macro_grid", "cyber_glitch_trailerslam", "depth_kinetic_poster"],
+  });
+  checkEqual("Auto AI Director rotates Tech products into new Glass 3D Orbit skill", skAutoTech.id, "glass_3d_orbit");
 
   const tanglishNoLoc = audioMixer.buildFallbackVoiceScript({ title: "Smart Watch", category: "Tech", shop: "hot_deals", price: 499, mrp: 999 }, []);
   const tamilNoLoc = audioMixer.buildNativeTamilReelScript({ title: "Smart Watch", category: "Tech", shop: "hot_deals", price: 499, mrp: 999 }, []);

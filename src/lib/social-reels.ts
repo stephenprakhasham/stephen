@@ -1004,7 +1004,7 @@ export async function prepareDailyReel(
 
   const recentSkillIds = history
     .filter((h) => !h.dryRun && h.skillId)
-    .slice(0, 3)
+    .slice(0, 6)
     .map((h) => h.skillId as string);
   const skill: SelectedVideoSkill = selectVideoEditingSkill({
     title: candidate.title,
@@ -1929,7 +1929,7 @@ export async function buildStudioRenderJob(
 
   const recentSkillIds = history
     .filter((h) => !h.dryRun && h.skillId)
-    .slice(0, 3)
+    .slice(0, 6)
     .map((h) => h.skillId as string);
   const customImages = (customQueue?.media || []).filter((m) => m.type === "image");
   const hasCustomVideo = (customQueue?.media || []).some((m) => m.type === "video");
