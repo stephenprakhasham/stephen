@@ -71,6 +71,15 @@ function installStubFetch() {
       };
     }
 
+    if (/custom_vision_poster\.jpg/.test(target)) {
+      return {
+        ok: true,
+        status: 200,
+        headers: { get: () => "image/jpeg" },
+        arrayBuffer: async () => Uint8Array.from(Buffer.from("FAKE_JPEG_BYTES")).buffer,
+      };
+    }
+
     if (/texttospeech\.googleapis\.com\/v1\/text:synthesize/.test(target)) {
       if (stubScenario === "chirp_ok") {
         return {
@@ -84,6 +93,31 @@ function installStubFetch() {
     }
 
     if (/generativelanguage\.googleapis\.com/.test(target)) {
+      if (stubScenario === "vision_ok") {
+        return {
+          ok: true,
+          status: 200,
+          json: async () => ({
+            candidates: [
+              {
+                content: {
+                  parts: [
+                    {
+                      text: JSON.stringify({
+                        visualProductName: "Royal Pearl Jhumka Combo",
+                        visualDetails: "Golden finish traditional earrings with pearl drops",
+                        printedOfferPrice: 299,
+                        spokenCategory: "Jewellery",
+                      }),
+                    },
+                  ],
+                },
+              },
+            ],
+          }),
+          text: async () => "",
+        };
+      }
       if (stubScenario === "chirp_fail_gemini_ok") {
         const pcm = Buffer.alloc(64, 7).toString("base64");
         return {
@@ -232,13 +266,22 @@ async function runOfflineMatrix(audioMixer, reels) {
   checkEqual("Worker relay synthesizes Chirp 3 HD via Vercel when local GCP JSON absent", relayRes?.engine, "google_chirp3_hd");
   checkEqual("Worker relay returns MP3", relayRes?.format, "mp3");
 
-  console.log("\n[4] Native Tamil Script Safety (No MRP Mentioned)");
+  console.log("\n[4] Native Tamil Script Safety & Gemini Vision Inspection");
   const script = audioMixer.buildNativeTamilReelScript(
     { title: "LED Couples Tree", category: "Gifts", shop: "hot_deals", price: 470, mrp: 999 },
     []
   );
   check("Script includes offer price 470", script.includes("470"), script);
   check("Script excludes MRP 999", !script.includes("999") && !/MRP/i.test(script), script);
+
+  stubScenario = "vision_ok";
+  const visionRes = await audioMixer.analyzeReelImageWithGeminiVision(
+    "https://res.cloudinary.com/demo/image/upload/custom_vision_poster.jpg",
+    {}
+  );
+  checkEqual("Vision extracts exact product name from image", visionRes?.visualProductName, "Royal Pearl Jhumka Combo");
+  checkEqual("Vision extracts printed offer price from image", visionRes?.printedOfferPrice, 299);
+  check("Vision extracts visual details for script", Boolean(visionRes?.visualDetails?.includes("pearl drops")));
 }
 
 async function runLiveMatrix(audioMixer, reels) {

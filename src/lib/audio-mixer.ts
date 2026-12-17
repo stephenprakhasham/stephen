@@ -16,9 +16,120 @@ export interface ScriptProductSummary {
   shop: "hot_deals" | "wholesale";
   price?: number;
   mrp?: number;
+  visualDetails?: string;
+}
+
+export interface ReelVisionAnalysis {
+  visualProductName?: string;
+  visualDetails?: string;
+  printedOfferPrice?: number;
+  spokenCategory?: string;
 }
 
 const STORE_PHONE_SPEECH = "97876 08569";
+
+/**
+ * Inspects a product photo or promotional flyer with Gemini Vision so voiceover
+ * describes the actual visible product(s), features, and printed offer price
+ * instead of generating generic blind boilerplate.
+ */
+export async function analyzeReelImageWithGeminiVision(
+  imageUrl: string,
+  hint: { titleHint?: string; categoryHint?: string } = {},
+  dryRun = false
+): Promise<ReelVisionAnalysis | null> {
+  const cleanUrl = String(imageUrl || "").trim();
+  const apiKey = process.env.GEMINI_API_KEY?.trim();
+  if (dryRun || !apiKey || !cleanUrl.startsWith("http")) return null;
+
+  try {
+    const imgRes = await fetch(cleanUrl, { signal: AbortSignal.timeout(9000) });
+    if (!imgRes.ok) return null;
+    const rawMime = (imgRes.headers.get("content-type") || "image/jpeg").split(";")[0].trim().toLowerCase();
+    const mimeType = rawMime.startsWith("image/") ? rawMime : "image/jpeg";
+    const bytes = Buffer.from(await imgRes.arrayBuffer());
+    if (!bytes.length || bytes.byteLength > 8 * 1024 * 1024) return null;
+
+    const hintBlock = [
+      hint.titleHint ? `Catalog/Form title hint (verify visually against image): ${hint.titleHint}` : "",
+      hint.categoryHint ? `Category hint: ${hint.categoryHint}` : "",
+    ]
+      .filter(Boolean)
+      .join("\n");
+
+    const prompt = [
+      "Inspect this product image / offer poster for an Indian e-commerce Reel.",
+      "Identify strictly what is visually present in the image (do NOT guess unseen items or invent prices).",
+      hintBlock,
+      "Return valid JSON ONLY with these keys:",
+      '{ "visualProductName": "concise exact product name visible in image", "visualDetails": "1 short factual sentence describing items/colors/features visible (max 20 words)", "printedOfferPrice": number or null (if a selling/offer price is clearly printed on the image, NOT MRP; else null), "spokenCategory": "short category like Electronics, Jewellery, Gift, Home Care, Fashion" }',
+    ]
+      .filter(Boolean)
+      .join("\n");
+
+    const res = await fetch(
+      `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash-lite:generateContent?key=${encodeURIComponent(
+        apiKey
+      )}`,
+      {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        signal: AbortSignal.timeout(10000),
+        body: JSON.stringify({
+          contents: [
+            {
+              role: "user",
+              parts: [
+                { inlineData: { mimeType, data: bytes.toString("base64") } },
+                { text: prompt },
+              ],
+            },
+          ],
+          generationConfig: {
+            temperature: 0.1,
+            maxOutputTokens: 220,
+            responseMimeType: "application/json",
+          },
+        }),
+      }
+    );
+    if (!res.ok) return null;
+    const data = (await res.json()) as {
+      candidates?: Array<{ content?: { parts?: Array<{ text?: string }> } }>;
+    };
+    const rawJson = data.candidates?.[0]?.content?.parts?.[0]?.text?.trim();
+    if (!rawJson) return null;
+    const cleaned = rawJson.replace(/^```(?:json)?\s*|\s*```$/g, "").trim();
+    const parsed = JSON.parse(cleaned) as {
+      visualProductName?: unknown;
+      visualDetails?: unknown;
+      printedOfferPrice?: unknown;
+      spokenCategory?: unknown;
+    };
+    const priceNum = Number(parsed.printedOfferPrice);
+    const printedOfferPrice =
+      Number.isFinite(priceNum) && priceNum > 0 && priceNum < 500000
+        ? Math.round(priceNum)
+        : undefined;
+    return {
+      visualProductName:
+        typeof parsed.visualProductName === "string" && parsed.visualProductName.trim()
+          ? parsed.visualProductName.trim().slice(0, 90)
+          : undefined,
+      visualDetails:
+        typeof parsed.visualDetails === "string" && parsed.visualDetails.trim()
+          ? parsed.visualDetails.trim().slice(0, 160)
+          : undefined,
+      printedOfferPrice,
+      spokenCategory:
+        typeof parsed.spokenCategory === "string" && parsed.spokenCategory.trim()
+          ? parsed.spokenCategory.trim().slice(0, 40)
+          : undefined,
+    };
+  } catch {
+    return null;
+  }
+}
 
 export function buildFallbackVoiceScript(
   hero: ScriptProductSummary,
@@ -72,16 +183,84 @@ export function buildNativeTamilReelScript(
     .join(", ");
 
   const shopLabel = hero.shop === "wholesale" ? "யாகா ஹோல்சேல்" : "யாகாஸ் மார்ட்";
+  const detailLine = hero.visualDetails
+    ? `${hero.visualDetails.replace(/[^\w\s\u0B80-\u0BFF&+.,'-]/g, " ").trim()}.`
+    : `சூப்பர் குவாலிட்டி! ஸ்டாக் முடியறதுக்குள்ள`;
 
   return [
     `ஹலோ ஃப்ரெண்ட்ஸ்! இன்னைக்கு டிரெண்டிங் ஆஃபர் மிஸ் பண்ணிடாதீங்க!`,
     `நம்ம ${shopLabel}-ல இப்போ ${cleanTitle}, ${pricePart}`,
-    `சூப்பர் குவாலிட்டி! ஸ்டாக் முடியறதுக்குள்ள`,
+    detailLine,
     extraNames ? `அதோட ${extraNames} எல்லாம் சூப்பர் ரேட்ல ரெடி ஸ்டாக்கில் இருக்கு!` : "",
     `கேஷ் ஆன் டெலிவரி வசதியோட உடனே நம்ம வாட்ஸ்அப் நம்பர் ${STORE_PHONE_SPEECH}-ல ஆர்டர் பண்ணுங்க!`,
   ]
     .filter(Boolean)
     .join(" ");
+}
+
+/**
+ * Generates an energetic, visually grounded spoken Tamil-script Reels voiceover
+ * for Google Cloud Chirp 3 HD using exact image inspection details + verified price.
+ */
+export async function generateRichTamilReelScript(
+  hero: ScriptProductSummary,
+  highlights: ScriptProductSummary[],
+  dryRun = false
+): Promise<string> {
+  const apiKey = process.env.GEMINI_API_KEY?.trim();
+  if (dryRun || !apiKey) {
+    return buildNativeTamilReelScript(hero, highlights);
+  }
+
+  const extraLines = highlights
+    .slice(0, 3)
+    .map((h) => `${h.title}${h.price ? ` (Rs.${h.price})` : ""}`)
+    .join("; ");
+
+  const prompt = [
+    "Write a lively, energetic 18-second Tamil Instagram Reels voiceover script (38-48 words) WRITTEN IN TAMIL SCRIPT (தமிழ் எழுத்துக்களில், natural spoken Chennai Tamil tone — you may keep English product/brand words cleanly in English or natural Tamil).",
+    "STRICT RULE 1: Talk ONLY about the exact product and offer rate provided below. Never invent a different product or price.",
+    "STRICT RULE 2: Do NOT mention MRP or crossed-out price, and NEVER mention Sendurai / செந்துறை.",
+    "STRICT RULE 3: Use the Visual Image Observation below to accurately describe what is actually visible in the video/photo.",
+    `Exact Product: ${hero.title}`,
+    hero.price ? `Verified Offer Price: Rs.${hero.price} (வெறும் ${hero.price} ரூபாய்)` : "Price: Special Offer Rate (சிறப்பு ஆஃபர் விலை — do NOT invent any ₹ number)",
+    hero.visualDetails ? `Visual Image Observation: ${hero.visualDetails}` : "",
+    extraLines ? `Additional items shown: ${extraLines}` : "Single-product spotlight: mention NO other products.",
+    `End CTA cleanly with Cash on Delivery and WhatsApp ${STORE_PHONE_SPEECH}.`,
+    "Output ONLY the spoken words. No emojis, no bullets, no notes.",
+  ]
+    .filter(Boolean)
+    .join("\n");
+
+  try {
+    const res = await fetch(
+      `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash-lite:generateContent?key=${encodeURIComponent(
+        apiKey
+      )}`,
+      {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        signal: AbortSignal.timeout(9000),
+        body: JSON.stringify({
+          contents: [{ role: "user", parts: [{ text: prompt }] }],
+          generationConfig: { temperature: 0.4, maxOutputTokens: 190 },
+        }),
+      }
+    );
+    if (!res.ok) return buildNativeTamilReelScript(hero, highlights);
+    const data = (await res.json()) as {
+      candidates?: Array<{ content?: { parts?: Array<{ text?: string }> } }>;
+    };
+    const text = data.candidates?.[0]?.content?.parts?.[0]?.text?.trim();
+    if (!text || text.length < 20) return buildNativeTamilReelScript(hero, highlights);
+    if (/MRP|செந்துறை|sendurai/i.test(text)) return buildNativeTamilReelScript(hero, highlights);
+    if (!hero.price && /\b\d{2,5}\s*(?:ரூபாய்|rs|rupees)/i.test(text)) {
+      return buildNativeTamilReelScript(hero, highlights);
+    }
+    return text;
+  } catch {
+    return buildNativeTamilReelScript(hero, highlights);
+  }
 }
 
 /**
@@ -107,11 +286,15 @@ export async function generatePromoVoiceScript(
     "Write a high-energy, punchy 20-second Instagram Reels voiceover script (42-50 words) in natural spoken Tamil-English (Tanglish) for YAGA'S MART.",
     "STRICT RULE 1: Do NOT mention 'MRP', 'original price', or any crossed-out price — state ONLY our direct selling/offer rate.",
     "STRICT RULE 2: Do NOT mention Sendurai or any town name. Start directly with an exciting hook like 'Inraiya viral offer miss pannidathinga!'",
-    "Tone: charismatic Tamil Reels host selling directly — highlight limited stock urgency & Cash on Delivery.",
-    `Hero: ${hero.title}${hero.price ? ` at Rs.${hero.price}` : ""}. Extras: ${productLines || "Ready stock"}.`,
+    "Tone: charismatic Tamil Reels host selling directly — describe what is visible in the product image accurately + limited stock urgency & Cash on Delivery.",
+    `Hero: ${hero.title}${hero.price ? ` at Rs.${hero.price}` : ""}.`,
+    hero.visualDetails ? `Visible Image Details: ${hero.visualDetails}.` : "",
+    productLines ? `Extras: ${productLines}.` : "Single-product spotlight: mention NO other products.",
     `Call to action: WhatsApp ${STORE_PHONE_SPEECH}, website yagagroup.vercel.app.`,
     "Output ONLY the spoken lines, no emojis, no quotes, no stage directions.",
-  ].join("\n");
+  ]
+    .filter(Boolean)
+    .join("\n");
 
   try {
     const res = await fetch(
