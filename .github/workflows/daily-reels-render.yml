@@ -51,6 +51,8 @@ jobs:
           CLOUDINARY_API_SECRET: ${{ secrets.CLOUDINARY_API_SECRET }}
           CLOUDINARY_INTRO_CLIP_ID: ${{ secrets.CLOUDINARY_INTRO_CLIP_ID }}
           GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+          GOOGLE_CLOUD_TTS_SERVICE_ACCOUNT_JSON: ${{ secrets.GOOGLE_CLOUD_TTS_SERVICE_ACCOUNT_JSON }}
+          CRON_SECRET: ${{ secrets.CRON_SECRET }}
           IG_USER_ID: ${{ secrets.IG_USER_ID }}
           FB_PAGE_ID: ${{ secrets.FB_PAGE_ID }}
           META_SOCIAL_TOKEN: ${{ secrets.META_SOCIAL_TOKEN }}
