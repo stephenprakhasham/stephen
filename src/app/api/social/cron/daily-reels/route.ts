@@ -1,5 +1,8 @@
+import crypto from "node:crypto";
 import { NextRequest, NextResponse } from "next/server";
 import { requireWhatsAppAdmin } from "@/lib/whatsapp-auth";
+import { safeTokenMatch } from "@/lib/whatsapp-cloud";
+import { synthesizeGoogleChirp3TamilMp3 } from "@/lib/audio-mixer";
 import {
   dispatchGitHubRenderWorkflow,
   runDailyReelsPipeline,
@@ -12,7 +15,14 @@ export const maxDuration = 60;
 function isAuthorizedCron(req: NextRequest): boolean {
   const cronSecret = process.env.CRON_SECRET?.trim();
   const auth = req.headers.get("authorization") || "";
-  return Boolean(cronSecret && auth === `Bearer ${cronSecret}`);
+  if (cronSecret && safeTokenMatch(auth, `Bearer ${cronSecret}`)) return true;
+  const dbSecret = process.env.FIREBASE_DB_SECRET?.trim();
+  const workerKey = req.headers.get("x-yaga-worker-key") || "";
+  if (dbSecret && workerKey) {
+    const expected = crypto.createHash("sha256").update(`${dbSecret}:yaga-tts-relay`).digest("hex");
+    if (safeTokenMatch(workerKey, expected)) return true;
+  }
+  return false;
 }
 
 async function handleCron(req: NextRequest) {
@@ -26,6 +36,31 @@ async function handleCron(req: NextRequest) {
 
   const stageParam = req.nextUrl.searchParams.get("stage");
   const dryRun = req.nextUrl.searchParams.get("dryRun") === "1";
+
+  if (stageParam === "synthesize-voice" && req.method === "POST") {
+    const body = (await req.json().catch(() => null)) as {
+      text?: string;
+      voiceName?: string;
+      speakingRate?: number;
+    } | null;
+    const text = String(body?.text || "").trim();
+    if (!text) {
+      return NextResponse.json({ ok: false, error: "Missing text" }, { status: 400 });
+    }
+    const mp3 = await synthesizeGoogleChirp3TamilMp3(text, {
+      voiceName: body?.voiceName ? String(body.voiceName).trim() : undefined,
+      speakingRate: Number(body?.speakingRate) || 1.24,
+      timeoutMs: 12000,
+    });
+    if (!mp3) {
+      return NextResponse.json({ ok: false, error: "Chirp3 HD synthesis unavailable" }, { status: 502 });
+    }
+    return NextResponse.json({
+      ok: true,
+      engine: "google_chirp3_hd",
+      mp3Base64: mp3.toString("base64"),
+    });
+  }
 
   if (stageParam === "dispatch-worker") {
     const dis = await dispatchGitHubRenderWorkflow({

@@ -199,10 +199,11 @@ async function masterAudioWithFfmpeg({
     }
 
     const fadeOutSt = Math.max(1, durationSec - 1.2).toFixed(2);
+    const tempoBoost = job.voiceEngineUsed === "translate_tts" ? ",atempo=1.28" : "";
     const filter = [
       // Keep BGM tucked cleanly (-19dB) with tight 5:1 sidechain ducking; boost crisp vocal presence (+4dB @ 2.6kHz + loudnorm) & punchy cut SFX
       `[0:a]aresample=48000,aformat=channel_layouts=stereo,atrim=0:${durationSec},asetpts=PTS-STARTPTS,afade=t=in:st=0:d=0.35,afade=t=out:st=${fadeOutSt}:d=1.2,volume=0.11[mus]`,
-      `[2:a]aresample=48000,aformat=channel_layouts=stereo,highpass=f=85,equalizer=f=2600:t=q:w=1.2:g=4.0,acompressor=threshold=-18dB:ratio=4.5:attack=5:release=90:makeup=5,loudnorm=I=-13:TP=-1.2:LRA=6,adelay=450|450,apad=whole_dur=${durationSec},volume=1.35[vox]`,
+      `[2:a]aresample=48000,aformat=channel_layouts=stereo${tempoBoost},highpass=f=85,equalizer=f=2600:t=q:w=1.2:g=4.0,acompressor=threshold=-18dB:ratio=4.5:attack=5:release=90:makeup=5,loudnorm=I=-13:TP=-1.2:LRA=6,adelay=450|450,apad=whole_dur=${durationSec},volume=1.35[vox]`,
       `[vox]asplit=2[vox_sc][vox_mix]`,
       `[mus][vox_sc]sidechaincompress=threshold=0.01:ratio=5:attack=15:release=280:makeup=1[ducked]`,
       `[1:a]aresample=48000,aformat=channel_layouts=stereo,volume=0.58[sfx]`,

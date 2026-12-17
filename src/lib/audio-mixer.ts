@@ -74,11 +74,11 @@ export function buildNativeTamilReelScript(
   const shopLabel = hero.shop === "wholesale" ? "யாகா ஹோல்சேல்" : "யாகாஸ் மார்ட்";
 
   return [
-    `இன்னைக்கு டிரெண்டிங் ஆஃபர் மிஸ் பண்ணிராதீங்க!`,
-    `${shopLabel}-ல இப்போ ${cleanTitle}, ${pricePart}`,
-    `சூப்பர் குவாலிட்டி, லிமிடெட் ஸ்டாக் மட்டும்தான் இருக்கு!`,
-    extraNames ? `அதோட ${extraNames} எல்லாம் பெஸ்ட் விலையில ரெடி ஸ்டாக்கில் இருக்கு!` : "",
-    `Cash on Delivery வசதியோட உடனடியா வாட்ஸ்அப் நம்பர் ${STORE_PHONE_SPEECH}-ல ஆர்டர் பண்ணுங்க!`,
+    `ஹலோ ஃப்ரெண்ட்ஸ்! இன்னைக்கு டிரெண்டிங் ஆஃபர் மிஸ் பண்ணிடாதீங்க!`,
+    `நம்ம ${shopLabel}-ல இப்போ ${cleanTitle}, ${pricePart}`,
+    `சூப்பர் குவாலிட்டி! ஸ்டாக் முடியறதுக்குள்ள`,
+    extraNames ? `அதோட ${extraNames} எல்லாம் சூப்பர் ரேட்ல ரெடி ஸ்டாக்கில் இருக்கு!` : "",
+    `கேஷ் ஆன் டெலிவரி வசதியோட உடனே நம்ம வாட்ஸ்அப் நம்பர் ${STORE_PHONE_SPEECH}-ல ஆர்டர் பண்ணுங்க!`,
   ]
     .filter(Boolean)
     .join(" ");
@@ -441,9 +441,6 @@ async function synthesizeGoogleChirp3Audio(
   const spoken = prepareNativeTamilNeuralText(text);
   if (!spoken) return null;
 
-  const bearer = await resolveGoogleCloudTtsBearer();
-  if (!bearer) return null;
-
   const voiceName =
     options.voiceName ||
     process.env.GOOGLE_CHIRP3_TAMIL_VOICE?.trim() ||
@@ -451,9 +448,58 @@ async function synthesizeGoogleChirp3Audio(
   const envRate = Number(process.env.GOOGLE_CHIRP3_SPEAKING_RATE);
   const speakingRate = Math.min(
     2.0,
-    Math.max(0.75, Number.isFinite(envRate) && envRate > 0 ? envRate : options.speakingRate ?? 1.15)
+    Math.max(0.75, Number.isFinite(envRate) && envRate > 0 ? envRate : options.speakingRate ?? 1.2)
   );
   const encoding = options.audioEncoding === "LINEAR16" ? "LINEAR16" : "MP3";
+
+  const bearer = await resolveGoogleCloudTtsBearer();
+  if (!bearer) {
+    // Worker relay: if running in GitHub Actions without GCP JSON secret, delegate Chirp 3 HD to Vercel
+    const dbSecret = process.env.FIREBASE_DB_SECRET?.trim();
+    const siteOrigin = (
+      process.env.NEXT_PUBLIC_SITE_URL?.trim() || "https://yagagroup.vercel.app"
+    ).replace(/\/$/, "");
+    if (
+      dbSecret &&
+      process.env.VERCEL !== "1" &&
+      !process.env.GOOGLE_CLOUD_TTS_ACCESS_TOKEN &&
+      encoding === "MP3"
+    ) {
+      try {
+        const workerKey = crypto
+          .createHash("sha256")
+          .update(`${dbSecret}:yaga-tts-relay`)
+          .digest("hex");
+        const relayRes = await fetch(`${siteOrigin}/api/social/cron/daily-reels?stage=synthesize-voice`, {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+            "x-yaga-worker-key": workerKey,
+          },
+          signal: AbortSignal.timeout(options.timeoutMs ?? 12000),
+          body: JSON.stringify({
+            stage: "synthesize-voice",
+            text: spoken,
+            voiceName,
+            speakingRate,
+          }),
+        });
+        if (relayRes.ok) {
+          const relayJson = (await relayRes.json().catch(() => null)) as {
+            ok?: boolean;
+            mp3Base64?: string;
+          } | null;
+          if (relayJson?.ok && relayJson.mp3Base64) {
+            const buf = Buffer.from(relayJson.mp3Base64, "base64");
+            if (buf.length > 0) return buf;
+          }
+        }
+      } catch {
+        // continue to fallback providers cleanly
+      }
+    }
+    return null;
+  }
   const audioConfig: {
     audioEncoding: "MP3" | "LINEAR16";
     speakingRate: number;
@@ -785,11 +831,11 @@ export async function synthesizeReelVoiceoverAudio(options: {
     ? "ta-IN-ValluvarNeural"
     : "ta-IN-PallaviNeural";
 
-  // 1. Primary: Google Cloud Chirp 3 HD native Tamil (ultra-crisp commercial presence)
+  // 1. Primary: Google Cloud Chirp 3 HD native Tamil (ultra-crisp energetic commercial pace)
   const chirpMp3 = await synthesizeGoogleChirp3TamilMp3(tamilScript || tanglishScript, {
     voiceName: chirpVoice,
-    speakingRate: 1.18,
-    timeoutMs: 9500,
+    speakingRate: 1.24,
+    timeoutMs: 12000,
   });
   if (chirpMp3 && chirpMp3.length > 0) {
     return {
@@ -803,28 +849,24 @@ export async function synthesizeReelVoiceoverAudio(options: {
     };
   }
 
-  // 2. Fallback: Gemini 2.5 Flash TTS (skip if user explicitly asked native Tamil voice)
-  const isDirectTamilVoice =
-    resolvedVoice === "tamil_female" || resolvedVoice === "tamil_male";
-  if (!isDirectTamilVoice) {
-    const geminiPcm = await synthesizeGeminiVoicePcm(
-      tanglishScript || tamilScript,
-      geminiVoice,
-      false,
-      "Speak loudly, boldly, and warmly with high-impact Tamil commercial TV ad punch:",
-      12000
-    );
-    if (geminiPcm && geminiPcm.length > 0) {
-      return {
-        buffer: geminiPcm,
-        format: "pcm24k",
-        dataUri: encodeMonoPcmWavDataUri(geminiPcm, 24000),
-        engine: "gemini_tts",
-        spokenScript: tanglishScript || tamilScript,
-        voiceUsed: geminiVoice,
-        voiceGender,
-      };
-    }
+  // 2. Fallback: Gemini 2.5 Flash TTS (expressive Tamil commercial voice instead of slow robot)
+  const geminiPcm = await synthesizeGeminiVoicePcm(
+    tamilScript || tanglishScript,
+    geminiVoice,
+    false,
+    `Speak fast, lively, and warmly like an authentic native Tamil Nadu ${male ? "male" : "female"} TV/Reels host with crisp Chennai pronunciation:`,
+    12000
+  );
+  if (geminiPcm && geminiPcm.length > 0) {
+    return {
+      buffer: geminiPcm,
+      format: "pcm24k",
+      dataUri: encodeMonoPcmWavDataUri(geminiPcm, 24000),
+      engine: "gemini_tts",
+      spokenScript: tamilScript || tanglishScript,
+      voiceUsed: geminiVoice,
+      voiceGender,
+    };
   }
 
   // 3. Fallback: Microsoft Azure Edge Neural Tamil (+24% energetic pace)

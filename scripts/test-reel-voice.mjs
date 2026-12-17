@@ -58,6 +58,19 @@ function installStubFetch() {
   globalThis.fetch = async (url) => {
     const target = typeof url === "string" ? url : String(url);
 
+    if (/stage=synthesize-voice/.test(target)) {
+      return {
+        ok: true,
+        status: 200,
+        json: async () => ({
+          ok: true,
+          engine: "google_chirp3_hd",
+          mp3Base64: Buffer.from("ID3_CHIRP3_RELAY_MP3_BYTES").toString("base64"),
+        }),
+        text: async () => "",
+      };
+    }
+
     if (/texttospeech\.googleapis\.com\/v1\/text:synthesize/.test(target)) {
       if (stubScenario === "chirp_ok") {
         return {
@@ -200,6 +213,24 @@ async function runOfflineMatrix(audioMixer, reels) {
   checkEqual("Chirp outage falls back to gemini_tts for Gemini voices", gRes?.engine, "gemini_tts");
   checkEqual("Gemini fallback uses requested Kore voice", gRes?.voiceUsed, "Kore");
   checkEqual("Gemini fallback returns pcm24k", gRes?.format, "pcm24k");
+
+  const directTamilFallback = await audioMixer.synthesizeReelVoiceoverAudio({
+    script: "YAGA SMART Special Deal!",
+    tamilScript: "யாகா ஸ்மார்ட் சிறப்பு சலுகை!",
+    voiceName: "tamil_female",
+  });
+  checkEqual("Chirp outage uses gemini_tts instead of slow translate_tts for tamil_female", directTamilFallback?.engine, "gemini_tts");
+
+  delete process.env.GOOGLE_CLOUD_TTS_ACCESS_TOKEN;
+  process.env.FIREBASE_DB_SECRET = "stub-db-secret";
+  process.env.VERCEL = "";
+  const relayRes = await audioMixer.synthesizeReelVoiceoverAudio({
+    script: "YAGA SMART Special Deal!",
+    tamilScript: "யாகா ஸ்மார்ட் சிறப்பு சலுகை!",
+    voiceName: "tamil_female",
+  });
+  checkEqual("Worker relay synthesizes Chirp 3 HD via Vercel when local GCP JSON absent", relayRes?.engine, "google_chirp3_hd");
+  checkEqual("Worker relay returns MP3", relayRes?.format, "mp3");
 
   console.log("\n[4] Native Tamil Script Safety (No MRP Mentioned)");
   const script = audioMixer.buildNativeTamilReelScript(
