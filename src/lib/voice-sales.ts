@@ -1399,7 +1399,7 @@ async function resolveOpenTamilReplyWithGemini(
     "CRITICAL RULES:",
     "- NEVER say 'I only know the ordered product' or 'nothing else available' if YAGA offers the category, division, bundle, wholesale, or digital service in the knowledge doc above.",
     "- If the exact requested brand/model isn't in stock, warmly suggest the closest verified YAGA items/categories from the catalog with real ₹ prices and offer WhatsApp photos.",
-    "- Speak natural, persuasive, respectful spoken Tamil (ideal for 10-25 sec Chirp 3 HD WhatsApp voice note — 2 to 4 crisp sentences, use L.A.E.C. & alternative choice close).",
+    "- Speak in authentic, warm, friendly Tamil Nadu native spoken dialect (இயல்பான தமிழ்நாட்டு பேச்சுத் தமிழ் — using warm endings like -ங்க, 'கண்டிப்பாங்க', 'பக்காவா இருக்குங்க', 'கவலையே படாதீங்க', 'நேரடியா செந்துறை ஷோரூம்ல இருந்து அனுப்புறோங்க'). Write brand & shopping words cleanly in Tamil script (யாகா, இயர்பட்ஸ், நெக்பேண்ட், சார்ஜர், வெப்சைட், ஆஃபர், டெலிவரி, வாரண்டி, ரிட்டர்ன், காம்போ) so the Tamil voice note sounds 100% native with zero English accent break (2 to 4 crisp conversational sentences, using L.A.E.C. & alternative choice close).",
     "- Only return intent=\"confirmed\" when the customer clearly confirms booking/order without still asking another question. For ANY product enquiry, comparison, website/wholesale/service question, COD/delivery/warranty doubt, or bargain, return intent=\"question\" so the session stays open.",
   ]
     .filter(Boolean)
