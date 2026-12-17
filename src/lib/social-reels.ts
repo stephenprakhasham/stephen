@@ -87,6 +87,7 @@ export interface ReelsSettings {
   logoVariant?: BrandLogoVariant;
   voiceEnabled?: boolean;
   voiceName?: ReelVoiceName;
+  useMotionStudioWorker?: boolean;
   updatedAt: number;
 }
 
@@ -210,6 +211,7 @@ export function defaultReelsSettings(): ReelsSettings {
     logoVariant: "auto",
     voiceEnabled: true,
     voiceName: "Kore",
+    useMotionStudioWorker: true,
     updatedAt: Date.now(),
   };
 }
@@ -271,6 +273,7 @@ export async function getReelsSettings(): Promise<ReelsSettings> {
     songMode: merged.songMode || (merged.audioPreset === "custom" ? "auto_rotate" : "built_in"),
     voiceEnabled: merged.voiceEnabled !== false,
     voiceName: merged.voiceName || "Kore",
+    useMotionStudioWorker: merged.useMotionStudioWorker !== false,
   };
 }
 
@@ -375,6 +378,10 @@ export async function saveReelsSettings(
       patch.voiceName === "tamil_male"
         ? patch.voiceName
         : current.voiceName || "Kore",
+    useMotionStudioWorker:
+      patch.useMotionStudioWorker !== undefined
+        ? Boolean(patch.useMotionStudioWorker)
+        : current.useMotionStudioWorker !== false,
     updatedAt: Date.now(),
   };
 
@@ -1942,7 +1949,7 @@ export async function dispatchGitHubRenderWorkflow(options: {
     };
   }
   const workflow = options.workflowFile || "daily-reels-render.yml";
-  const branch = process.env.GITHUB_BRANCH?.trim() || "main";
+  const branch = process.env.GITHUB_BRANCH?.trim() || "master";
   const mode = options.mode || "prepare";
 
   try {
