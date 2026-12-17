@@ -33,6 +33,7 @@ import {
   sendWhatsAppText,
   sendWhatsAppVideo,
   sendWhatsAppVideoById,
+  sendWhatsAppVideoTemplate,
   uploadWhatsAppMedia,
   type WhatsAppSendResult,
 } from "@/lib/whatsapp-cloud";
@@ -1229,10 +1230,19 @@ export async function stitchDailyReel(
     };
   }
 
+  const finalVideoUrl =
+    !skipCloudinary && uploadRes.secureUrl ? uploadRes.secureUrl : transformUrl;
+  const waVideoUrl = buildWhatsAppCompatibleReelUrl(finalVideoUrl, false) || undefined;
+  if (!skipCloudinary && waVideoUrl && waVideoUrl !== finalVideoUrl) {
+    await fetch(waVideoUrl, { method: "HEAD", signal: AbortSignal.timeout(15000) }).catch(
+      () => null
+    );
+  }
+
   const finalized: PreparedReel = {
     ...basePrepared,
-    videoUrl:
-      !skipCloudinary && uploadRes.secureUrl ? uploadRes.secureUrl : transformUrl,
+    videoUrl: finalVideoUrl,
+    waVideoUrl,
     cloudinaryPublicId: uploadRes.publicId || basePrepared.cloudinaryPublicId,
     stitched: true,
     preparedAt: Date.now(),
@@ -1331,6 +1341,28 @@ export async function finalizePendingInstagramReel(
   };
 }
 
+/**
+ * Converts a stored Cloudinary MP4 URL into a WhatsApp-compliant H.264 Constrained Baseline
+ * Level 3.0 + AAC 44.1kHz MP4 so Meta media scrutiny never rejects it with error 131053.
+ */
+export function buildWhatsAppCompatibleReelUrl(videoUrl: string, compact = false): string {
+  const clean = String(videoUrl || "").trim();
+  if (!clean) return "";
+  if (clean.includes("vc_h264:baseline")) return clean;
+  const preset = compact
+    ? "c_limit,w_540,vc_h264:baseline:3.0,ac_aac,af_44100,br_800k"
+    : "c_limit,w_720,vc_h264:baseline:3.0,ac_aac,af_44100,br_1200k";
+  if (clean.includes("/video/upload/")) {
+    return clean.replace("/video/upload/", `/video/upload/${preset}/`);
+  }
+  return clean;
+}
+
+function isMp4HighProfile(buf: Buffer): boolean {
+  const avccIdx = buf.indexOf("avcC");
+  return avccIdx >= 0 && avccIdx + 5 < buf.length && buf[avccIdx + 5] === 100;
+}
+
 async function sendReelViaWhatsApp(
   prepared: PreparedReel,
   settings: ReelsSettings,
@@ -1347,93 +1379,110 @@ async function sendReelViaWhatsApp(
     recipients.add(cleanOwner);
   }
 
-  if (mode === "active_24h") {
-    const [remoteChats, localChats] = await Promise.all([
-      rtdbGet<Record<string, { profile?: { waId?: string; phone?: string; optedOut?: boolean; lastInboundAt?: number } }>>(
-        "whatsapp/chats"
-      ),
-      listLocalChats(),
-    ]);
-    const now = Date.now();
-    const consider = (p?: { waId?: string; phone?: string; optedOut?: boolean; lastInboundAt?: number }) => {
-      if (!p || p.optedOut) return;
-      const lastIn = Number(p.lastInboundAt) || 0;
-      if (now - lastIn < DAY_MS) {
-        const phone = (p.phone || p.waId || "").replace(/\D/g, "");
-        if (phone.length >= 10) recipients.add(phone);
-      }
-    };
-    for (const c of localChats) consider(c.profile);
-    if (remoteChats && typeof remoteChats === "object") {
-      for (const c of Object.values(remoteChats)) consider(c?.profile);
+  const chatWindowLastIn = new Map<string, number>();
+  const now = Date.now();
+  const [remoteChats, localChats] = await Promise.all([
+    rtdbGet<Record<string, { profile?: { waId?: string; phone?: string; optedOut?: boolean; lastInboundAt?: number } }>>(
+      "whatsapp/chats"
+    ).catch(() => null),
+    listLocalChats().catch(() => []),
+  ]);
+  const consider = (p?: { waId?: string; phone?: string; optedOut?: boolean; lastInboundAt?: number }) => {
+    if (!p || p.optedOut) return;
+    const phone = (p.phone || p.waId || "").replace(/\D/g, "");
+    const lastIn = Number(p.lastInboundAt) || 0;
+    if (phone.length >= 10 && lastIn > (chatWindowLastIn.get(phone) || 0)) {
+      chatWindowLastIn.set(phone, lastIn);
     }
+    if (mode === "active_24h" && now - lastIn < DAY_MS && phone.length >= 10) {
+      recipients.add(phone);
+    }
+  };
+  for (const c of localChats) consider(c.profile);
+  if (remoteChats && typeof remoteChats === "object") {
+    for (const c of Object.values(remoteChats)) consider(c?.profile);
   }
 
   const recipientsList = Array.from(recipients);
-  const waSourceUrl = prepared.waVideoUrl || prepared.videoUrl;
+  const waCandidates = Array.from(
+    new Set(
+      [
+        prepared.waVideoUrl,
+        buildWhatsAppCompatibleReelUrl(prepared.videoUrl, false),
+        buildWhatsAppCompatibleReelUrl(prepared.videoUrl, true),
+        prepared.videoUrl,
+      ].filter((u): u is string => Boolean(u && u.trim()))
+    )
+  );
+  const waSourceUrl = waCandidates[0] || prepared.videoUrl;
+
   let uploadedMediaId: string | undefined;
-  if (!dryRun && recipientsList.length > 0 && waSourceUrl) {
-    try {
-      const MAX_WA_BYTES = 15.5 * 1024 * 1024;
-      let vidRes = await fetch(waSourceUrl, { signal: AbortSignal.timeout(20000) });
-      let buf = vidRes.ok ? Buffer.from(await vidRes.arrayBuffer()) : null;
-      if (
-        (!buf || buf.byteLength > MAX_WA_BYTES) &&
-        waSourceUrl.includes("/video/upload/")
-      ) {
-        const waFitUrl = waSourceUrl.replace(
-          "/video/upload/",
-          "/video/upload/w_720,vc_h264:baseline,ac_aac,br_1200k/"
-        );
-        vidRes = await fetch(waFitUrl, { signal: AbortSignal.timeout(25000) });
-        if (vidRes.ok) buf = Buffer.from(await vidRes.arrayBuffer());
-      }
-      if (buf && buf.byteLength > 0 && buf.byteLength <= MAX_WA_BYTES) {
+  let uploadedMime = "video/mp4";
+  if (!dryRun && recipientsList.length > 0 && waCandidates.length > 0) {
+    const MAX_WA_BYTES = 15.5 * 1024 * 1024;
+    for (const candUrl of waCandidates) {
+      try {
+        const vidRes = await fetch(candUrl, { signal: AbortSignal.timeout(25000) });
+        if (!vidRes.ok) continue;
+        const buf = Buffer.from(await vidRes.arrayBuffer());
+        if (buf.byteLength === 0 || buf.byteLength > MAX_WA_BYTES) continue;
+        // Skip raw 1080p High-Profile MP4 if we still have transcoded candidates
+        if (isMp4HighProfile(buf) && candUrl === prepared.videoUrl && waCandidates.length > 1) {
+          continue;
+        }
         const up = await uploadWhatsAppMedia(
           buf,
-          "video/mp4",
+          uploadedMime,
           "yaga-6am-reel.mp4",
           dryRun,
           25000
         );
         if (up.ok && up.mediaId && !up.skipped) {
           uploadedMediaId = up.mediaId;
+          break;
         }
+      } catch {
+        // Try next candidate
       }
-    } catch {
-      // Fallback to direct link / text link below
     }
   }
 
+  const reelTplName = (process.env.WHATSAPP_REEL_TEMPLATE_NAME || "").trim();
+  const reelTplLang = (process.env.WHATSAPP_REEL_TEMPLATE_LANG || "en").trim() || "en";
   const results: WhatsAppSendResult[] = [];
   let sentCount = 0;
 
   for (const phone of recipientsList) {
     const isOwner = phone === cleanOwner;
-    const ownerHeader = isOwner
-      ? `🎬 Today's 6AM Reel Ready! Forward to WhatsApp Status & Channel:\n\n`
-      : "";
-    const msgCaption = `${ownerHeader}${prepared.caption}`.slice(0, 1024);
-    let res = uploadedMediaId
-      ? await sendWhatsAppVideoById(phone, uploadedMediaId, msgCaption, dryRun)
-      : await sendWhatsAppVideo(phone, waSourceUrl, msgCaption, dryRun);
+    const msgCaption = `${prepared.caption}`.slice(0, 1024);
+    const lastIn = chatWindowLastIn.get(phone) || 0;
+    const hasOpen24hWindow = lastIn > 0 && now - lastIn < DAY_MS;
+
+    let res: WhatsAppSendResult;
+    if (uploadedMediaId && reelTplName && !hasOpen24hWindow) {
+      res = await sendWhatsAppVideoTemplate(
+        phone,
+        reelTplName,
+        reelTplLang,
+        uploadedMediaId,
+        [prepared.candidate.title, prepared.caption.slice(0, 900)],
+        dryRun
+      );
+    } else if (uploadedMediaId) {
+      res = await sendWhatsAppVideoById(phone, uploadedMediaId, msgCaption, dryRun);
+    } else {
+      res = await sendWhatsAppVideo(phone, waSourceUrl, msgCaption, dryRun);
+    }
+
     if (!res.ok && isOwner && !dryRun) {
       res = await sendWhatsAppText(
         phone,
-        `${ownerHeader}▶ Video MP4: ${prepared.videoUrl}\n\n${prepared.caption}`,
+        `⚠️ Video attachment fallback link:\n${prepared.videoUrl}\n\n${prepared.caption}`,
         dryRun
       );
     }
     if (res.ok && !res.skipped) sentCount += 1;
     results.push(res);
-
-    if (isOwner && res.ok && !res.skipped) {
-      await sendWhatsAppText(
-        phone,
-        `📋 Copy caption for Status / Channel:\n\n${prepared.caption}\n\n🔗 Direct MP4: ${prepared.videoUrl}`,
-        dryRun
-      );
-    }
   }
 
   return { mode, sentCount, results };

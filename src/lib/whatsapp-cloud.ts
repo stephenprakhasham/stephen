@@ -285,6 +285,48 @@ export async function sendWhatsAppTemplate(
   );
 }
 
+/**
+ * Sends a pre-approved Meta template with a playable VIDEO header (mediaId)
+ * so daily reels arrive as video attachments even outside the 24h window.
+ */
+export async function sendWhatsAppVideoTemplate(
+  to: string,
+  templateName: string,
+  languageCode: string,
+  mediaId: string,
+  bodyParams: string[] = [],
+  dryRun = false
+): Promise<WhatsAppSendResult> {
+  const cleanParams = bodyParams.slice(0, 10).map((p) => ({
+    type: "text",
+    text: String(p).slice(0, 1024),
+  }));
+  const components: Array<Record<string, unknown>> = [
+    {
+      type: "header",
+      parameters: [{ type: "video", video: { id: mediaId } }],
+    },
+  ];
+  if (cleanParams.length > 0) {
+    components.push({ type: "body", parameters: cleanParams });
+  }
+
+  return callWhatsAppMessagesApi(
+    {
+      messaging_product: "whatsapp",
+      recipient_type: "individual",
+      to,
+      type: "template",
+      template: {
+        name: templateName,
+        language: { code: languageCode },
+        components,
+      },
+    },
+    dryRun
+  );
+}
+
 export async function markWhatsAppRead(
   messageId: string,
   dryRun = false

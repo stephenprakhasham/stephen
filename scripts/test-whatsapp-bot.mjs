@@ -1001,7 +1001,7 @@ async function testVoiceInstructions(cloud, knowledgeMod, bot) {
   else process.env.WHATSAPP_TOKEN = prevTok;
 }
 
-async function testDailyReelsAutoPost(audioMixer, cloudinary, metaSocial, skills, reels) {
+async function testDailyReelsAutoPost(audioMixer, cloudinary, metaSocial, skills, reels, cloud) {
   console.log("\n[16] Daily 6AM Reels Auto-Post (Cloudinary + Meta Social + Rotation)");
 
   const sig = cloudinary.signCloudinaryParams(
@@ -1318,6 +1318,40 @@ async function testDailyReelsAutoPost(audioMixer, cloudinary, metaSocial, skills
     chirpRes.engine === "google_chirp3_hd" && chirpRes.buffer?.toString("utf8") === "ID3_CHIRP3_TAMIL_MP3",
     JSON.stringify({ engine: chirpRes.engine, len: chirpRes.buffer?.length })
   );
+
+  const waCompat720 = reels.buildWhatsAppCompatibleReelUrl(
+    "https://res.cloudinary.com/clkgd1vg/video/upload/v1797423815/yaga-reels-master/master_test.mp4"
+  );
+  const waCompat540 = reels.buildWhatsAppCompatibleReelUrl(
+    "https://res.cloudinary.com/clkgd1vg/video/upload/v1797423815/yaga-reels-master/master_test.mp4",
+    true
+  );
+  check(
+    "buildWhatsAppCompatibleReelUrl injects Baseline 3.0 720p & compact 540p presets",
+    waCompat720.includes("vc_h264:baseline:3.0,ac_aac,af_44100,br_1200k") &&
+      waCompat540.includes("c_limit,w_540,vc_h264:baseline:3.0,ac_aac,af_44100,br_800k") &&
+      reels.buildWhatsAppCompatibleReelUrl(waCompat720) === waCompat720,
+    JSON.stringify({ waCompat720, waCompat540 })
+  );
+
+  const vidTplRes = await cloud.sendWhatsAppVideoTemplate(
+    "917406624874",
+    "yaga_daily_reel_v1",
+    "en",
+    "media_vid_123",
+    ["LED Elder Tree", "Offer Rs.470"],
+    true
+  );
+  check(
+    "sendWhatsAppVideoTemplate formats header VIDEO mediaId + body params cleanly",
+    Boolean(
+      vidTplRes.ok &&
+        vidTplRes.data?.type === "template" &&
+        vidTplRes.data?.template?.components?.[0]?.type === "header" &&
+        vidTplRes.data?.template?.components?.[0]?.parameters?.[0]?.video?.id === "media_vid_123"
+    ),
+    JSON.stringify(vidTplRes)
+  );
 }
 
 // ---------------------------------------------------------------------------
@@ -1352,7 +1386,7 @@ async function main() {
   await testWholeSiteKnowledge(knowledge, bot);
   await testOwnerRulesAndPrecision(knowledge, bot, followup);
   await testVoiceInstructions(cloud, knowledge, bot);
-  await testDailyReelsAutoPost(audioMixer, cloudinary, metaSocial, skills, reels);
+  await testDailyReelsAutoPost(audioMixer, cloudinary, metaSocial, skills, reels, cloud);
 
   console.log("\n" + "-".repeat(60));
   console.log(`Assertions passed: ${passed}`);
