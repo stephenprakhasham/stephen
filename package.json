@@ -12,7 +12,8 @@
     "db:apply": "node scripts/apply-schema.mjs",
     "db:migrate": "node scripts/apply-schema.mjs supabase/migrations/",
     "test:whatsapp": "node scripts/test-whatsapp-bot.mjs",
-    "test:voice": "node scripts/test-voice-sales.mjs"
+    "test:voice": "node scripts/test-voice-sales.mjs",
+    "test:reel-voice": "node scripts/test-reel-voice.mjs"
   },
   "dependencies": {
     "@supabase/ssr": "^0.6.1",

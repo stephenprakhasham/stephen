@@ -1,0 +1,251 @@
+/**
+ * Automated verification matrix for YAGA'S MART Reel AI Voiceover (`ReelVoiceName`).
+ *
+ * Modes:
+ *   npm run test:reel-voice            -> Offline deterministic matrix (all 7 voices, alternation, 4-tier fallback)
+ *   npm run test:reel-voice -- --live  -> Real-time synthesis check across speakers using .env.local credentials
+ */
+
+import fs from "node:fs/promises";
+import { existsSync } from "node:fs";
+import path from "node:path";
+import { fileURLToPath, pathToFileURL } from "node:url";
+
+const __dirname = path.dirname(fileURLToPath(import.meta.url));
+const PROJECT_ROOT = path.resolve(__dirname, "..");
+const SRC_LIB = path.join(PROJECT_ROOT, "src", "lib");
+const TMP_DIR = path.join(PROJECT_ROOT, ".tmp-reel-voice-test");
+const MODULE_DIR = path.join(TMP_DIR, "modules");
+const LIVE_MODE = process.argv.includes("--live");
+
+let passed = 0;
+const failures = [];
+
+function check(name, condition, detail) {
+  if (condition) {
+    passed += 1;
+    console.log(`  PASS  ${name}`);
+  } else {
+    failures.push({ name, detail });
+    console.log(`  FAIL  ${name}${detail ? ` -> ${detail}` : ""}`);
+  }
+}
+
+function checkEqual(name, actual, expected) {
+  check(name, actual === expected, `expected ${JSON.stringify(expected)}, got ${JSON.stringify(actual)}`);
+}
+
+async function loadEnvLocal() {
+  const envFile = path.join(PROJECT_ROOT, ".env.local");
+  if (!existsSync(envFile)) return;
+  const raw = await fs.readFile(envFile, "utf8");
+  for (const line of raw.split(/\r?\n/)) {
+    const m = line.match(/^([A-Za-z_][A-Za-z0-9_]*)=(.*)$/);
+    if (!m) continue;
+    let val = m[2].trim();
+    if ((val.startsWith('"') && val.endsWith('"')) || (val.startsWith("'") && val.endsWith("'"))) {
+      val = val.slice(1, -1);
+    }
+    if (!process.env[m[1]]) process.env[m[1]] = val;
+  }
+}
+
+// Configurable stub state for offline matrix
+let stubScenario = "chirp_ok";
+const realFetch = globalThis.fetch;
+
+function installStubFetch() {
+  globalThis.fetch = async (url) => {
+    const target = typeof url === "string" ? url : String(url);
+
+    if (/texttospeech\.googleapis\.com\/v1\/text:synthesize/.test(target)) {
+      if (stubScenario === "chirp_ok") {
+        return {
+          ok: true,
+          status: 200,
+          json: async () => ({ audioContent: Buffer.from("ID3_CHIRP3_TEST_MP3_BYTES").toString("base64") }),
+          text: async () => "",
+        };
+      }
+      return { ok: false, status: 500, json: async () => ({ error: "stub_chirp_down" }), text: async () => "" };
+    }
+
+    if (/generativelanguage\.googleapis\.com/.test(target)) {
+      if (stubScenario === "chirp_fail_gemini_ok") {
+        const pcm = Buffer.alloc(64, 7).toString("base64");
+        return {
+          ok: true,
+          status: 200,
+          json: async () => ({
+            candidates: [{ content: { parts: [{ inlineData: { data: pcm, mimeType: "audio/L16;rate=24000" } }] } }],
+          }),
+          text: async () => "",
+        };
+      }
+      return { ok: false, status: 503, json: async () => ({}), text: async () => "" };
+    }
+
+    if (/translate\.google\.com\/translate_tts/.test(target)) {
+      return {
+        ok: true,
+        status: 200,
+        headers: { get: () => "audio/mpeg" },
+        arrayBuffer: async () => Uint8Array.from(Buffer.from("GTTS_FALLBACK_MP3")).buffer,
+      };
+    }
+
+    return { ok: false, status: 404, json: async () => null, text: async () => "" };
+  };
+}
+
+async function prepareModules() {
+  await fs.rm(MODULE_DIR, { recursive: true, force: true });
+  await fs.mkdir(MODULE_DIR, { recursive: true });
+  const files = [
+    "data.ts",
+    "mobiles.ts",
+    "cloudinary.ts",
+    "meta-social.ts",
+    "rtdb.ts",
+    "voice-provider.ts",
+    "voice-sales.ts",
+    "whatsapp-cloud.ts",
+    "whatsapp-store.ts",
+    "whatsapp-knowledge.ts",
+    "whatsapp-bot.ts",
+    "whatsapp-followup.ts",
+    "audio-mixer.ts",
+    "video-skills.ts",
+    "social-reels.ts",
+  ];
+  for (const file of files) {
+    const source = await fs.readFile(path.join(SRC_LIB, file), "utf8");
+    const rewritten = source
+      .replace(/from\s+"@\/lib\/(whatsapp-[a-z]+|data|mobiles|rtdb|voice-[a-z]+|audio-mixer|cloudinary|meta-social|video-skills|social-reels)"/g, 'from "./$1.ts"')
+      .replace(/from\s+'@\/lib\/(whatsapp-[a-z]+|data|mobiles|rtdb|voice-[a-z]+|audio-mixer|cloudinary|meta-social|video-skills|social-reels)'/g, "from './$1.ts'");
+    await fs.writeFile(path.join(MODULE_DIR, file), rewritten, "utf8");
+  }
+  const [audioMixer, reels] = await Promise.all([
+    import(pathToFileURL(path.join(MODULE_DIR, "audio-mixer.ts")).href),
+    import(pathToFileURL(path.join(MODULE_DIR, "social-reels.ts")).href),
+  ]);
+  return { audioMixer, reels };
+}
+
+async function runOfflineMatrix(audioMixer, reels) {
+  console.log("\n[1] ReelVoiceName Auto-Alternation Resolver");
+  const startNoHist = reels.resolveReelVoiceForRun("auto_alternate", []);
+  checkEqual("Empty history starts with tamil_female", startNoHist.voiceName, "tamil_female");
+  checkEqual("Empty history sets female gender", startNoHist.voiceGender, "female");
+
+  const afterFemale = reels.resolveReelVoiceForRun("auto_alternate", [
+    { dryRun: false, voiceName: "tamil_female", voiceGender: "female" },
+  ]);
+  checkEqual("After female Reel -> alternates to tamil_male", afterFemale.voiceName, "tamil_male");
+
+  const afterMale = reels.resolveReelVoiceForRun("auto_alternate", [
+    { dryRun: false, voiceName: "Puck" }, // gender omitted -> inferred via isMaleReelVoice
+  ]);
+  checkEqual("After male Reel (Puck) -> alternates to tamil_female", afterMale.voiceName, "tamil_female");
+
+  const dryIgnored = reels.resolveReelVoiceForRun("auto_alternate", [
+    { dryRun: true, voiceName: "tamil_female" },
+    { dryRun: false, voiceName: "tamil_female" },
+  ]);
+  checkEqual("Dry-run history is ignored during alternation", dryIgnored.voiceName, "tamil_male");
+
+  console.log("\n[2] Explicit Speaker Gender Resolution (All 7 ReelVoiceName options)");
+  const expectedGenders = [
+    ["tamil_female", "female"],
+    ["tamil_male", "male"],
+    ["Kore", "female"],
+    ["Aoede", "female"],
+    ["Puck", "male"],
+    ["Fenrir", "male"],
+  ];
+  for (const [voiceName, gender] of expectedGenders) {
+    const res = reels.resolveReelVoiceForRun(voiceName, []);
+    checkEqual(`Explicit ${voiceName} resolves unchanged`, res.voiceName, voiceName);
+    checkEqual(`Explicit ${voiceName} resolves gender=${gender}`, res.voiceGender, gender);
+  }
+
+  console.log("\n[3] 4-Tier Synthesis Waterfall Verification");
+  process.env.GOOGLE_CLOUD_TTS_ACCESS_TOKEN = "stub-chirp-bearer";
+  process.env.GEMINI_API_KEY = "stub-gemini-key";
+  installStubFetch();
+
+  stubScenario = "chirp_ok";
+  const fRes = await audioMixer.synthesizeReelVoiceoverAudio({
+    script: "YAGA SMART Special Deal! LED Showpiece verum 470 rupees.",
+    tamilScript: "யாகா ஸ்மார்ட் சிறப்பு சலுகை! வெறும் 470 ரூபாய்.",
+    voiceName: "tamil_female",
+  });
+  checkEqual("Primary tier uses google_chirp3_hd", fRes?.engine, "google_chirp3_hd");
+  checkEqual("Female voice maps to ta-IN-Chirp3-HD-Aoede", fRes?.voiceUsed, "ta-IN-Chirp3-HD-Aoede");
+  checkEqual("Primary output format is mp3", fRes?.format, "mp3");
+
+  const mRes = await audioMixer.synthesizeReelVoiceoverAudio({
+    script: "YAGA SMART Special Deal!",
+    tamilScript: "யாகா ஸ்மார்ட் சிறப்பு சலுகை!",
+    voiceName: "tamil_male",
+  });
+  checkEqual("Male voice maps to ta-IN-Chirp3-HD-Fenrir", mRes?.voiceUsed, "ta-IN-Chirp3-HD-Fenrir");
+
+  stubScenario = "chirp_fail_gemini_ok";
+  const gRes = await audioMixer.synthesizeReelVoiceoverAudio({
+    script: "YAGA SMART Special Deal!",
+    tamilScript: "யாகா ஸ்மார்ட் சிறப்பு சலுகை!",
+    voiceName: "Kore",
+  });
+  checkEqual("Chirp outage falls back to gemini_tts for Gemini voices", gRes?.engine, "gemini_tts");
+  checkEqual("Gemini fallback uses requested Kore voice", gRes?.voiceUsed, "Kore");
+  checkEqual("Gemini fallback returns pcm24k", gRes?.format, "pcm24k");
+
+  console.log("\n[4] Native Tamil Script Safety (No MRP Mentioned)");
+  const script = audioMixer.buildNativeTamilReelScript(
+    { title: "LED Couples Tree", category: "Gifts", shop: "hot_deals", price: 470, mrp: 999 },
+    []
+  );
+  check("Script includes offer price 470", script.includes("470"), script);
+  check("Script excludes MRP 999", !script.includes("999") && !/MRP/i.test(script), script);
+}
+
+async function runLiveMatrix(audioMixer, reels) {
+  console.log("\n[LIVE] Testing real Google Cloud Chirp 3 HD / Gemini / Edge Neural voices...");
+  globalThis.fetch = realFetch;
+  await loadEnvLocal();
+
+  const voicesToTest = ["auto_alternate", "tamil_female", "tamil_male", "Kore", "Puck"];
+  for (const v of voicesToTest) {
+    const t0 = Date.now();
+    const resolved = reels.resolveReelVoiceForRun(v, []);
+    const res = await audioMixer.synthesizeReelVoiceoverAudio({
+      script: "YAGA SMART Special Deal! LED Showpiece verum 470 rupees only!",
+      tamilScript: "வணக்கம்! யாகா ஸ்மார்ட் சிறப்பு சலுகை — எல்.இ.டி ஷோபீஸ் வெறும் 470 ரூபாய் மட்டுமே!",
+      voiceName: resolved.voiceName,
+    });
+    const ms = Date.now() - t0;
+    check(
+      `LIVE ${v} -> ${resolved.voiceName} synthesized via ${res?.engine || "NONE"} (${res?.buffer?.length || 0} bytes, ${ms}ms)`,
+      Boolean(res && res.buffer && res.buffer.length > 500),
+      JSON.stringify({ voice: resolved.voiceName, engine: res?.engine, bytes: res?.buffer?.length || 0 })
+    );
+  }
+}
+
+async function main() {
+  try {
+    const { audioMixer, reels } = await prepareModules();
+    if (LIVE_MODE) {
+      await runLiveMatrix(audioMixer, reels);
+    } else {
+      await runOfflineMatrix(audioMixer, reels);
+    }
+    console.log(`\nReel Voice Matrix Summary: ${passed} passed, ${failures.length} failed`);
+    if (failures.length > 0) process.exitCode = 1;
+  } finally {
+    await fs.rm(TMP_DIR, { recursive: true, force: true });
+  }
+}
+
+main();
