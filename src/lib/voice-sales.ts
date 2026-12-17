@@ -21,6 +21,7 @@ import {
   formatApprovedInr,
   getVoiceProvider,
   getVoiceTelephonyReadiness,
+  parseRequestedCallbackIstMs,
   type TamilReplyClassification,
   type TamilReplyOrderContext,
   type VoiceCallScenario,
@@ -623,6 +624,26 @@ export async function applyCallOutcome(input: {
   const retryAt = nowMs + config.retryDelayMinutes * 60 * 1000;
 
   let nextQueueStatus: VoiceQueueStatus = existingQueue?.status || "queued";
+  let nextMaxAttempts = maxAttempts;
+  let scheduledCallbackAt: number | undefined;
+  let scheduledCallbackLabel: string | undefined;
+
+  if (input.outcome === "busy" || input.customerIntent === "customer_callback_scheduled") {
+    const customerSpeech = (input.transcript || [])
+      .filter((t) => t.speaker === "customer")
+      .map((t) => t.text)
+      .join(" ");
+    const parsedCb = parseRequestedCallbackIstMs(
+      customerSpeech.trim() || input.summary || "",
+      nowMs,
+      config.callingHoursIst
+    );
+    if (parsedCb) {
+      scheduledCallbackAt = parsedCb.scheduledAtMs;
+      scheduledCallbackLabel = parsedCb.labelIst;
+    }
+  }
+
   let humanHandoff = false;
   let orderUpdated = false;
   let newOrderStatus = String(order?.status || existingQueue?.orderStatusAtQueue || "new");
@@ -646,6 +667,7 @@ export async function applyCallOutcome(input: {
         aiOutcome: "confirmed",
         aiSummary: input.summary,
         lastCallId: input.callId,
+        ...(scheduledCallbackAt ? { nextFollowUpAt: scheduledCallbackAt } : {}),
         updatedAt: nowMs,
       });
       orderUpdated = true;
@@ -673,7 +695,10 @@ export async function applyCallOutcome(input: {
       }
     }
   } else if (input.outcome === "busy") {
-    if (currentAttempts < maxAttempts) {
+    if (scheduledCallbackAt) {
+      nextQueueStatus = "callback_requested";
+      nextMaxAttempts = Math.max(maxAttempts, currentAttempts + 1);
+    } else if (currentAttempts < maxAttempts) {
       nextQueueStatus = "callback_requested";
     } else {
       nextQueueStatus = "human_follow_up";
@@ -714,6 +739,7 @@ export async function applyCallOutcome(input: {
         aiIntent: input.customerIntent,
         aiSummary: input.summary,
         lastCallId: input.callId,
+        ...(scheduledCallbackAt ? { nextFollowUpAt: scheduledCallbackAt } : {}),
         updatedAt: nowMs,
       })
       .catch(() => false);
@@ -781,15 +807,24 @@ export async function applyCallOutcome(input: {
       existingQueue?.approvedOrderTotal ?? (order ? computeAuthoritativeOrderTotal(order) : 0),
     orderStatusAtQueue: newOrderStatus,
     status: nextQueueStatus,
-    eligibilityReason: existingQueue?.eligibilityReason || "eligible",
+    eligibilityReason: scheduledCallbackLabel
+      ? `callback_scheduled:${scheduledCallbackLabel}`
+      : existingQueue?.eligibilityReason || "eligible",
+    outreachStage: scheduledCallbackAt
+      ? "call_promoted"
+      : existingQueue?.outreachStage,
+    assignedTo: existingQueue?.assignedTo,
+    staffNote: existingQueue?.staffNote,
+    nextFollowUpAt: scheduledCallbackAt || existingQueue?.nextFollowUpAt,
     consentStatus:
       existingQueue?.consentStatus || (order?.callConsent?.granted ? "granted" : "missing"),
     consentVersion: existingQueue?.consentVersion || order?.callConsent?.version,
     consentedAt: existingQueue?.consentedAt || order?.callConsent?.consentedAt,
     attempts: currentAttempts,
-    maxAttempts,
-    scheduledAt:
-      nextQueueStatus === "retry_eligible" || nextQueueStatus === "callback_requested"
+    maxAttempts: nextMaxAttempts,
+    scheduledAt: scheduledCallbackAt
+      ? scheduledCallbackAt
+      : nextQueueStatus === "retry_eligible" || nextQueueStatus === "callback_requested"
         ? retryAt
         : existingQueue?.scheduledAt || nowMs,
     lastCallId: input.callId,
@@ -2585,6 +2620,7 @@ const WHATSAPP_24H_WINDOW_MS = 23.5 * 60 * 60 * 1000;
 
 export type WillingnessDecision =
   | "promote_to_call"
+  | "schedule_callback"
   | "close_zero_cost"
   | "send_voice_intro"
   | "keep_nurturing"
@@ -2594,6 +2630,8 @@ export interface WillingnessEvaluation {
   decision: WillingnessDecision;
   score: number;
   reason: string;
+  scheduledAtMs?: number;
+  labelIst?: string;
 }
 
 export interface UnifiedFollowUpRow {
@@ -2616,6 +2654,7 @@ export interface UnifiedFollowUpRow {
   willingnessReason?: string;
   assignedTo?: string;
   nextFollowUpAt?: number;
+  scheduledAt?: number;
   staffNote?: string;
   lastWaSnippet?: string;
   waTouchCount?: number;
@@ -2854,11 +2893,15 @@ export function evaluateWhatsAppClosingWillingness(input: {
   totalInr?: number;
   entityType?: "order" | "lead";
   leadType?: VoiceLeadType;
-  config?: Pick<VoiceConfig, "highValueAutoCallMinInr">;
+  config?: Pick<VoiceConfig, "highValueAutoCallMinInr"> & {
+    callingHoursIst?: { start: number; end: number };
+  };
+  nowMs?: number;
 }): WillingnessEvaluation {
   const id = String(input.interactiveId || "").trim().toLowerCase();
   const text = String(input.text || "").trim();
   const lower = text.toLowerCase();
+  const nowMs = input.nowMs ?? Date.now();
   const highValueMin = input.config?.highValueAutoCallMinInr ?? 2000;
   const isWholesaleOrHigh =
     input.leadType === "wholesale_qualify" ||
@@ -2876,6 +2919,23 @@ export function evaluateWhatsAppClosingWillingness(input: {
     /hear\s*voice|voice\s*details|தமிழ்\s*ஆடியோ/i.test(text)
   ) {
     return { decision: "send_voice_intro", score: 60, reason: "template_voice_optin" };
+  }
+
+  // Schedule for exact requested IST time (e.g. "call me tomorrow", "நாளை காலை", "evening 6 PM")
+  // before immediate cold dialing so "tomorrow" never dials right now.
+  const scheduledCb = parseRequestedCallbackIstMs(
+    text,
+    nowMs,
+    input.config?.callingHoursIst || { start: 9, end: 20 }
+  );
+  if (scheduledCb && id !== "vo_call_me") {
+    return {
+      decision: "schedule_callback",
+      score: 85,
+      reason: `wa_callback:${scheduledCb.labelIst}`,
+      scheduledAtMs: scheduledCb.scheduledAtMs,
+      labelIst: scheduledCb.labelIst,
+    };
   }
 
   if (
@@ -2940,6 +3000,8 @@ export async function handleWhatsAppEngagementForCustomer(input: {
   callDispatched?: boolean;
   callReason?: string;
   zeroCostConfirmed?: boolean;
+  scheduledAtMs?: number;
+  scheduledLabelIst?: string;
   replyText?: string;
   queueItem?: VoiceQueueItem;
 }> {
@@ -2968,6 +3030,7 @@ export async function handleWhatsAppEngagementForCustomer(input: {
     entityType: candidate.entityType || "order",
     leadType: candidate.leadType,
     config,
+    nowMs,
   });
 
   if (evaluation.decision === "send_voice_intro") {
@@ -3035,6 +3098,49 @@ export async function handleWhatsAppEngagementForCustomer(input: {
       callDispatched: false,
       replyText,
       queueItem: applied.queueItem,
+    };
+  }
+
+  if (evaluation.decision === "schedule_callback" && evaluation.scheduledAtMs) {
+    const scheduledQueue: VoiceQueueItem = {
+      ...candidate,
+      status: "callback_requested",
+      outreachStage: "call_promoted",
+      eligibilityReason: `wa_callback_scheduled:${evaluation.labelIst || "scheduled"}`,
+      willingnessScore: evaluation.score,
+      willingnessReason: evaluation.reason,
+      lastCustomerWaText: input.customerText.slice(0, 240),
+      waWindowOpen: true,
+      maxAttempts: Math.max(candidate.maxAttempts || config.maxAttempts, (candidate.attempts || 0) + 2),
+      nextFollowUpAt: evaluation.scheduledAtMs,
+      scheduledAt: evaluation.scheduledAtMs,
+      updatedAt: nowMs,
+    };
+    await activeStorage.set(`voice/queue/${safeKey(candidate.orderId)}`, scheduledQueue);
+
+    if (candidate.leadId) {
+      await activeStorage
+        .patch(`leads/${safeKey(candidate.leadId)}`, {
+          status: "callback",
+          nextFollowUpAt: evaluation.scheduledAtMs,
+          updatedAt: nowMs,
+        })
+        .catch(() => false);
+    }
+
+    const replyText =
+      `📅 சரிங்க ${candidate.customerName}! *${evaluation.labelIst}*-க்கு எங்கள் YAGA Sales AI ` +
+      `தானாகவே உங்கள் எண்ணிற்கு Call செய்யும். நன்றி!`;
+    return {
+      handled: true,
+      decision: "schedule_callback",
+      willingnessScore: evaluation.score,
+      willingnessReason: evaluation.reason,
+      callDispatched: false,
+      scheduledAtMs: evaluation.scheduledAtMs,
+      scheduledLabelIst: evaluation.labelIst,
+      replyText,
+      queueItem: scheduledQueue,
     };
   }
 
@@ -3196,6 +3302,7 @@ function buildUnifiedFollowUpsFromSources(input: {
       willingnessReason: q.willingnessReason,
       assignedTo: q.assignedTo || (noteEntry?.assignedTo as string | undefined),
       nextFollowUpAt: q.nextFollowUpAt || (noteEntry?.nextFollowUpAt as number | undefined),
+      scheduledAt: q.scheduledAt,
       staffNote: q.staffNote || q.resolvedNote || (noteEntry?.staffNote as string | undefined),
       lastWaSnippet: q.lastCustomerWaText || chat?.lastMessage,
       waTouchCount: chat?.followupTouch,
@@ -3406,10 +3513,11 @@ export async function updateFollowUpMeta(input: {
   orderId?: string;
   assignedTo?: string;
   nextFollowUpAt?: number | null;
+  autoCallAtScheduled?: boolean;
   staffNote?: string;
   resolved?: boolean;
   nowMs?: number;
-}): Promise<{ ok: boolean; updatedAt: number }> {
+}): Promise<{ ok: boolean; updatedAt: number; autoCallArmed?: boolean }> {
   const nowMs = input.nowMs ?? Date.now();
   const normPhone = normalizeIndianPhone(input.phone);
   const patchPayload: Record<string, unknown> = { updatedAt: nowMs };
@@ -3422,16 +3530,36 @@ export async function updateFollowUpMeta(input: {
     patchPayload.humanHandoffRequired = false;
   }
 
+  let autoCallArmed = false;
   const tasks: Array<Promise<unknown>> = [];
   const effectiveQueueId = input.queueId || input.orderId;
   if (effectiveQueueId && isValidOrderId(effectiveQueueId)) {
-    tasks.push(activeStorage.patch(`voice/queue/${safeKey(effectiveQueueId)}`, patchPayload));
+    const queuePatch: Record<string, unknown> = { ...patchPayload };
+    if (input.autoCallAtScheduled && input.nextFollowUpAt && input.nextFollowUpAt > 0 && !input.resolved) {
+      const existingQ = await activeStorage
+        .get<VoiceQueueItem>(`voice/queue/${safeKey(effectiveQueueId)}`)
+        .catch(() => null);
+      const nextAttemptsCap = Math.max(
+        existingQ?.maxAttempts || 2,
+        (existingQ?.attempts || 0) + 1
+      );
+      queuePatch.status = "callback_requested";
+      queuePatch.outreachStage = "call_promoted";
+      queuePatch.scheduledAt = input.nextFollowUpAt;
+      queuePatch.maxAttempts = nextAttemptsCap;
+      queuePatch.eligibilityReason = "admin_scheduled_autocall";
+      queuePatch.resolvedByHuman = false;
+      queuePatch.humanHandoffRequired = false;
+      autoCallArmed = true;
+    }
+    tasks.push(activeStorage.patch(`voice/queue/${safeKey(effectiveQueueId)}`, queuePatch));
   }
   if (input.leadId && isValidOrderId(input.leadId)) {
     const leadPatch: Record<string, unknown> = { updatedAt: nowMs };
     if (input.assignedTo !== undefined) leadPatch.assignedTo = patchPayload.assignedTo;
     if (input.nextFollowUpAt !== undefined) leadPatch.nextFollowUpAt = patchPayload.nextFollowUpAt;
     if (input.staffNote !== undefined) leadPatch.staffNote = patchPayload.staffNote;
+    if (autoCallArmed) leadPatch.status = "callback";
     if (input.resolved) leadPatch.status = "closed";
     tasks.push(activeStorage.patch(`leads/${safeKey(input.leadId)}`, leadPatch));
   }
@@ -3440,5 +3568,5 @@ export async function updateFollowUpMeta(input: {
   }
 
   await Promise.all(tasks);
-  return { ok: true, updatedAt: nowMs };
+  return { ok: true, updatedAt: nowMs, autoCallArmed };
 }

@@ -1974,7 +1974,11 @@ export async function handleIncomingWhatsAppMessage(
       dryRun,
     }).catch(() => null);
     if (waEngage?.handled) {
-      if (waEngage.decision === "promote_to_call" || waEngage.decision === "close_zero_cost") {
+      if (
+        waEngage.decision === "promote_to_call" ||
+        waEngage.decision === "close_zero_cost" ||
+        waEngage.decision === "schedule_callback"
+      ) {
         await clearWhatsAppVoiceSession(waId).catch(() => {});
       }
       const replyText = waEngage.replyText || c.optOut;
@@ -1994,9 +1998,11 @@ export async function handleIncomingWhatsAppMessage(
         action:
           waEngage.decision === "promote_to_call"
             ? "whatsapp_willingness_autocall"
-            : waEngage.decision === "close_zero_cost"
-              ? "whatsapp_zero_cost_confirm"
-              : "whatsapp_voice_intro_sent",
+            : waEngage.decision === "schedule_callback"
+              ? "whatsapp_callback_scheduled"
+              : waEngage.decision === "close_zero_cost"
+                ? "whatsapp_zero_cost_confirm"
+                : "whatsapp_voice_intro_sent",
         replyText,
         sendResults,
       };

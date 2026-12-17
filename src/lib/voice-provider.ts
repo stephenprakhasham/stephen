@@ -204,6 +204,163 @@ export function buildTamilGreetingPrompt(input: {
   );
 }
 
+export interface ParsedCallbackTime {
+  scheduledAtMs: number;
+  labelIst: string;
+  explicitDateOrTime: boolean;
+}
+
+const IST_OFFSET_MS = 330 * 60 * 1000;
+
+function formatIstDateTimeLabel(utcMs: number): string {
+  const ist = new Date(utcMs + IST_OFFSET_MS);
+  const months = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+  const day = ist.getUTCDate();
+  const mon = months[ist.getUTCMonth()] || "";
+  const h24 = ist.getUTCHours();
+  const m = ist.getUTCMinutes();
+  const ampm = h24 >= 12 ? "PM" : "AM";
+  const h12 = h24 % 12 === 0 ? 12 : h24 % 12;
+  return `${day} ${mon} ${h12}:${String(m).padStart(2, "0")} ${ampm} IST`;
+}
+
+/**
+ * Parses natural English/Tamil/Tanglish callback timing requests into an exact UTC ms
+ * aligned to IST calling hours (e.g. "tomorrow", "நாளை மாலை", "after 2 hours", "evening 6 PM").
+ */
+export function parseRequestedCallbackIstMs(
+  rawText: string,
+  nowMs = Date.now(),
+  callingHours: { start: number; end: number } = { start: 9, end: 20 }
+): ParsedCallbackTime | null {
+  const text = String(rawText || "").trim();
+  const lower = text.toLowerCase();
+  if (!text) return null;
+
+  const startHour = Math.max(6, Math.min(21, Math.round(callingHours.start ?? 9)));
+  const endHour = Math.max(startHour + 1, Math.min(22, Math.round(callingHours.end ?? 20)));
+
+  const buildIstUtc = (dayOffset: number, hour24: number, minute = 0): number => {
+    const nowIst = new Date(nowMs + IST_OFFSET_MS);
+    return (
+      Date.UTC(
+        nowIst.getUTCFullYear(),
+        nowIst.getUTCMonth(),
+        nowIst.getUTCDate() + dayOffset,
+        hour24,
+        minute,
+        0,
+        0
+      ) - IST_OFFSET_MS
+    );
+  };
+
+  const clampToIstWindow = (candidateMs: number): number => {
+    const candIst = new Date(candidateMs + IST_OFFSET_MS);
+    const h = candIst.getUTCHours();
+    if (h < startHour) {
+      return (
+        Date.UTC(candIst.getUTCFullYear(), candIst.getUTCMonth(), candIst.getUTCDate(), startHour, 0, 0, 0) -
+        IST_OFFSET_MS
+      );
+    }
+    if (h >= endHour) {
+      return (
+        Date.UTC(candIst.getUTCFullYear(), candIst.getUTCMonth(), candIst.getUTCDate() + 1, startHour, 30, 0, 0) -
+        IST_OFFSET_MS
+      );
+    }
+    return candidateMs;
+  };
+
+  // 1. Relative duration: "after 2 hours", "2 மணி நேரம் கழிச்சு", "after 45 mins"
+  const relHourMatch =
+    lower.match(/(?:after|in)\s*(\d{1,2})\s*(?:hours?|hrs?|hr)\b/) ||
+    text.match(/(\d{1,2})\s*மணி\s*நேரம்(?:\s*(?:கழிச்சு|அப்புறம்))?/);
+  if (relHourMatch) {
+    const hrs = Math.max(1, Math.min(72, Number(relHourMatch[1]) || 1));
+    const ts = clampToIstWindow(nowMs + hrs * 3_600_000);
+    return { scheduledAtMs: ts, labelIst: formatIstDateTimeLabel(ts), explicitDateOrTime: true };
+  }
+  const relMinMatch =
+    lower.match(/(?:after|in)\s*(\d{1,3})\s*(?:minutes?|mins?|min)\b/) ||
+    text.match(/(\d{1,3})\s*நிமி(?:ஷம்|டம்)/);
+  if (relMinMatch) {
+    const mins = Math.max(10, Math.min(720, Number(relMinMatch[1]) || 30));
+    const ts = clampToIstWindow(nowMs + mins * 60_000);
+    return { scheduledAtMs: ts, labelIst: formatIstDateTimeLabel(ts), explicitDateOrTime: true };
+  }
+
+  // 2. Day offset detection
+  const hasDayAfter =
+    /\bday\s*after\s*tomorrow\b/.test(lower) || /நாளை\s*மறுநாள்/.test(text);
+  const hasTomorrow =
+    !hasDayAfter &&
+    (/\b(tomorrow|tommorow|tomorow|tmrw|tmw|next day)\b/.test(lower) ||
+      /(நாளை|நாளைக்கு|நாளைய)/.test(text));
+  const hasToday =
+    /\b(today|this evening|tonight|this afternoon)\b/.test(lower) ||
+    /(இன்று|இன்னைக்கு|இப்பவே|இன்று மாலை)/.test(text);
+
+  // 3. Explicit clock time detection (e.g. "6 pm", "10:30 am", "மாலை 5 மணி", "at 11")
+  const ampmMatch = lower.match(/\b(\d{1,2})(?::(\d{2}))?\s*(am|pm)\b/);
+  const tamilClockMatch = text.match(/(\d{1,2})(?::(\d{2}))?\s*மணி/);
+  const atHourMatch = !ampmMatch ? lower.match(/\bat\s*(\d{1,2})(?::(\d{2}))?\b/) : null;
+
+  const isMorning = /\b(morning|mrng)\b/.test(lower) || /காலை/.test(text);
+  const isAfternoon = /\b(afternoon|noon)\b/.test(lower) || /மதியம்/.test(text);
+  const isEvening = /\b(evening|evng|night)\b/.test(lower) || /(மாலை|சாயங்காலம்|இரவு)/.test(text);
+
+  let targetHour: number | null = null;
+  let targetMin = 0;
+
+  if (ampmMatch) {
+    let h = Number(ampmMatch[1]) || 10;
+    targetMin = Number(ampmMatch[2]) || 0;
+    if (ampmMatch[3] === "pm" && h < 12) h += 12;
+    if (ampmMatch[3] === "am" && h === 12) h = 0;
+    targetHour = h;
+  } else if (tamilClockMatch || atHourMatch) {
+    const m = tamilClockMatch || atHourMatch!;
+    let h = Number(m[1]) || 10;
+    targetMin = Number(m[2]) || 0;
+    if ((isEvening || isAfternoon) && h >= 1 && h < 12) {
+      h += 12;
+    } else if (!isMorning && h >= 1 && h <= 7) {
+      h += 12;
+    }
+    targetHour = h;
+  } else if (isMorning) {
+    targetHour = 10;
+  } else if (isAfternoon) {
+    targetHour = 14;
+  } else if (isEvening) {
+    targetHour = 17;
+    targetMin = 30;
+  }
+
+  if (!hasDayAfter && !hasTomorrow && !hasToday && targetHour === null) {
+    return null;
+  }
+
+  let dayOffset = hasDayAfter ? 2 : hasTomorrow ? 1 : 0;
+  const resolvedHour = targetHour !== null ? targetHour : 10;
+  const resolvedMin = targetMin;
+
+  let candidateMs = buildIstUtc(dayOffset, resolvedHour, resolvedMin);
+  if (dayOffset === 0 && candidateMs <= nowMs + 5 * 60_000) {
+    // Same-day clock/part already passed -> roll cleanly to next day
+    dayOffset = 1;
+    candidateMs = buildIstUtc(dayOffset, resolvedHour, resolvedMin);
+  }
+  const safeMs = clampToIstWindow(candidateMs);
+  return {
+    scheduledAtMs: safeMs,
+    labelIst: formatIstDateTimeLabel(safeMs),
+    explicitDateOrTime: true,
+  };
+}
+
 /**
  * Deterministic Tamil / Tanglish / English customer reply classifier used by
  * Stage A ₹0 interactive mic & text simulator. Handles COD, delivery, price,
@@ -222,11 +379,16 @@ export function classifyTamilCustomerReply(
 
   // Prioritize explicit human escalation and cancellation/decline before confirmation
   // so phrases like "no confirm" or "talk to human first" never accidentally confirm.
+  const requestedCb = parseRequestedCallbackIstMs(text);
+  const explicitHumanStaffOnly = matches([
+    /\b(human|person|manager|agent|staff|owner|representative|support|customer care|talk to someone)\b/,
+    /(மனிதர்|மனுஷங்க|மேனேஜர்|யாராவது|நபர்|ஓனர்|கஸ்டமர் கேர்|ஸ்டாஃப்|ஆள் கிட்ட)/,
+  ]);
+
   if (
-    matches([
-      /\b(human|person|manager|agent|staff|owner|representative|support|customer care|talk to someone|callback)\b/,
-      /(மனிதர்|மனுஷங்க|மேனேஜர்|பேசணும்|யாராவது|நபர்|ஓனர்|கால் பேக்|கஸ்டமர் கேர்|ஸ்டாஃப்|ஆள் கிட்ட)/,
-    ])
+    explicitHumanStaffOnly ||
+    (!requestedCb &&
+      matches([/\bcallback\b/, /(பேசணும்|கால் பேக்)/]))
   ) {
     return {
       outcome: "human_handoff",
@@ -257,6 +419,7 @@ export function classifyTamilCustomerReply(
   }
 
   if (
+    requestedCb ||
     matches([
       /\b(busy|later|driving|meeting|work|call later|after some time|evening|tomorrow|call me back)\b/,
       /(பிஸி|அப்புறம்|அப்புறமா|வேலை|நேரம் இல்ல|பிறகு|மாலை|நாளை|வெளிய இருக்கேன்|வண்டில இருக்கேன்)/,
@@ -265,9 +428,10 @@ export function classifyTamilCustomerReply(
     return {
       outcome: "busy",
       confidence: 0.9,
-      intent: "customer_busy",
-      replyTamil:
-        "சரிங்க, பரவாயில்லை. கொஞ்ச நேரம் கழிச்சு மறுபடியும் கூப்பிடுறோம். நன்றி!",
+      intent: requestedCb ? "customer_callback_scheduled" : "customer_busy",
+      replyTamil: requestedCb
+        ? `சரிங்க, ${requestedCb.labelIst}-க்கு தானாகவே மறுபடியும் கால் பண்ணுறோம். நன்றி!`
+        : "சரிங்க, பரவாயில்லை. கொஞ்ச நேரம் கழிச்சு மறுபடியும் கூப்பிடுறோம். நன்றி!",
       isFinal: true,
       humanHandoffRequired: false,
     };
@@ -991,12 +1155,20 @@ export function inferOutcomeFromProviderPayload(
         .filter((l) => /^\s*(user|customer)\s*:/i.test(l))
         .map((l) => l.replace(/^\s*(user|customer)\s*:\s*/i, ""))
         .join(" ");
-      const classified = classifyTamilCustomerReply(customerOnly || transcriptStr, 2);
+      const inspectText = customerOnly || transcriptStr;
+      const classified = classifyTamilCustomerReply(inspectText, 2);
       if (classified.outcome !== "clarify" && classified.outcome !== "question") {
         return {
           outcome: classified.outcome,
           summary: summaryStr || `Bolna transcript classified (${classified.intent})`,
           intent: classified.intent,
+        };
+      }
+      if (parseRequestedCallbackIstMs(inspectText)) {
+        return {
+          outcome: "busy",
+          summary: summaryStr || `Bolna callback scheduled from transcript`,
+          intent: "customer_callback_scheduled",
         };
       }
       return {
