@@ -30,6 +30,10 @@ export interface WhatsAppChatProfile {
   /** Last product IDs and category shown to this customer for follow-up context & reminders. */
   lastProductIds?: string[];
   lastCategory?: string;
+  /** Remembered preferred division/segment across visits (wholesale, hot_deals, mobiles, jewellery, digital). */
+  preferredDivision?: "hot_deals" | "wholesale" | "mobiles" | "jewellery" | "digital";
+  /** Resolved polite Tamil honorific for the customer ("சார்" or "மேடம்"). */
+  honorific?: "சார்" | "மேடம்";
 }
 
 export interface BotRule {

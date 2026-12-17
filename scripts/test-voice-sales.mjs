@@ -1739,6 +1739,23 @@ async function runTests() {
     })
   );
 
+  const snap17 = await sales.getVoiceAdminSnapshot();
+  const funnel17 = snap17.conversionAnalytics || {};
+  check(
+    "WhatsApp Funnel analytics tracks objection counts, quick-reply button taps & attributed conversions",
+    (funnel17.totalTurns || 0) >= 6 &&
+      (funnel17.objections?.price || 0) >= 1 &&
+      (funnel17.objections?.trust || 0) >= 1 &&
+      (funnel17.objections?.hesitation || 0) >= 1 &&
+      (funnel17.buttonTaps?.addItem || 0) >= 1 &&
+      (funnel17.buttonTaps?.confirm || 0) >= 1 &&
+      (funnel17.conversions?.total || 0) >= 1 &&
+      (funnel17.conversions?.afterAddItem || 0) >= 1 &&
+      (funnel17.conversions?.afterPhoto || 0) >= 1 &&
+      (funnel17.conversions?.afterTrustObjection || 0) >= 1,
+    JSON.stringify(funnel17)
+  );
+
   waKnowledge.clearKnowledgeCache();
   globalThis.fetch = prevFetch17;
 

@@ -85,6 +85,15 @@ const BANNER_FIXTURE = {
 
 function resolveFixture(target) {
   if (/\/rest\/v1\/catalogue_products/.test(target)) return SUPABASE_CATALOGUE_FIXTURE;
+  if (/\/rest\/v1\/product_variants/.test(target)) {
+    return [{ id: "v-supa-1", product_id: "supa-1", stock_quantity: 25, is_active: true }];
+  }
+  if (/\/rest\/v1\/wholesale_prices/.test(target)) {
+    return [
+      { product_variant_id: "v-supa-1", tier: "dealer", min_quantity: 10, price: 120 },
+      { product_variant_id: "v-supa-1", tier: "distributor", min_quantity: 50, price: 105 },
+    ];
+  }
   if (/\/rest\/v1\/categories/.test(target)) return [{ id: "c1", name: "Chargers" }, { id: "c2", name: "Necklaces" }];
   if (/\/products\.json/.test(target)) return PRODUCT_FIXTURE;
   if (/\/wholesale\/products\.json/.test(target)) return PRODUCT_FIXTURE;
@@ -825,7 +834,7 @@ async function testWholeSiteKnowledge(knowledgeMod, bot) {
   );
 }
 
-async function testOwnerRulesAndPrecision(knowledgeMod, bot, followup) {
+async function testOwnerRulesAndPrecision(knowledgeMod, bot, followup, store) {
   console.log("\n[14] Owner rules (7406624874), word-boundary search & personalized follow-up");
   bot.clearBotRulesCache();
   knowledgeMod.clearKnowledgeCache();
@@ -954,6 +963,51 @@ async function testOwnerRulesAndPrecision(knowledgeMod, bot, followup) {
     { dryRun: true, logChat: false }
   );
   checkEqual("'Okk okkk' replies cleanly with courtesy_reply", okkRes.action, "courtesy_reply");
+
+  // Supabase tiered wholesale slabs & variant stock sync
+  knowledgeMod.clearKnowledgeCache();
+  const wholeFresh = await knowledgeMod.getWholeSiteKnowledge();
+  const treamSupa = wholeFresh.supabaseCatalog.find((p) => p.id === "supa-1");
+  const treamLine = treamSupa ? knowledgeMod.formatKnowledgeProductLine(treamSupa) : "";
+  check(
+    "Supabase sync attaches variant stockQty (25) & wholesaleTiers (10+ ₹120, 50+ ₹105)",
+    Boolean(treamSupa) &&
+      treamSupa.stockQty === 25 &&
+      Array.isArray(treamSupa.wholesaleTiers) &&
+      treamSupa.wholesaleTiers.length === 2 &&
+      treamLine.includes("10+ pcs ₹120") &&
+      treamLine.includes("25 in stock"),
+    JSON.stringify({ stockQty: treamSupa?.stockQty, tiers: treamSupa?.wholesaleTiers, treamLine })
+  );
+
+  // Returning customer segment & honorific memory
+  const anithaWa = "919000000555";
+  const anithaWs = await bot.handleIncomingWhatsAppMessage(
+    { id: `ws_anitha_${Date.now()}`, from: anithaWa, senderName: "Anitha", text: "wholesale bulk" },
+    { dryRun: true, logChat: true }
+  );
+  const anithaChat = await store.getLocalChat(anithaWa);
+  const anithaCtx = knowledgeMod.buildGroundedSiteContext({
+    knowledge: wholeFresh,
+    query: "charger",
+    history: [],
+    lang: "ta",
+    preferredDivision: anithaChat?.profile?.preferredDivision,
+    honorific: anithaChat?.profile?.honorific,
+  });
+  check(
+    "Customer segment (wholesale) & honorific (மேடம்) persist and inject into grounded context",
+    anithaWs.action === "wholesale_info" &&
+      anithaChat?.profile?.preferredDivision === "wholesale" &&
+      anithaChat?.profile?.honorific === "மேடம்" &&
+      anithaCtx.includes("Preferred Segment=wholesale") &&
+      anithaCtx.includes("மேடம்"),
+    JSON.stringify({
+      action: anithaWs.action,
+      preferredDivision: anithaChat?.profile?.preferredDivision,
+      honorific: anithaChat?.profile?.honorific,
+    })
+  );
 
   // Interest-matched 24h auto-reminder picks customer's viewed category (Jewels, not p1 Christmas Star)
   const now = 1_765_000_000_000;
@@ -1630,7 +1684,7 @@ async function main() {
   await testMultilingual(bot);
   await testFollowups(followup, bot, store);
   await testWholeSiteKnowledge(knowledge, bot);
-  await testOwnerRulesAndPrecision(knowledge, bot, followup);
+  await testOwnerRulesAndPrecision(knowledge, bot, followup, store);
   await testVoiceInstructions(cloud, knowledge, bot);
   await testDailyReelsAutoPost(audioMixer, cloudinary, metaSocial, skills, reels, cloud);
 

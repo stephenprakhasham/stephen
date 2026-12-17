@@ -10,6 +10,12 @@ const SITE_ORIGIN = process.env.NEXT_PUBLIC_SITE_URL || "https://yagagroup.verce
 const STORE_PHONE = "+91 97876 08569";
 const CACHE_TTL_MS = 60_000;
 
+export interface KnowledgeWholesaleTier {
+  tier: string;
+  minQty: number;
+  price: number;
+}
+
 export interface KnowledgeProduct {
   id: string;
   source: "hot_deals" | "wholesale" | "supabase";
@@ -22,6 +28,8 @@ export interface KnowledgeProduct {
   description_ta?: string;
   price: number;
   wholesalePrice?: number;
+  wholesaleTiers?: KnowledgeWholesaleTier[];
+  stockQty?: number;
   mrp?: number;
   hasImage?: boolean;
   imageVersion?: string | number;
@@ -93,12 +101,27 @@ interface SupabaseCatalogueRow {
   retail_price?: number | null;
   wholesale_price?: number | null;
   compare_at_price?: number | null;
+  stock_quantity?: number | null;
   status?: string | null;
 }
 
 interface SupabaseCategoryRow {
   id: string;
   name: string;
+}
+
+interface SupabaseVariantRow {
+  id: string;
+  product_id: string;
+  stock_quantity?: number | null;
+  is_active?: boolean | null;
+}
+
+interface SupabaseWholesalePriceRow {
+  product_variant_id: string;
+  tier?: string | null;
+  min_quantity?: number | null;
+  price?: number | null;
 }
 
 async function fetchSupabaseCatalogProducts(): Promise<KnowledgeProduct[]> {
@@ -112,15 +135,23 @@ async function fetchSupabaseCatalogProducts(): Promise<KnowledgeProduct[]> {
   };
 
   try {
-    const [prodRes, catRes] = await Promise.all([
+    const [prodRes, catRes, varRes, wsSlabRes] = await Promise.all([
       fetch(
-        `${supaUrl}/rest/v1/catalogue_products?select=id,division_id,category_id,name,slug,short_description,description,retail_price,wholesale_price,compare_at_price,status&limit=150`,
+        `${supaUrl}/rest/v1/catalogue_products?select=id,division_id,category_id,name,slug,short_description,description,retail_price,wholesale_price,compare_at_price,stock_quantity,status&limit=150`,
         { headers, cache: "no-store" }
       ),
       fetch(`${supaUrl}/rest/v1/categories?select=id,name&limit=100`, {
         headers,
         cache: "no-store",
       }),
+      fetch(
+        `${supaUrl}/rest/v1/product_variants?select=id,product_id,stock_quantity,is_active&limit=300`,
+        { headers, cache: "no-store" }
+      ).catch(() => null),
+      fetch(
+        `${supaUrl}/rest/v1/wholesale_prices?select=product_variant_id,tier,min_quantity,price&limit=400`,
+        { headers, cache: "no-store" }
+      ).catch(() => null),
     ]);
 
     if (!prodRes.ok) return [];
@@ -137,6 +168,36 @@ async function fetchSupabaseCatalogProducts(): Promise<KnowledgeProduct[]> {
       }
     }
 
+    const variantStockByProd = new Map<string, number>();
+    const prodIdByVariant = new Map<string, string>();
+    if (varRes?.ok) {
+      const vars = (await varRes.json().catch(() => null)) as SupabaseVariantRow[] | null;
+      if (Array.isArray(vars)) {
+        for (const v of vars) {
+          if (!v?.id || !v?.product_id || v.is_active === false) continue;
+          prodIdByVariant.set(v.id, v.product_id);
+          const qty = Math.max(0, Number(v.stock_quantity) || 0);
+          variantStockByProd.set(v.product_id, (variantStockByProd.get(v.product_id) || 0) + qty);
+        }
+      }
+    }
+
+    const tiersByProd = new Map<string, KnowledgeWholesaleTier[]>();
+    if (wsSlabRes?.ok) {
+      const slabs = (await wsSlabRes.json().catch(() => null)) as SupabaseWholesalePriceRow[] | null;
+      if (Array.isArray(slabs)) {
+        for (const s of slabs) {
+          const pid = s?.product_variant_id ? prodIdByVariant.get(s.product_variant_id) : undefined;
+          const price = Number(s?.price) || 0;
+          const minQty = Number(s?.min_quantity) || 0;
+          if (!pid || price <= 0 || minQty <= 0) continue;
+          const arr = tiersByProd.get(pid) || [];
+          arr.push({ tier: String(s.tier || "dealer"), minQty, price });
+          tiersByProd.set(pid, arr);
+        }
+      }
+    }
+
     return rows
       .filter((r) => r && r.id && r.name && (!r.status || /^(published|active)$/i.test(r.status)))
       .map((r) => {
@@ -148,8 +209,17 @@ async function fetchSupabaseCatalogProducts(): Promise<KnowledgeProduct[]> {
           (r.category_id && catMap.get(r.category_id)) ||
           (division === "jewellery" ? "Jewellery" : "Mobiles & Accessories");
         const slugPath = r.slug ? `/products/${encodeURIComponent(r.slug)}` : "";
-        const wholesalePrice = Number(r.wholesale_price) || 0;
+        const rawTiers = (tiersByProd.get(r.id) || []).sort((a, b) => a.minQty - b.minQty);
+        const lowestSlab = rawTiers[0];
+        const wholesalePrice = Number(r.wholesale_price) || lowestSlab?.price || 0;
         const retailPrice = Number(r.retail_price) || 0;
+        const variantStock = variantStockByProd.get(r.id);
+        const stockQty =
+          variantStock !== undefined
+            ? variantStock
+            : r.stock_quantity !== undefined && r.stock_quantity !== null
+            ? Math.max(0, Number(r.stock_quantity) || 0)
+            : undefined;
         return {
           id: r.id,
           source: "supabase",
@@ -159,6 +229,9 @@ async function fetchSupabaseCatalogProducts(): Promise<KnowledgeProduct[]> {
           description: r.short_description || r.description || undefined,
           price: retailPrice > 0 ? retailPrice : wholesalePrice,
           ...(wholesalePrice > 0 ? { wholesalePrice } : {}),
+          ...(rawTiers.length > 0 ? { wholesaleTiers: rawTiers.slice(0, 4) } : {}),
+          ...(lowestSlab ? { moq: lowestSlab.minQty } : {}),
+          ...(stockQty !== undefined ? { stockQty } : {}),
           mrp: Number(r.compare_at_price) || 0,
           url: `${SITE_ORIGIN}/${division}${slugPath}`,
         };
@@ -823,8 +896,16 @@ export function formatKnowledgeProductLine(
   const wsMeta =
     p.source === "wholesale" && (p.pack_size || p.moq)
       ? ` · 📦 ${p.pack_size || "Bulk"}${p.moq ? ` (MOQ ${p.moq})` : ""}`
+      : p.stockQty !== undefined && p.stockQty > 0
+      ? ` · 📦 ${p.stockQty} in stock`
       : "";
-  return `${index + 1}. *${title}*${wsMeta}\n   💰 *${priceText}*${mrpDiscount}\n   🔗 ${p.url}`;
+  const slabLine =
+    p.wholesaleTiers && p.wholesaleTiers.length > 0
+      ? ` | Bulk: ${p.wholesaleTiers.map((t) => `${t.minQty}+ pcs ${formatInrSimple(t.price)}`).join(", ")}`
+      : p.wholesalePrice && p.wholesalePrice > 0 && p.source !== "wholesale"
+      ? ` | Wholesale: ${formatInrSimple(p.wholesalePrice)}`
+      : "";
+  return `${index + 1}. *${title}*${wsMeta}\n   💰 *${priceText}*${mrpDiscount}${slabLine}\n   🔗 ${p.url}`;
 }
 
 /** Localized reply covering Yaga Digital Nexus services & exact INR pricing. */
@@ -935,10 +1016,23 @@ export function buildGroundedSiteContext(options: {
   lang: Lang;
   rules?: Array<{ text: string; active?: boolean }>;
   lastProductIds?: string[];
+  preferredDivision?: string;
+  honorific?: string;
 }): string {
-  const { knowledge, query, history, lang, rules = [], lastProductIds = [] } = options;
+  const {
+    knowledge,
+    query,
+    history,
+    lang,
+    rules = [],
+    lastProductIds = [],
+    preferredDivision,
+    honorific,
+  } = options;
 
-  const isWholesaleQuery = /(wholesale|bulk|dealer|moq|resell|மொத்த|ஹோல்சேல்|थोक)/i.test(query);
+  const isWholesaleQuery =
+    /(wholesale|bulk|dealer|moq|resell|மொத்த|ஹோல்சேல்|थोक)/i.test(query) ||
+    preferredDivision === "wholesale";
   const matched = searchWholeSiteCatalog(query, knowledge, {
     scope: isWholesaleQuery ? "wholesale" : "all",
     limit: 15,
@@ -961,7 +1055,7 @@ export function buildGroundedSiteContext(options: {
     .slice(0, 260)
     .map(
       (p) =>
-        `- [${p.source === "wholesale" ? "Wholesale" : p.division}] ${p.name} (${p.category}): ${p.price > 0 ? formatInrSimple(p.price) : "Quote"}${p.wholesalePrice ? ` (WS ${formatInrSimple(p.wholesalePrice)})` : ""}${p.mrp && p.mrp > p.price ? ` MRP ${formatInrSimple(p.mrp)}` : ""}${p.moq ? ` MOQ ${p.moq}` : ""}${p.hasImage ? " [photo]" : ""} -> ${p.url} (id:${p.id})`
+        `- [${p.source === "wholesale" ? "Wholesale" : p.division}] ${p.name} (${p.category}): ${p.price > 0 ? formatInrSimple(p.price) : "Quote"}${p.wholesalePrice ? ` (WS ${formatInrSimple(p.wholesalePrice)})` : ""}${p.wholesaleTiers?.length ? ` [Slabs: ${p.wholesaleTiers.map((t) => `${t.minQty}+:${formatInrSimple(t.price)}`).join(",")}]` : ""}${p.stockQty !== undefined ? ` Stock:${p.stockQty}` : ""}${p.mrp && p.mrp > p.price ? ` MRP ${formatInrSimple(p.mrp)}` : ""}${p.moq ? ` MOQ ${p.moq}` : ""}${p.hasImage ? " [photo]" : ""} -> ${p.url} (id:${p.id})`
     )
     .join("\n");
 
@@ -1016,6 +1110,9 @@ export function buildGroundedSiteContext(options: {
     `Yaga Digital Nexus Services (${digitalServices.slice(0, 8).join(", ")}): ${digitalSummary}\n` +
     `Hot Deals Categories (${knowledge.hotDeals.length} active total): ${catSummary}\n` +
     `YAGA MOBILES WHOLESALE Catalog (${knowledge.wholesale.length} bulk products at ${SITE_ORIGIN}/yagawholesale) Categories: ${wsCatSummary || "Chargers, Data Cables, Keypad Phones, Earbuds, Neckbands, Batteries, Bluetooth Speakers, Power Banks, Tempered Glass"}\n` +
+    (preferredDivision || honorific
+      ? `Customer Memory: ${preferredDivision ? `Preferred Segment=${preferredDivision}` : ""}${preferredDivision && honorific ? " | " : ""}${honorific ? `Address politely as ${honorific} (NEVER say சார்/மேடம்)` : ""}\n`
+      : "") +
     `STRICT RULES:\n` +
     `1. ONLY cite products, services, prices, emails, and policies explicitly listed in OWNER SPECIAL INSTRUCTIONS or below. NEVER invent stock, prices, emails, or tracking numbers.\n` +
     `2. ANSWER EXACTLY WHAT THE CUSTOMER ASKED FOR: If the exact product/brand/model requested (e.g. a specific phone model or Disco lights) is NOT listed in the catalog (` +

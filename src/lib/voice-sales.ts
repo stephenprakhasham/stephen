@@ -1534,8 +1534,12 @@ async function resolveOpenTamilReplyWithGemini(
     .map((p) => {
       const save = p.savingsInr ? `, MRP Rs.${p.mrpInr}, Save Rs.${p.savingsInr}` : "";
       const moq = p.moq ? `, MOQ ${p.moq}` : "";
+      const slabs = p.wholesaleTiers?.length
+        ? `, Slabs: ${p.wholesaleTiers.map((t) => `${t.minQty}+=Rs.${t.price}`).join("/")}`
+        : "";
+      const stock = p.stockQty !== undefined ? `, Stock:${p.stockQty}` : "";
       const desc = p.description ? ` — ${p.description.slice(0, 110)}` : "";
-      return `• ${p.name} [${p.division}/${p.category}]: Rs.${p.priceInr}${save}${moq}${desc}`;
+      return `• ${p.name} [${p.division}/${p.category}]: Rs.${p.priceInr}${save}${moq}${slabs}${stock}${desc}`;
     })
     .join("\n");
 
@@ -2059,7 +2063,7 @@ export async function getVoiceAdminSnapshot(
   nowMs = Date.now(),
   options: { refreshWallet?: boolean } = {}
 ) {
-  const [config, queue, logs, ordersMap, leadsMap, waChatsMap, teamMap, notesMap, walletStatus] =
+  const [config, queue, logs, ordersMap, leadsMap, waChatsMap, teamMap, notesMap, walletStatus, funnelAnalyticsRaw] =
     await Promise.all([
       getVoiceConfig(),
       listVoiceQueue(),
@@ -2072,6 +2076,7 @@ export async function getVoiceAdminSnapshot(
       ),
       activeStorage.get<Record<string, Record<string, unknown> | null>>("voice/followupNotes"),
       fetchBolnaWalletStatus({ forceRefresh: Boolean(options.refreshWallet), nowMs }),
+      activeStorage.get<WhatsAppFunnelAnalytics>("voice/analytics/whatsappFunnel").catch(() => null),
     ]);
 
   const ist = computeIstTimeParts(nowMs, config.callingHoursIst.start, config.callingHoursIst.end);
@@ -2139,6 +2144,7 @@ export async function getVoiceAdminSnapshot(
     telephonyReadiness: getVoiceTelephonyReadiness(),
     walletStatus,
     stats,
+    conversionAnalytics: normalizeWhatsAppFunnelAnalytics(funnelAnalyticsRaw),
     queue,
     followUps,
     teamMembers: Object.values(teamMap || {})
@@ -2160,6 +2166,98 @@ export async function getVoiceAdminSnapshot(
   };
 }
 
+export interface WhatsAppFunnelAnalytics {
+  totalTurns: number;
+  objections: {
+    price: number;
+    trust: number;
+    hesitation: number;
+  };
+  buttonTaps: {
+    addItem: number;
+    seePhoto: number;
+    confirm: number;
+    other: number;
+  };
+  conversions: {
+    total: number;
+    directConfirm: number;
+    afterAddItem: number;
+    afterPhoto: number;
+    afterPriceObjection: number;
+    afterTrustObjection: number;
+    afterHesitation: number;
+  };
+  updatedAt: number;
+}
+
+function normalizeWhatsAppFunnelAnalytics(
+  raw?: Partial<WhatsAppFunnelAnalytics> | null
+): WhatsAppFunnelAnalytics {
+  return {
+    totalTurns: Number(raw?.totalTurns) || 0,
+    objections: {
+      price: Number(raw?.objections?.price) || 0,
+      trust: Number(raw?.objections?.trust) || 0,
+      hesitation: Number(raw?.objections?.hesitation) || 0,
+    },
+    buttonTaps: {
+      addItem: Number(raw?.buttonTaps?.addItem) || 0,
+      seePhoto: Number(raw?.buttonTaps?.seePhoto) || 0,
+      confirm: Number(raw?.buttonTaps?.confirm) || 0,
+      other: Number(raw?.buttonTaps?.other) || 0,
+    },
+    conversions: {
+      total: Number(raw?.conversions?.total) || 0,
+      directConfirm: Number(raw?.conversions?.directConfirm) || 0,
+      afterAddItem: Number(raw?.conversions?.afterAddItem) || 0,
+      afterPhoto: Number(raw?.conversions?.afterPhoto) || 0,
+      afterPriceObjection: Number(raw?.conversions?.afterPriceObjection) || 0,
+      afterTrustObjection: Number(raw?.conversions?.afterTrustObjection) || 0,
+      afterHesitation: Number(raw?.conversions?.afterHesitation) || 0,
+    },
+    updatedAt: Number(raw?.updatedAt) || 0,
+  };
+}
+
+async function recordWhatsAppFunnelEvent(ev: {
+  turn?: boolean;
+  objection?: "price" | "trust" | "hesitation";
+  buttonTap?: "addItem" | "seePhoto" | "confirm" | "other";
+  converted?: {
+    hadAddItem?: boolean;
+    hadPhoto?: boolean;
+    lastObjection?: "price" | "trust" | "hesitation";
+  };
+  nowMs?: number;
+}): Promise<void> {
+  try {
+    const existing = await activeStorage.get<Partial<WhatsAppFunnelAnalytics>>(
+      "voice/analytics/whatsappFunnel"
+    );
+    const next = normalizeWhatsAppFunnelAnalytics(existing);
+    if (ev.turn) next.totalTurns += 1;
+    if (ev.objection) next.objections[ev.objection] += 1;
+    if (ev.buttonTap) next.buttonTaps[ev.buttonTap] += 1;
+    if (ev.converted) {
+      next.conversions.total += 1;
+      const c = ev.converted;
+      if (c.hadAddItem) next.conversions.afterAddItem += 1;
+      if (c.hadPhoto) next.conversions.afterPhoto += 1;
+      if (c.lastObjection === "price") next.conversions.afterPriceObjection += 1;
+      else if (c.lastObjection === "trust") next.conversions.afterTrustObjection += 1;
+      else if (c.lastObjection === "hesitation") next.conversions.afterHesitation += 1;
+      if (!c.hadAddItem && !c.hadPhoto && !c.lastObjection) {
+        next.conversions.directConfirm += 1;
+      }
+    }
+    next.updatedAt = ev.nowMs ?? Date.now();
+    await activeStorage.set("voice/analytics/whatsappFunnel", next);
+  } catch {
+    // Non-blocking analytics
+  }
+}
+
 export interface WhatsAppVoiceSession {
   orderId: string;
   phone: string;
@@ -2168,6 +2266,9 @@ export interface WhatsAppVoiceSession {
   transcript: VoiceTranscriptEntry[];
   lastProductId?: string;
   lastUrl?: string;
+  lastObjectionType?: "price" | "trust" | "hesitation";
+  hadAddItem?: boolean;
+  hadPhoto?: boolean;
   startedAt: number;
   updatedAt: number;
 }
@@ -2451,9 +2552,11 @@ export async function handleWhatsAppVoiceOrderReply(input: {
           { speaker: "customer", text: rawText || `Add ${added.addedItem?.name || productKey}`, occurredAt: nowMs },
           { speaker: "agent", text: spoken, occurredAt: nowMs + 600 },
         ],
+        hadAddItem: true,
         lastUrl: itemLink,
         updatedAt: nowMs,
       });
+      await recordWhatsAppFunnelEvent({ turn: true, buttonTap: "addItem", nowMs });
       return {
         handled: true,
         finalized: false,
@@ -2502,6 +2605,15 @@ export async function handleWhatsAppVoiceOrderReply(input: {
           { id: "wv_other", title: clipWaButtonTitle("🛍️ Other Products") },
         ];
     await btnFn(session.phone, "👇 கீழ உள்ள ஆப்ஷனைத் தேர்ந்தெடுக்கவும்:", buttons, dryRun).catch(() => null);
+    await activeStorage.set(`voice/whatsappSessions/${safeKey(session.phone)}`, {
+      ...session,
+      turnNumber: session.turnNumber + 1,
+      hadPhoto: true,
+      lastProductId: beam.product?.id || session.lastProductId,
+      lastUrl: linkOut,
+      updatedAt: nowMs,
+    });
+    await recordWhatsAppFunnelEvent({ turn: true, buttonTap: "seePhoto", nowMs });
     return {
       handled: true,
       finalized: false,
@@ -2529,8 +2641,37 @@ export async function handleWhatsAppVoiceOrderReply(input: {
     return { handled: false, sendResults };
   }
 
+  const turnIntent = "intent" in turn ? String(turn.intent || "") : "";
+  const objectionHit: "price" | "trust" | "hesitation" | undefined =
+    turnIntent === "objection_price"
+      ? "price"
+      : turnIntent === "objection_trust"
+      ? "trust"
+      : turnIntent === "objection_hesitation"
+      ? "hesitation"
+      : undefined;
+  const tapType: "confirm" | "other" | undefined =
+    btnId === "wv_confirm" ? "confirm" : btnId ? "other" : undefined;
+  const autoPhotoQuery = "autoPhotoQuery" in turn ? turn.autoPhotoQuery : undefined;
+  const nextHadPhoto = session.hadPhoto || Boolean(!turn.finalized && autoPhotoQuery);
+  const resolvedOutcome = "outcome" in turn ? String(turn.outcome || "") : "question";
+
   if (turn.finalized) {
     await clearWhatsAppVoiceSession(input.waId);
+    await recordWhatsAppFunnelEvent({
+      turn: true,
+      buttonTap: tapType,
+      ...(resolvedOutcome === "confirmed"
+        ? {
+            converted: {
+              hadAddItem: session.hadAddItem,
+              hadPhoto: nextHadPhoto,
+              lastObjection: session.lastObjectionType,
+            },
+          }
+        : {}),
+      nowMs,
+    });
   } else {
     await activeStorage.set(`voice/whatsappSessions/${safeKey(session.phone)}`, {
       ...session,
@@ -2538,12 +2679,19 @@ export async function handleWhatsAppVoiceOrderReply(input: {
       transcript: turn.transcript || session.transcript,
       lastProductId: ("featuredProductId" in turn ? turn.featuredProductId : undefined) || session.lastProductId,
       lastUrl: ("exactUrl" in turn ? turn.exactUrl : undefined) || session.lastUrl,
+      lastObjectionType: objectionHit || session.lastObjectionType,
+      hadPhoto: nextHadPhoto,
       updatedAt: nowMs,
+    });
+    await recordWhatsAppFunnelEvent({
+      turn: true,
+      objection: objectionHit,
+      buttonTap: tapType,
+      nowMs,
     });
   }
 
   // On trust/quality objection, automatically send verified live photo proof
-  const autoPhotoQuery = "autoPhotoQuery" in turn ? turn.autoPhotoQuery : undefined;
   if (!turn.finalized && autoPhotoQuery) {
     const order = await activeStorage.get<HotDealsOrder>(`orders/${session.orderId}`).catch(() => null);
     await sendVoiceProductToWhatsAppLive(
