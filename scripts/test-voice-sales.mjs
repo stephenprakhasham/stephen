@@ -1607,7 +1607,7 @@ async function runTests() {
   );
   const earbudsTurn = await sales.handleWhatsAppVoiceOrderReply({
     waId: "919876543255",
-    customerText: "Earbuds இருக்கா? என்ன விலை?",
+    customerText: "வயர்லெஸ் இயர்பட்ஸ் இருக்கா? என்ன விலை?",
     dryRun: true,
   });
   const digitalTurn = await sales.handleWhatsAppVoiceOrderReply({
