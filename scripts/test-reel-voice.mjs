@@ -152,6 +152,7 @@ async function prepareModules() {
     "data.ts",
     "mobiles.ts",
     "cloudinary.ts",
+    "meta-capi.ts",
     "meta-social.ts",
     "rtdb.ts",
     "voice-provider.ts",
@@ -169,8 +170,8 @@ async function prepareModules() {
   for (const file of files) {
     const source = await fs.readFile(path.join(SRC_LIB, file), "utf8");
     const rewritten = source
-      .replace(/from\s+"@\/lib\/(whatsapp-[a-z]+|data|mobiles|rtdb|voice-[a-z]+|audio-mixer|cloudinary|meta-social|video-skills|social-reels)"/g, 'from "./$1.ts"')
-      .replace(/from\s+'@\/lib\/(whatsapp-[a-z]+|data|mobiles|rtdb|voice-[a-z]+|audio-mixer|cloudinary|meta-social|video-skills|social-reels)'/g, "from './$1.ts'");
+      .replace(/from\s+"@\/lib\/(whatsapp-[a-z]+|data|mobiles|rtdb|voice-[a-z]+|audio-mixer|cloudinary|meta-social|meta-capi|video-skills|social-reels)"/g, 'from "./$1.ts"')
+      .replace(/from\s+'@\/lib\/(whatsapp-[a-z]+|data|mobiles|rtdb|voice-[a-z]+|audio-mixer|cloudinary|meta-social|meta-capi|video-skills|social-reels)'/g, "from './$1.ts'");
     await fs.writeFile(path.join(MODULE_DIR, file), rewritten, "utf8");
   }
   const [audioMixer, reels] = await Promise.all([

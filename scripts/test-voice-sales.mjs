@@ -48,6 +48,7 @@ async function prepareModules() {
     "data.ts",
     "mobiles.ts",
     "cloudinary.ts",
+    "meta-capi.ts",
     "meta-social.ts",
     "rtdb.ts",
     "audio-mixer.ts",
@@ -64,11 +65,11 @@ async function prepareModules() {
     const source = await fs.readFile(path.join(SRC_LIB, file), "utf8");
     const rewritten = source
       .replace(
-        /from\s+"@\/lib\/(whatsapp-[a-z]+|data|mobiles|rtdb|audio-mixer|cloudinary|meta-social|voice-[a-z]+)"/g,
+        /from\s+"@\/lib\/(whatsapp-[a-z]+|data|mobiles|rtdb|audio-mixer|cloudinary|meta-social|meta-capi|voice-[a-z]+)"/g,
         'from "./$1.ts"'
       )
       .replace(
-        /from\s+'@\/lib\/(whatsapp-[a-z]+|data|mobiles|rtdb|audio-mixer|cloudinary|meta-social|voice-[a-z]+)'/g,
+        /from\s+'@\/lib\/(whatsapp-[a-z]+|data|mobiles|rtdb|audio-mixer|cloudinary|meta-social|meta-capi|voice-[a-z]+)'/g,
         "from './$1.ts'"
       );
     await fs.writeFile(path.join(MODULE_DIR, file), rewritten, "utf8");
@@ -80,6 +81,7 @@ async function prepareModules() {
     knowledge: await load("voice-knowledge.ts"),
     waKnowledge: await load("whatsapp-knowledge.ts"),
     sales: await load("voice-sales.ts"),
+    metaSocial: await load("meta-social.ts"),
   };
 }
 
@@ -90,6 +92,7 @@ function createMemoryStore(initial = {}, opts = {}) {
   const waButtonsSent = [];
   const waImagesSent = [];
   const waTemplatesSent = [];
+  const capiSent = [];
 
   function splitPath(p) {
     return p.replace(/^\/+/, "").split("/").filter(Boolean);
@@ -130,6 +133,7 @@ function createMemoryStore(initial = {}, opts = {}) {
     waButtonsSent,
     waImagesSent,
     waTemplatesSent,
+    capiSent,
     port: {
       async get(p) {
         return getAt(p);
@@ -168,12 +172,22 @@ function createMemoryStore(initial = {}, opts = {}) {
       async synthesizeWhatsAppTamilMp3() {
         return Buffer.from("ID3_MOCK_MP3_BYTES");
       },
+      async sendMetaConversion(payload) {
+        capiSent.push(payload);
+        return {
+          ok: true,
+          skipped: Boolean(payload.dryRun),
+          eventId: payload.eventId || "ev_test",
+          eventName: payload.eventName,
+          actionSource: payload.actionSource || "website",
+        };
+      },
     },
   };
 }
 
 async function runTests() {
-  const { provider, knowledge, waKnowledge, sales } = await prepareModules();
+  const { provider, knowledge, waKnowledge, sales, metaSocial } = await prepareModules();
 
   console.log("\n[1] Phone normalisation & IST calling window");
   checkEqual("10-digit Indian mobile", sales.normalizeIndianPhone("9876543210"), "919876543210");
@@ -1758,6 +1772,105 @@ async function runTests() {
 
   waKnowledge.clearKnowledgeCache();
   globalThis.fetch = prevFetch17;
+
+  console.log("\n[18] Lead Tier Scoring, Server-Side Meta CAPI & Meta Leadgen Webhook");
+  const hotScored = sales.scoreLeadTier({
+    division: "wholesale",
+    leadType: "wholesale_qualify",
+    shopName: "Selvam Mobiles",
+    qtyBracket: "50+ pcs",
+    pincode: "621714",
+    ctwaClid: "ctwa_99",
+  });
+  const coldScored = sales.scoreLeadTier({ text: "hi" });
+  const mem18 = createMemoryStore({
+    "voice/config": { ...sales.DEFAULT_VOICE_CONFIG, enabled: true, outreachMode: "whatsapp_first", whatsappDryRun: false },
+    orders: {
+      "ord-capi-1": {
+        id: "ord-capi-1",
+        customerName: "Senthil",
+        customerPhone: "9876543211",
+        customerAddress: "Sendurai 621714",
+        items: [{ productId: "p1", name: "TWS Earbuds", price: 599, qty: 1 }],
+        total: 599,
+        fbp: "fb.1.111",
+        fbc: "fb.1.222",
+        status: "new",
+        callConsent: { granted: true },
+        createdAt: Date.now(),
+      },
+    },
+    leads: {},
+    "voice/queue": {},
+  });
+  sales.setVoiceStorageForTests(mem18.port);
+  await sales.enqueueOrderForVoiceCall("ord-capi-1", { nowMs: Date.now() });
+  await sales.applyCallOutcome({
+    orderId: "ord-capi-1",
+    callId: "call-capi-1",
+    eventId: "ev-capi-1",
+    provider: "mock",
+    providerCallId: "prov-capi-1",
+    outcome: "confirmed",
+    summary: "Confirmed COD order",
+    whatsappDryRun: false,
+  });
+  const lgRes = await metaSocial.handleMetaSocialWebhookPayload(
+    {
+      object: "facebook",
+      dryRun: true,
+      entry: [
+        {
+          id: "pg_1",
+          changes: [
+            {
+              field: "leadgen",
+              value: {
+                leadgen_id: "fb_form_777",
+                ad_id: "ad_777",
+                form_id: "form_wholesale",
+                name: "Bala Mobiles",
+                phone: "9876501234",
+                city: "Ariyalur",
+                shop_name: "Bala Communications",
+                interest: "Wholesale chargers bulk",
+              },
+            },
+          ],
+        },
+      ],
+    },
+    { dryRun: true }
+  );
+  await sales.recordLeadQualificationSignal({
+    phone: "919876501234",
+    leadId: "lg_fb_form_777",
+    division: "wholesale",
+    shopName: "Bala Communications",
+    qualifiedFields: { qtyBracket: "50+ pcs", pincode: "621714" },
+    attribution: { ctwaClid: "ctwa_fb_777" },
+    dryRun: false,
+  });
+  const purchaseEv = mem18.capiSent.find((e) => e.eventName === "Purchase");
+  const leadEv = mem18.capiSent.find((e) => e.eventName === "Lead");
+  const snap18 = await sales.getVoiceAdminSnapshot();
+  const lgFollowupRow = snap18.followUps.find((r) => r.leadId === "lg_fb_form_777");
+  check(
+    "Lead tiers, Meta CAPI Purchase & Qualified Lead events, and Meta Leadgen ingestion work end-to-end",
+    hotScored.leadTier === "hot" &&
+      hotScored.leadScore >= 75 &&
+      coldScored.leadTier === "cold" &&
+      coldScored.leadScore < 40 &&
+      purchaseEv?.value === 599 &&
+      purchaseEv?.orderId === "ord-capi-1" &&
+      purchaseEv?.fbp === "fb.1.111" &&
+      leadEv?.actionSource === "business_messaging" &&
+      leadEv?.ctwaClid === "ctwa_fb_777" &&
+      lgRes.leadsIngested === 1 &&
+      lgFollowupRow?.leadTier === "hot" &&
+      (lgFollowupRow?.leadScore || 0) >= 75,
+    JSON.stringify({ hotScored, coldScored, purchaseEv, leadEv, lgRes, lgFollowupRow })
+  );
 
   sales.setVoiceStorageForTests(null);
   await fs.rm(TMP_DIR, { recursive: true, force: true });

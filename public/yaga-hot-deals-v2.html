@@ -1367,7 +1367,14 @@ if (window.self === window.top) {
           <span style="padding:6px 12px;border-radius:999px;background:#fff;border:1px solid #F0D6C2;font-size:12px;font-weight:700;color:#762630">Fast stock</span>
         </div>
       </div>
-      <a href="/yagawholesale" target="_top" rel="noopener" style="flex:0 0 auto;padding:14px 22px;border-radius:999px;background:linear-gradient(110deg,#FF8A4C,#FF6B35);color:#fff;font-weight:900;text-decoration:none;font-size:15px;box-shadow:0 8px 22px rgba(255,107,53,.28);white-space:nowrap">Visit Wholesale Store →</a>
+      <div style="display:flex;flex-direction:column;gap:8px;align-items:stretch;min-width:260px">
+        <a href="/yagawholesale" target="_top" rel="noopener" style="text-align:center;padding:14px 22px;border-radius:999px;background:linear-gradient(110deg,#FF8A4C,#FF6B35);color:#fff;font-weight:900;text-decoration:none;font-size:15px;box-shadow:0 8px 22px rgba(255,107,53,.28);white-space:nowrap">Visit Wholesale Store →</a>
+        <div style="display:flex;gap:6px;flex-wrap:wrap;background:#fff;padding:6px;border-radius:12px;border:1px solid #F0D6C2">
+          <input id="wsMagnetPhone" type="tel" maxlength="15" placeholder="📲 WhatsApp no. for Rate List" aria-label="WhatsApp number for Wholesale Rate List" style="flex:1;min-width:145px;border:0;outline:none;font-size:12.5px;padding:6px 8px">
+          <button id="wsMagnetBtn" type="button" style="padding:8px 12px;border:0;border-radius:8px;background:#166534;color:#fff;font-weight:800;font-size:12px;cursor:pointer;white-space:nowrap">Get Rates</button>
+        </div>
+        <small id="wsMagnetStatus" style="font-size:11.5px;color:#762630;min-height:14px"></small>
+      </div>
     </div>
   </section>
   <section class="footer-cta" id="footerCta">
@@ -1458,9 +1465,18 @@ if (window.self === window.top) {
       </div>
       <div id="tab-leads" class="admin-tab-panel">
         <div class="admin-page-head"><h2>Leads</h2><p>Customer enquiries from website &amp; ads.</p></div>
-        <button type="button" id="exportLeads" style="margin:0 0 14px;padding:10px 16px;border:0;border-radius:10px;background:linear-gradient(110deg,#ff8a4c,#ff5b2b);color:#fff;font-weight:800;font-size:13px;cursor:pointer">⬇️ Export to Excel</button>
+        <div style="display:flex;gap:10px;flex-wrap:wrap;align-items:center;margin:0 0 14px">
+          <button type="button" id="exportLeads" style="padding:10px 16px;border:0;border-radius:10px;background:linear-gradient(110deg,#ff8a4c,#ff5b2b);color:#fff;font-weight:800;font-size:13px;cursor:pointer">⬇️ Export to Excel</button>
+          <select id="leadTierFilter" aria-label="Filter leads by tier" style="width:auto;min-width:170px">
+            <option value="all">All Lead Tiers</option>
+            <option value="hot">🔥 Hot (75–100)</option>
+            <option value="warm">🟡 Warm (40–74)</option>
+            <option value="cold">❄️ Cold (&lt;40)</option>
+          </select>
+        </div>
         <div class="admin-stats">
           <div class="admin-stat"><small>Total leads</small><b id="lTotal">0</b></div>
+          <div class="admin-stat"><small>🔥 Hot Leads</small><b id="lHot">0</b></div>
           <div class="admin-stat"><small>New</small><b id="lNew">0</b></div>
           <div class="admin-stat"><small>Contacted</small><b id="lContacted">0</b></div>
           <div class="admin-stat"><small>Closed</small><b id="lClosed">0</b></div>
@@ -2085,6 +2101,14 @@ if (window.self === window.top) {
         <span>Receive an automated Tamil confirmation phone call for this order (order-service call).</span>
       </label>
       <button type="submit" class="checkout-button">Place order on WhatsApp</button>
+      <div style="margin-top:8px;padding:10px;border-radius:12px;background:#f0fdf4;border:1px solid #bbf7d0;display:grid;gap:6px">
+        <span style="font-size:11.5px;font-weight:800;color:#166534">📲 Not ready yet? Save cart &amp; get ₹499 Free-Delivery reminder on WhatsApp:</span>
+        <div style="display:flex;gap:6px">
+          <input id="saveCartWaPhone" type="tel" maxlength="15" placeholder="10-digit WhatsApp no." aria-label="WhatsApp number to save cart" style="flex:1;padding:7px 9px;border-radius:8px;border:1px solid #bbf7d0;font-size:12.5px">
+          <button id="saveCartWaBtn" type="button" style="padding:7px 11px;border:0;border-radius:8px;background:#166534;color:#fff;font-weight:800;font-size:12px;cursor:pointer;white-space:nowrap">Save Cart</button>
+        </div>
+        <small id="saveCartWaStatus" style="font-size:11px;color:#15803d;min-height:14px"></small>
+      </div>
     </form>
   </aside>
 </div>
@@ -2445,10 +2469,10 @@ async function translateProduct(p){
     const mgrs=Object.values(team||{}).filter(m=>m&&m.status==="active"&&m.role==="Manager");
     const assignedTo=tcs.length?tcs[(Object.keys(leads||{}).length)%tcs.length].name:"Telecaller 1";
     const escalateTo=mgrs.length?mgrs[0].name:"Manager";
-    const rec={leadId:crypto.randomUUID(),page:isWholesale?"wholesale":"hot-deals",name:$("leadName").value.trim(),mobile:$("leadMobile").value.trim(),address:$("leadAddress").value.trim(),shopName:isWholesale?$("leadShop").value.trim():"",district:isWholesale?$("leadDistrict").value.trim():"",division:isWholesale?"wholesale":"retail",source:src,attribution:utm,consent:true,status:"new",assignedTo,escalateTo,createdAt:Date.now()};
+    const rec={leadId:crypto.randomUUID(),page:isWholesale?"wholesale":"hot-deals",name:$("leadName").value.trim(),mobile:$("leadMobile").value.trim(),address:$("leadAddress").value.trim(),shopName:isWholesale?$("leadShop").value.trim():"",district:isWholesale?$("leadDistrict").value.trim():"",division:isWholesale?"wholesale":"retail",source:src,attribution:utm,utmSource:utm.source||"",utmCampaign:utm.campaign||"",fbp:getCookieVal("_fbp")||"",fbc:getCookieVal("_fbc")||"",consent:true,status:"new",assignedTo,escalateTo,createdAt:Date.now()};
     try{
       await set(ref(db,"leads/"+rec.leadId),rec);
-      fetch("/api/voice/leads",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({leadId:rec.leadId,page:rec.page,division:rec.division,source:rec.source}),keepalive:true}).catch(()=>{});
+      fetch("/api/voice/leads",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({leadId:rec.leadId,page:rec.page,division:rec.division,source:rec.source,utmSource:rec.utmSource,utmCampaign:rec.utmCampaign,fbp:rec.fbp,fbc:rec.fbc}),keepalive:true}).catch(()=>{});
     }catch(e){console.warn("Lead save failed:",e.code||e.message)}
     fbqTrack("Lead",{content_name:isWholesale?"Wholesale Dealer Verification":"Hot Deals Lead",value:0,currency:"INR"},{phone:rec.mobile});
     localStorage.removeItem("ym_lead_otp");
@@ -2569,7 +2593,7 @@ $("checkoutForm").onsubmit=async e=>{
   fbqTrack("InitiateCheckout",{content_ids:cids,content_type:"product",contents,num_items:numItems,value:total,currency:"INR"},{phone});
   const orderId=crypto.randomUUID();
   const callConsentGranted=!!($("custCallConsent")&&$("custCallConsent").checked);
-  const order={id:orderId,customerName:name,customerPhone:phone,customerAddress:address,items:rows.map(x=>({productId:x.id,name:x.name,price:x.price,qty:x.qty})),total,status:"new",callConsent:{granted:callConsentGranted,version:"yaga_hot_deals_order_call_v1",consentedAt:callConsentGranted?Date.now():null,source:"hot_deals_checkout"},createdAt:Date.now(),updatedAt:Date.now()};
+  const order={id:orderId,customerName:name,customerPhone:phone,customerAddress:address,items:rows.map(x=>({productId:x.id,name:x.name,price:x.price,qty:x.qty})),total,fbp:getCookieVal("_fbp")||"",fbc:getCookieVal("_fbc")||"",status:"new",callConsent:{granted:callConsentGranted,version:"yaga_hot_deals_order_call_v1",consentedAt:callConsentGranted?Date.now():null,source:"hot_deals_checkout"},createdAt:Date.now(),updatedAt:Date.now()};
   try{
     await set(dr(db,"orders/"+orderId),order);
     fetch("/api/voice/orders",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({orderId}),keepalive:true}).catch(()=>{});
@@ -2585,6 +2609,29 @@ $("checkoutForm").onsubmit=async e=>{
   cart={};persistCart();renderCart();
   const gm=$("groupModal");if(gm){gm.classList.add("open");gm.style.display="grid"}
 };
+async function submitWebsiteLeadMagnet(cfg){
+  const phEl=$(cfg.phoneInputId), stEl=$(cfg.statusElId); if(!phEl||!stEl) return;
+  const raw=phEl.value.trim(), digits=raw.replace(/\D/g,"");
+  if(digits.length<10){stEl.textContent="Enter a valid 10-digit WhatsApp number.";return}
+  stEl.textContent="Sending to your WhatsApp…";
+  const utm=typeof getUtm==="function"?getUtm():{};
+  try{
+    const res=await fetch("/api/voice/leads",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({phone:raw,division:cfg.division,page:SHOP==="wholesale/"?"wholesale":"hot-deals",productSummary:cfg.productSummary,estimatedTotalInr:Number(cfg.totalInr)||0,source:"website_lead_magnet",refTag:cfg.refTag,utmSource:utm.source||"",utmCampaign:utm.campaign||"",fbp:getCookieVal("_fbp")||"",fbc:getCookieVal("_fbc")||"",consent:true})});
+    const data=await res.json().catch(()=>({}));
+    if(res.ok && data.ok){
+      fbqTrack("Lead",{content_name:cfg.productSummary,value:Number(cfg.totalInr)||0,currency:"INR"},{phone:raw});
+      stEl.textContent="✅ Sent! Check your WhatsApp (or tap to chat).";
+      phEl.value="";
+      if(cfg.openWaText) window.open(`https://wa.me/${WHATSAPP_NUMBER}?text=${encodeURIComponent(cfg.openWaText)}`,"_blank","noopener");
+    } else {
+      stEl.textContent="⚠️ "+(data.reason||data.error||"Could not queue right now.");
+    }
+  }catch{
+    stEl.textContent="Network error — please message us on WhatsApp.";
+  }
+}
+if($("wsMagnetBtn"))$("wsMagnetBtn").onclick=()=>submitWebsiteLeadMagnet({phoneInputId:"wsMagnetPhone",statusElId:"wsMagnetStatus",refTag:"RATE_LIST",division:"wholesale",productSummary:"Wholesale Tier Rate List & Catalog",openWaText:"Hi REF:WHOLESALE Need wholesale dealer rate list"});
+if($("saveCartWaBtn"))$("saveCartWaBtn").onclick=()=>{const rows=cartRows(),total=rows.reduce((n,x)=>n+Number(x.price)*Number(x.qty),0),summary=rows.map(x=>`${x.name} x${x.qty}`).join(", ").slice(0,120)||"Hot Deals Cart";submitWebsiteLeadMagnet({phoneInputId:"saveCartWaPhone",statusElId:"saveCartWaStatus",refTag:"SAVE_CART",division:"hot_deals",productSummary:`Saved Cart: ${summary}`,totalInr:total,openWaText:`Hi REF:SAVE_CART Saved my cart (${summary} - Rs.${Math.round(total)})`});};
 $("groupClose").onclick=()=>{$("groupModal").classList.remove("open");$("groupModal").style.display="none"};
 $("groupSkip").onclick=()=>{$("groupModal").classList.remove("open");$("groupModal").style.display="none"};
 $("groupModal").addEventListener("click",e=>{if(e.target===$("groupModal")){$("groupModal").classList.remove("open");$("groupModal").style.display="none"}});
@@ -4586,28 +4633,37 @@ if($("teamForm"))$("teamForm").onsubmit=async e=>{
 };
 async function renderLeads(){
   try{const s=await get(ref(db,"leads"));leads=s.val()||{}}catch(e){console.warn("renderLeads get failed:",e.code||e.message)}
-  const all=Object.values(leads||{}).filter(Boolean).sort((a,b)=>(Number(b.createdAt)||0)-(Number(a.createdAt)||0));
-  if($("lTotal"))$("lTotal").textContent=all.length;
-  if($("lNew"))$("lNew").textContent=all.filter(l=>l&&l.status==="new").length;
-  if($("lContacted"))$("lContacted").textContent=all.filter(l=>l&&l.status==="contacted").length;
-  if($("lClosed"))$("lClosed").textContent=all.filter(l=>l&&l.status==="closed").length;
+  const rawAll=Object.values(leads||{}).filter(Boolean).sort((a,b)=>(Number(b.leadScore)||0)-(Number(a.leadScore)||0)||(Number(b.createdAt)||0)-(Number(a.createdAt)||0));
+  if($("lTotal"))$("lTotal").textContent=rawAll.length;
+  if($("lHot"))$("lHot").textContent=rawAll.filter(l=>l&&l.leadTier==="hot").length;
+  if($("lNew"))$("lNew").textContent=rawAll.filter(l=>l&&l.status==="new").length;
+  if($("lContacted"))$("lContacted").textContent=rawAll.filter(l=>l&&l.status==="contacted").length;
+  if($("lClosed"))$("lClosed").textContent=rawAll.filter(l=>l&&(l.status==="closed"||l.status==="converted")).length;
+  const tierFilter=($("leadTierFilter")&&$("leadTierFilter").value)||"all";
+  const all=rawAll.filter(l=>tierFilter==="all"||(l.leadTier||"cold")===tierFilter);
   const box=$("leadsManage"); if(!box)return;
   const members=Object.values(team||{}).filter(m=>m&&m.status==="active");
   const tcs=members.filter(m=>m.role==="Telecaller");
   const mgrs=members.filter(m=>m.role==="Manager");
   const pool=members.length?members.map(m=>m.name):["Telecaller 1","Telecaller 2","Manager"];
-  all.forEach(l=>{if(l&&!l.assignedTo){const a=pool[Math.floor(Math.random()*pool.length)];update(ref(db,"leads/"+l.leadId),{assignedTo:a,updatedAt:Date.now()}).catch(()=>{});if(mgrs.length)update(ref(db,"leads/"+l.leadId),{escalateTo:mgrs[0].name}).catch(()=>{});}});
-  if(!all.length){box.innerHTML='<p style="color:#999;font-size:13px">No leads yet.</p>';renderPager($("leadsPager"),{total:0});return}
+  rawAll.forEach(l=>{if(l&&!l.assignedTo){const a=pool[Math.floor(Math.random()*pool.length)];update(ref(db,"leads/"+l.leadId),{assignedTo:a,updatedAt:Date.now()}).catch(()=>{});if(mgrs.length)update(ref(db,"leads/"+l.leadId),{escalateTo:mgrs[0].name}).catch(()=>{});}});
+  if(!all.length){box.innerHTML='<p style="color:#999;font-size:13px">No leads match this filter yet.</p>';renderPager($("leadsPager"),{total:0});return}
   const paged=paginateList(all,leadsPage,leadsPageSize);leadsPage=paged.page;
   try{
     let rows="";
     paged.items.forEach(l=>{
       const opts=members.map(m=>'<option'+((l.assignedTo||"")===m.name?" selected":"")+'>'+esc(m.name)+'</option>').join("");
-      const sopts=["new","contacted","qualified","callback","closed","lost"].map(s=>'<option'+((l.status||"new")===s?" selected":"")+'>'+s+'</option>').join("");
-      rows+='<tr style="border-bottom:1px solid #f4f4f4"><td style="padding:8px 10px"><button type="button" class="order-id-btn" data-c360="'+esc(l.mobile||l.leadId)+'" title="Open Customer 360 timeline" style="padding:0;text-align:left"><b>'+esc(l.name||"")+'</b></button></td><td style="padding:8px 10px;white-space:nowrap">'+esc(l.mobile||"")+'</td><td style="padding:8px 10px">'+esc(l.page||"")+'</td><td style="padding:8px 10px">'+esc(l.shopName||l.address||"")+'</td><td style="padding:8px 10px">'+esc(l.source||"direct")+'</td><td style="padding:8px 10px"><select data-lead="'+esc(l.leadId)+'" style="padding:5px 6px;border-radius:7px;border:1px solid #ddd;font-size:11.5px"><option value="">Unassigned</option>'+opts+'</select></td><td style="padding:8px 10px"><select data-lead-status="'+esc(l.leadId)+'" style="padding:5px 6px;border-radius:7px;border:1px solid #ddd;font-size:11.5px">'+sopts+'</select></td><td style="padding:8px 10px;white-space:nowrap;color:#999">'+(l.createdAt?new Date(l.createdAt).toLocaleDateString():"")+'</td><td style="padding:8px 10px"><button type="button" data-del-lead="'+esc(l.leadId)+'" style="border:0;background:#c62828;color:#fff;border-radius:8px;padding:4px 10px;cursor:pointer">🗑️</button></td></tr>';
+      const sopts=["new","contacted","qualified","qualified_handoff","callback","converted","closed","lost"].map(s=>'<option'+((l.status||"new")===s?" selected":"")+'>'+s+'</option>').join("");
+      const tier=l.leadTier||"cold";
+      const tierBadge=tier==="hot"?'<span class="voice-mini-pill is-confirmed">🔥 Hot'+(l.leadScore?' '+l.leadScore:'')+'</span>':tier==="warm"?'<span class="voice-mini-pill is-callback_requested">🟡 Warm'+(l.leadScore?' '+l.leadScore:'')+'</span>':'<span class="voice-mini-pill is-queued">❄️ Cold</span>';
+      const attrChip=(l.ctwaClid?'<span class="voice-mini-pill is-confirmed">CTWA Ad</span> ':'')+(l.refTag?'<span class="voice-mini-pill is-queued">REF:'+esc(l.refTag)+'</span> ':'');
+      const qf=l.qualifiedFields||{};
+      const qDetail=[l.shopName||l.address||"",qf.qtyBracket||"",qf.pincode?"PIN "+qf.pincode:"",qf.need||""].filter(Boolean).join(" · ");
+      rows+='<tr style="border-bottom:1px solid #f4f4f4"><td style="padding:8px 10px"><button type="button" class="order-id-btn" data-c360="'+esc(l.mobile||l.leadId)+'" title="Open Customer 360 timeline" style="padding:0;text-align:left"><b>'+esc(l.name||"")+'</b></button><div style="margin-top:3px">'+tierBadge+' '+attrChip+'</div></td><td style="padding:8px 10px;white-space:nowrap">'+esc(l.mobile||"")+'</td><td style="padding:8px 10px">'+esc(l.page||"")+'</td><td style="padding:8px 10px">'+esc(qDetail)+'</td><td style="padding:8px 10px">'+esc(l.source||"direct")+'</td><td style="padding:8px 10px"><select data-lead="'+esc(l.leadId)+'" style="padding:5px 6px;border-radius:7px;border:1px solid #ddd;font-size:11.5px"><option value="">Unassigned</option>'+opts+'</select></td><td style="padding:8px 10px"><select data-lead-status="'+esc(l.leadId)+'" style="padding:5px 6px;border-radius:7px;border:1px solid #ddd;font-size:11.5px">'+sopts+'</select></td><td style="padding:8px 10px;white-space:nowrap;color:#999">'+(l.createdAt?new Date(l.createdAt).toLocaleDateString():"")+'</td><td style="padding:8px 10px"><button type="button" data-del-lead="'+esc(l.leadId)+'" style="border:0;background:#c62828;color:#fff;border-radius:8px;padding:4px 10px;cursor:pointer">🗑️</button></td></tr>';
     });
-    box.innerHTML='<div style="overflow-x:auto;background:#fff;border:1px solid #eee;border-radius:12px"><table style="width:100%;border-collapse:collapse;font-size:12.5px;min-width:780px"><thead><tr style="text-align:left;color:#999;border-bottom:1px solid #eee"><th style="padding:10px">Name</th><th style="padding:10px">Phone</th><th style="padding:10px">Page</th><th style="padding:10px">Details</th><th style="padding:10px">Source</th><th style="padding:10px">Assign</th><th style="padding:10px">Status</th><th style="padding:10px">Date</th><th style="padding:10px"></th></tr></thead><tbody>'+rows+'</tbody></table></div>';
+    box.innerHTML='<div style="overflow-x:auto;background:#fff;border:1px solid #eee;border-radius:12px"><table style="width:100%;border-collapse:collapse;font-size:12.5px;min-width:780px"><thead><tr style="text-align:left;color:#999;border-bottom:1px solid #eee"><th style="padding:10px">Name &amp; Tier</th><th style="padding:10px">Phone</th><th style="padding:10px">Page</th><th style="padding:10px">Details</th><th style="padding:10px">Source</th><th style="padding:10px">Assign</th><th style="padding:10px">Status</th><th style="padding:10px">Date</th><th style="padding:10px"></th></tr></thead><tbody>'+rows+'</tbody></table></div>';
   }catch(e){box.innerHTML='<p style="color:#c62828;font-size:13px">Render error: '+esc(e.message||"")+'</p>'}
+  if($("leadTierFilter"))$("leadTierFilter").onchange=()=>{leadsPage=1;renderLeads()};
   box.querySelectorAll("[data-c360]").forEach(b=>b.onclick=()=>openCustomer360Drawer(b.dataset.c360));
   box.querySelectorAll("select[data-lead]").forEach(sel=>sel.onchange=()=>{update(ref(db,"leads/"+sel.dataset.lead),{assignedTo:sel.value,updatedAt:Date.now()}).catch(()=>{})});
   box.querySelectorAll("select[data-lead-status]").forEach(sel=>sel.onchange=()=>{update(ref(db,"leads/"+sel.dataset.leadStatus),{status:sel.value,updatedAt:Date.now()}).catch(()=>{})});
@@ -4857,7 +4913,7 @@ function renderVoiceQueueList(){
     const sched=q.scheduledAt?new Date(q.scheduledAt).toLocaleString("en-IN",{dateStyle:"short",timeStyle:"short"}):"";
     return `<div class="reel-history-row">
       <div style="display:grid;gap:3px;min-width:220px;flex:1">
-        <div><button type="button" class="order-id-btn" data-c360="${esc(q.customerPhone||q.orderId)}" style="padding:0;text-align:left"><b>#${esc(q.orderId.slice(0,8))} · ${esc(q.customerName)}</b></button> <small style="color:#64748b">(${esc(q.phoneMasked)})</small> <span class="voice-mini-pill is-${esc(q.status)}">${esc(q.status.replace(/_/g," "))}</span>${q.outreachStage==='call_promoted'?' <span class="voice-mini-pill is-confirmed">🔥 Willing</span>':""}${q.resolvedByHuman?' <span class="voice-mini-pill is-confirmed">Resolved</span>':""}</div>
+        <div><button type="button" class="order-id-btn" data-c360="${esc(q.customerPhone||q.orderId)}" style="padding:0;text-align:left"><b>#${esc(q.orderId.slice(0,8))} · ${esc(q.customerName)}</b></button> <small style="color:#64748b">(${esc(q.phoneMasked)})</small> <span class="voice-mini-pill is-${esc(q.status)}">${esc(q.status.replace(/_/g," "))}</span>${q.leadTier==='hot'?' <span class="voice-mini-pill is-confirmed">🔥 Hot</span>':q.leadTier==='warm'?' <span class="voice-mini-pill is-callback_requested">🟡 Warm</span>':''}${q.ctwaClid?' <span class="voice-mini-pill is-confirmed">CTWA</span>':''}${q.refTag?` <span class="voice-mini-pill is-queued">REF:${esc(q.refTag)}</span>`:''}${q.outreachStage==='call_promoted'?' <span class="voice-mini-pill is-confirmed">🔥 Willing</span>':""}${q.resolvedByHuman?' <span class="voice-mini-pill is-confirmed">Resolved</span>':""}</div>
         <div style="font-size:12px;color:#475569">${esc(q.productSummary)} · <b>₹${Math.round(q.approvedOrderTotal||0)}</b> · Attempts: ${q.attempts||0}/${q.maxAttempts||2} · Consent: <b>${esc(q.consentStatus)}</b> (${esc(q.eligibilityReason)})</div>
         ${q.lastSummary?`<div style="font-size:12px;color:#334155">📝 ${esc(q.lastSummary)}</div>`:""}
         <small style="color:#94a3b8">Scheduled: ${esc(sched)}</small>
@@ -5069,6 +5125,9 @@ function renderFollowUps(){
         <div>
           <button type="button" class="order-id-btn" data-c360="${esc(r.phone)}" style="font-size:14px;padding:0;text-align:left"><b>${esc(r.customerName)}</b> · ${esc(r.phoneMasked)}</button>
           ${bucketBadge(r)}
+          ${r.leadTier==="hot"?'<span class="voice-mini-pill is-confirmed">🔥 Hot'+(r.leadScore?" "+r.leadScore:"")+'</span>':r.leadTier==="warm"?'<span class="voice-mini-pill is-callback_requested">🟡 Warm</span>':""}
+          ${r.ctwaClid?'<span class="voice-mini-pill is-confirmed">CTWA</span>':""}
+          ${r.refTag?`<span class="voice-mini-pill is-queued">REF:${esc(r.refTag)}</span>`:""}
           <span class="voice-mini-pill is-queued">${esc(r.primaryType.toUpperCase())} · ${esc(r.statusLabel)}</span>
         </div>
         <small style="color:#64748b">${r.totalInr>0?`₹${Math.round(r.totalInr)} · `:""}${esc(r.productSummary)}</small>

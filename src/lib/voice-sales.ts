@@ -5,6 +5,11 @@ import {
 } from "@/lib/audio-mixer";
 import { rtdbGet, rtdbPatch, rtdbSet, safeKey, type FirebaseOrder } from "@/lib/rtdb";
 import {
+  sendMetaServerConversion,
+  type MetaServerConversionInput,
+  type MetaServerConversionResult,
+} from "@/lib/meta-capi";
+import {
   sendWhatsAppAudio,
   sendWhatsAppButtons,
   sendWhatsAppImage,
@@ -50,6 +55,15 @@ import {
 export const VOICE_CONSENT_VERSION = "yaga_hot_deals_order_call_v1";
 
 export type VoiceOutreachMode = "whatsapp_first" | "direct_call";
+export type LeadQualityTier = "hot" | "warm" | "cold";
+
+export interface QualifiedLeadFields {
+  pincode?: string;
+  district?: string;
+  qtyBracket?: string;
+  need?: string;
+  updatedAt?: number;
+}
 
 export type VoiceQueueStatus =
   | "awaiting_wa_template"
@@ -77,6 +91,8 @@ export interface HotDealsOrder extends FirebaseOrder {
   confirmedBy?: string;
   confirmedAt?: number;
   updatedAt?: number;
+  fbp?: string;
+  fbc?: string;
 }
 
 export interface VoiceConfig {
@@ -123,6 +139,19 @@ export interface VoiceQueueItem {
   waWindowOpen?: boolean;
   willingnessScore?: number;
   willingnessReason?: string;
+  leadScore?: number;
+  leadTier?: LeadQualityTier;
+  leadTierReasons?: string[];
+  adSourceId?: string;
+  adHeadline?: string;
+  adSourceUrl?: string;
+  ctwaClid?: string;
+  utmSource?: string;
+  utmCampaign?: string;
+  refTag?: string;
+  qualifiedFields?: QualifiedLeadFields;
+  fbp?: string;
+  fbc?: string;
   lastCustomerWaText?: string;
   assignedTo?: string;
   nextFollowUpAt?: number;
@@ -195,6 +224,7 @@ export interface VoiceStoragePort {
   ): Promise<WhatsAppSendResult>;
   sendWhatsAppAudio?(to: string, audioBuffer: Buffer, dryRun?: boolean): Promise<WhatsAppSendResult>;
   synthesizeWhatsAppTamilMp3?(text: string): Promise<Buffer | null>;
+  sendMetaConversion?(input: MetaServerConversionInput): Promise<MetaServerConversionResult>;
 }
 
 const defaultStorage: VoiceStoragePort = {
@@ -207,6 +237,7 @@ const defaultStorage: VoiceStoragePort = {
   sendWhatsAppTemplate,
   sendWhatsAppAudio,
   synthesizeWhatsAppTamilMp3: synthesizeWhatsAppTamilMp3Buffer,
+  sendMetaConversion: sendMetaServerConversion,
 };
 
 let activeStorage: VoiceStoragePort = defaultStorage;
@@ -529,6 +560,8 @@ export async function enqueueOrderForVoiceCall(
     productSummary,
     approvedOrderTotal: approvedTotal,
     orderStatusAtQueue: orderStatus,
+    ...(order.fbp ? { fbp: order.fbp } : {}),
+    ...(order.fbc ? { fbc: order.fbc } : {}),
     status,
     eligibilityReason,
     outreachStage,
@@ -816,6 +849,53 @@ export async function applyCallOutcome(input: {
       `• Topic: ${existingQueue?.productSummary || "Enquiry"}\n` +
       `• Summary: ${input.summary.slice(0, 260)}`;
     await activeStorage.sendWhatsAppText(ownerWaPhone, alertText, false).catch(() => null);
+  }
+
+  // Server-side Meta CAPI conversion feedback loop (trains Meta Ads on verified Purchase & QualifiedLead events)
+  const metaSender = activeStorage.sendMetaConversion || sendMetaServerConversion;
+  if (input.outcome === "confirmed") {
+    const purchaseTotal = Math.max(
+      0,
+      Number(existingQueue?.approvedOrderTotal || (order ? computeAuthoritativeOrderTotal(order) : 0) || 0)
+    );
+    await metaSender({
+      eventName: "Purchase",
+      eventId: `purchase_${input.orderId}`,
+      value: purchaseTotal,
+      currency: "INR",
+      orderId: input.orderId,
+      contentName: existingQueue?.productSummary || "YAGA Order",
+      contentCategory: existingQueue?.leadType || (isLeadEntity ? "lead_conversion" : "hot_deals"),
+      phone: normalizedPhone || undefined,
+      externalId: leadId || input.orderId,
+      fbp: existingQueue?.fbp || order?.fbp,
+      fbc: existingQueue?.fbc || order?.fbc,
+      ctwaClid: existingQueue?.ctwaClid,
+      actionSource: existingQueue?.ctwaClid
+        ? "business_messaging"
+        : existingQueue?.fbp || existingQueue?.fbc
+          ? "website"
+          : "system_generated",
+      dryRun: dryRunAlert,
+    }).catch(() => null);
+  } else if (isLeadEntity && input.outcome === "human_handoff" && leadId) {
+    await metaSender({
+      eventName: "Lead",
+      eventId: `qualified_${leadId}`,
+      value: Math.max(0, Number(existingQueue?.approvedOrderTotal || 0)),
+      currency: "INR",
+      contentName: existingQueue?.productSummary || "Qualified Lead",
+      contentCategory: existingQueue?.leadType || "qualified_handoff",
+      leadTier: existingQueue?.leadTier || "hot",
+      leadScore: existingQueue?.leadScore,
+      phone: normalizedPhone || undefined,
+      externalId: leadId,
+      fbp: existingQueue?.fbp,
+      fbc: existingQueue?.fbc,
+      ctwaClid: existingQueue?.ctwaClid,
+      actionSource: existingQueue?.ctwaClid ? "business_messaging" : "system_generated",
+      dryRun: dryRunAlert,
+    }).catch(() => null);
   }
 
   const ist = computeIstTimeParts(nowMs);
@@ -3136,6 +3216,206 @@ export interface VoiceLeadInput {
   estimatedTotalInr?: number;
   source?: string;
   consent?: boolean;
+  adSourceId?: string;
+  adHeadline?: string;
+  adSourceUrl?: string;
+  ctwaClid?: string;
+  utmSource?: string;
+  utmCampaign?: string;
+  refTag?: string;
+  qualifiedFields?: QualifiedLeadFields;
+  fbp?: string;
+  fbc?: string;
+}
+
+/**
+ * Deterministic 0-100 Hot/Warm/Cold buyer qualification scorer used uniformly across
+ * WhatsApp Bot, Voice AI, Website Lead forms, and Admin Follow-Ups.
+ */
+export function scoreLeadTier(input: {
+  division?: string;
+  leadType?: VoiceLeadType;
+  shopName?: string;
+  productSummary?: string;
+  text?: string;
+  estimatedTotalInr?: number;
+  pincode?: string;
+  district?: string;
+  qtyBracket?: string;
+  need?: string;
+  ctwaClid?: string;
+  adSourceId?: string;
+  refTag?: string;
+  utmCampaign?: string;
+  willingnessScore?: number;
+  optedOut?: boolean;
+  callbackRequested?: boolean;
+  confirmed?: boolean;
+}): { leadScore: number; leadTier: LeadQualityTier; reasons: string[] } {
+  if (input.optedOut) {
+    return { leadScore: 0, leadTier: "cold", reasons: ["opted_out"] };
+  }
+
+  let score = 15;
+  const reasons: string[] = [];
+  const hay = `${input.division || ""} ${input.productSummary || ""} ${input.text || ""}`.toLowerCase();
+
+  if (
+    input.leadType === "wholesale_qualify" ||
+    input.leadType === "digital_qualify" ||
+    /(wholesale|bulk|dealer|moq|digital|website|reel|ads)/i.test(hay)
+  ) {
+    score += 25;
+    reasons.push("high_margin_segment");
+  } else if (/(charger|neckband|earbud|bangle|necklace|lamp|star|tree|showpiece|price|விலை|ஆர்டர்)/i.test(hay)) {
+    score += 15;
+    reasons.push("product_intent");
+  }
+
+  if (input.ctwaClid || input.adSourceId || input.refTag || input.utmCampaign) {
+    score += 15;
+    reasons.push(input.ctwaClid ? "ctwa_ad_referral" : input.refTag ? `ref_${input.refTag}` : "campaign_attributed");
+  }
+
+  if (input.shopName) {
+    score += 15;
+    reasons.push("shop_name_shared");
+  }
+  if (input.pincode || input.district) {
+    score += 20;
+    reasons.push("location_qualified");
+  }
+  if (input.qtyBracket) {
+    score += /50\+|25|bulk/i.test(input.qtyBracket) ? 30 : 20;
+    reasons.push(`qty_${input.qtyBracket}`);
+  }
+  if (input.need) {
+    score += 20;
+    reasons.push(`need_${input.need}`);
+  }
+  if (Number(input.estimatedTotalInr || 0) >= 2000) {
+    score += 25;
+    reasons.push("high_value_order");
+  } else if (Number(input.estimatedTotalInr || 0) >= 499) {
+    score += 10;
+    reasons.push("free_delivery_tier");
+  }
+  if (input.callbackRequested || Number(input.willingnessScore || 0) >= 80 || input.confirmed) {
+    score += 25;
+    reasons.push("closing_willingness");
+  }
+
+  const bounded = Math.max(0, Math.min(100, Math.round(score)));
+  const leadTier: LeadQualityTier = bounded >= 75 ? "hot" : bounded >= 40 ? "warm" : "cold";
+  return { leadScore: bounded, leadTier, reasons };
+}
+
+/**
+ * Persists structured 2-tap qualification & attribution updates onto both
+ * `leads/{leadId}` and any active `voice/queue/{queueId}` record.
+ */
+export async function recordLeadQualificationSignal(input: {
+  phone?: string;
+  leadId?: string;
+  division?: string;
+  shopName?: string;
+  productSummary?: string;
+  qualifiedFields?: QualifiedLeadFields;
+  attribution?: {
+    adSourceId?: string;
+    adHeadline?: string;
+    adSourceUrl?: string;
+    ctwaClid?: string;
+    utmSource?: string;
+    utmCampaign?: string;
+    refTag?: string;
+  };
+  willingnessScore?: number;
+  nowMs?: number;
+  dryRun?: boolean;
+}): Promise<{ leadScore: number; leadTier: LeadQualityTier; reasons: string[] }> {
+  const nowMs = input.nowMs ?? Date.now();
+  const norm = normalizeIndianPhone(input.phone);
+  const scored = scoreLeadTier({
+    division: input.division,
+    shopName: input.shopName,
+    productSummary: input.productSummary,
+    pincode: input.qualifiedFields?.pincode,
+    district: input.qualifiedFields?.district,
+    qtyBracket: input.qualifiedFields?.qtyBracket,
+    need: input.qualifiedFields?.need,
+    ctwaClid: input.attribution?.ctwaClid,
+    adSourceId: input.attribution?.adSourceId,
+    refTag: input.attribution?.refTag,
+    utmCampaign: input.attribution?.utmCampaign,
+    willingnessScore: input.willingnessScore,
+  });
+
+  const sharedPatch: Record<string, unknown> = {
+    leadScore: scored.leadScore,
+    leadTier: scored.leadTier,
+    leadTierReasons: scored.reasons,
+    updatedAt: nowMs,
+  };
+  if (input.qualifiedFields) {
+    sharedPatch.qualifiedFields = { ...input.qualifiedFields, updatedAt: nowMs };
+    if (input.qualifiedFields.pincode) sharedPatch.pincode = input.qualifiedFields.pincode;
+    if (input.qualifiedFields.district) sharedPatch.district = input.qualifiedFields.district;
+    if (input.qualifiedFields.qtyBracket) sharedPatch.qtyBracket = input.qualifiedFields.qtyBracket;
+    if (input.qualifiedFields.need) sharedPatch.need = input.qualifiedFields.need;
+  }
+  if (input.attribution?.ctwaClid) sharedPatch.ctwaClid = input.attribution.ctwaClid;
+  if (input.attribution?.adSourceId) sharedPatch.adSourceId = input.attribution.adSourceId;
+  if (input.attribution?.adHeadline) sharedPatch.adHeadline = input.attribution.adHeadline;
+  if (input.attribution?.adSourceUrl) sharedPatch.adSourceUrl = input.attribution.adSourceUrl;
+  if (input.attribution?.utmSource) sharedPatch.utmSource = input.attribution.utmSource;
+  if (input.attribution?.utmCampaign) sharedPatch.utmCampaign = input.attribution.utmCampaign;
+  if (input.attribution?.refTag) sharedPatch.refTag = input.attribution.refTag;
+
+  if (input.leadId) {
+    const leadPatch: Record<string, unknown> = { ...sharedPatch };
+    if (scored.leadTier === "hot") {
+      leadPatch.status = "qualified";
+    }
+    await activeStorage.patch(`leads/${safeKey(input.leadId)}`, leadPatch).catch(() => false);
+  }
+
+  if (norm) {
+    const queue = await listVoiceQueue();
+    const activeItem = queue.find(
+      (q) =>
+        normalizeIndianPhone(q.customerPhone) === norm &&
+        q.status !== "confirmed" &&
+        q.status !== "no_call"
+    );
+    if (activeItem) {
+      await activeStorage
+        .patch(`voice/queue/${safeKey(activeItem.orderId)}`, sharedPatch)
+        .catch(() => false);
+    }
+  }
+
+  if (scored.leadTier === "hot") {
+    const metaSender = activeStorage.sendMetaConversion || sendMetaServerConversion;
+    const dedupeKey = input.leadId || norm || String(nowMs);
+    await metaSender({
+      eventName: "Lead",
+      eventId: `qualified_${dedupeKey}`,
+      value: 0,
+      currency: "INR",
+      contentName: input.productSummary || "Qualified Lead",
+      contentCategory: input.division || "retail",
+      leadTier: scored.leadTier,
+      leadScore: scored.leadScore,
+      phone: norm || undefined,
+      externalId: input.leadId || norm || undefined,
+      ctwaClid: input.attribution?.ctwaClid,
+      actionSource: input.attribution?.ctwaClid ? "business_messaging" : "system_generated",
+      dryRun: Boolean(input.dryRun),
+    }).catch(() => null);
+  }
+
+  return scored;
 }
 
 export function inferVoiceLeadType(raw: {
@@ -3313,6 +3593,23 @@ export async function enqueueLeadForVoiceCall(
     eligibilityReason = "scheduled_for_ist_window";
   }
 
+  const scoredLead = scoreLeadTier({
+    division,
+    leadType,
+    shopName,
+    productSummary,
+    estimatedTotalInr: Math.max(0, Number(input.estimatedTotalInr) || 0),
+    pincode: input.qualifiedFields?.pincode,
+    district: input.district || input.qualifiedFields?.district,
+    qtyBracket: input.qualifiedFields?.qtyBracket,
+    need: input.qualifiedFields?.need,
+    ctwaClid: input.ctwaClid,
+    adSourceId: input.adSourceId,
+    refTag: input.refTag,
+    utmCampaign: input.utmCampaign,
+    optedOut: eligibilityReason === "customer_opted_out",
+  });
+
   if (!existingLead) {
     await activeStorage
       .set(`leads/${safeKey(rawLeadId)}`, {
@@ -3325,8 +3622,19 @@ export async function enqueueLeadForVoiceCall(
         division: division || "retail",
         productSummary,
         source,
+        ...(input.adSourceId ? { adSourceId: input.adSourceId } : {}),
+        ...(input.adHeadline ? { adHeadline: input.adHeadline } : {}),
+        ...(input.adSourceUrl ? { adSourceUrl: input.adSourceUrl } : {}),
+        ...(input.ctwaClid ? { ctwaClid: input.ctwaClid } : {}),
+        ...(input.utmSource ? { utmSource: input.utmSource } : {}),
+        ...(input.utmCampaign ? { utmCampaign: input.utmCampaign } : {}),
+        ...(input.refTag ? { refTag: input.refTag } : {}),
+        ...(input.qualifiedFields ? { qualifiedFields: input.qualifiedFields } : {}),
+        leadScore: scoredLead.leadScore,
+        leadTier: scoredLead.leadTier,
+        leadTierReasons: scoredLead.reasons,
         consent: consentGranted,
-        status: "new",
+        status: scoredLead.leadTier === "hot" ? "qualified" : "new",
         voiceQueueId: queueId,
         createdAt: nowMs,
         updatedAt: nowMs,
@@ -3337,6 +3645,11 @@ export async function enqueueLeadForVoiceCall(
       .patch(`leads/${safeKey(rawLeadId)}`, {
         voiceQueueId: queueId,
         voiceQueuedAt: nowMs,
+        leadScore: scoredLead.leadScore,
+        leadTier: scoredLead.leadTier,
+        leadTierReasons: scoredLead.reasons,
+        ...(input.ctwaClid ? { ctwaClid: input.ctwaClid } : {}),
+        ...(input.refTag ? { refTag: input.refTag } : {}),
       })
       .catch(() => false);
   }
@@ -3361,7 +3674,20 @@ export async function enqueueLeadForVoiceCall(
     customerAddress,
     productSummary,
     approvedOrderTotal: Math.max(0, Number(input.estimatedTotalInr) || 0),
-    orderStatusAtQueue: String(existingLead?.status || "new"),
+    orderStatusAtQueue: String(existingLead?.status || (scoredLead.leadTier === "hot" ? "qualified" : "new")),
+    leadScore: scoredLead.leadScore,
+    leadTier: scoredLead.leadTier,
+    leadTierReasons: scoredLead.reasons,
+    ...(input.adSourceId ? { adSourceId: input.adSourceId } : {}),
+    ...(input.adHeadline ? { adHeadline: input.adHeadline } : {}),
+    ...(input.adSourceUrl ? { adSourceUrl: input.adSourceUrl } : {}),
+    ...(input.ctwaClid ? { ctwaClid: input.ctwaClid } : {}),
+    ...(input.utmSource ? { utmSource: input.utmSource } : {}),
+    ...(input.utmCampaign ? { utmCampaign: input.utmCampaign } : {}),
+    ...(input.refTag ? { refTag: input.refTag } : {}),
+    ...(input.qualifiedFields ? { qualifiedFields: input.qualifiedFields } : {}),
+    ...(input.fbp ? { fbp: input.fbp } : {}),
+    ...(input.fbc ? { fbc: input.fbc } : {}),
     status,
     eligibilityReason,
     outreachStage: useWaFirst ? "wa_template" : "direct_call",
@@ -3533,6 +3859,10 @@ export interface UnifiedFollowUpRow {
   outreachStage?: string;
   willingnessScore?: number;
   willingnessReason?: string;
+  leadScore?: number;
+  leadTier?: LeadQualityTier;
+  refTag?: string;
+  ctwaClid?: string;
   assignedTo?: string;
   nextFollowUpAt?: number;
   scheduledAt?: number;
@@ -3821,11 +4151,32 @@ export function evaluateWhatsAppClosingWillingness(input: {
 
   if (
     id === "vo_call_me" ||
+    id === "qual_ws_50_plus" ||
     /(call\s*me|please\s*call|phone\s*call|call\s*now|கால்\s*பண்ணு|கூப்பிடு|பேசுங்க|ஃபோன்|எனக்கு\s*பேசணும்)/i.test(
       text
     )
   ) {
-    return { decision: "promote_to_call", score: 100, reason: "requested_call" };
+    return {
+      decision: "promote_to_call",
+      score: 100,
+      reason: id === "qual_ws_50_plus" ? "qualified_wholesale_50_plus" : "requested_call",
+    };
+  }
+
+  if (id === "qual_ws_10_25" || id === "qual_ws_25_50" || id.startsWith("qual_dig_")) {
+    return {
+      decision: "keep_nurturing",
+      score: id === "qual_ws_25_50" ? 78 : 70,
+      reason: `micro_qualified:${id}`,
+    };
+  }
+
+  if (/^[1-9]\d{5}$/.test(text)) {
+    return {
+      decision: "keep_nurturing",
+      score: 82,
+      reason: `pincode_qualified:${text}`,
+    };
   }
 
   if (
@@ -4326,6 +4677,10 @@ function buildUnifiedFollowUpsFromSources(input: {
       outreachStage: q.outreachStage,
       willingnessScore: q.willingnessScore,
       willingnessReason: q.willingnessReason,
+      leadScore: q.leadScore,
+      leadTier: q.leadTier,
+      refTag: q.refTag,
+      ctwaClid: q.ctwaClid,
       assignedTo: q.assignedTo || (noteEntry?.assignedTo as string | undefined),
       nextFollowUpAt: q.nextFollowUpAt || (noteEntry?.nextFollowUpAt as number | undefined),
       scheduledAt: q.scheduledAt,
@@ -4368,6 +4723,13 @@ function buildUnifiedFollowUpsFromSources(input: {
       productSummary: String(rawLead.productSummary || rawLead.shopName || rawLead.page || "Website Lead"),
       totalInr: 0,
       statusLabel: status.replace(/_/g, " "),
+      leadScore: typeof rawLead.leadScore === "number" ? rawLead.leadScore : undefined,
+      leadTier:
+        rawLead.leadTier === "hot" || rawLead.leadTier === "warm" || rawLead.leadTier === "cold"
+          ? rawLead.leadTier
+          : undefined,
+      refTag: typeof rawLead.refTag === "string" ? rawLead.refTag : undefined,
+      ctwaClid: typeof rawLead.ctwaClid === "string" ? rawLead.ctwaClid : undefined,
       assignedTo: typeof rawLead.assignedTo === "string" ? rawLead.assignedTo : undefined,
       nextFollowUpAt,
       staffNote: typeof rawLead.staffNote === "string" ? rawLead.staffNote : undefined,

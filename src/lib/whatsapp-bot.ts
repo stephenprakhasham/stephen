@@ -49,11 +49,13 @@ import {
   getActiveWhatsAppVoiceSession,
   handleWhatsAppEngagementForCustomer,
   handleWhatsAppVoiceOrderReply,
+  recordLeadQualificationSignal,
+  scoreLeadTier,
   startWhatsAppVoiceOrderSession,
   triggerAutoVoiceMessageForWhatsAppEnquiry,
   type HotDealsOrder,
 } from "@/lib/voice-sales";
-import { resolveCustomerHonorificTamil } from "@/lib/voice-provider";
+import { estimateIndiaDeliveryEta, resolveCustomerHonorificTamil } from "@/lib/voice-provider";
 import {
   RTDB_BASE,
   rtdbDelete,
@@ -102,6 +104,56 @@ export interface IncomingWhatsAppMessage {
     sourceId?: string;
     headline?: string;
     sourceUrl?: string;
+    ctwaClid?: string;
+  };
+}
+
+export interface InboundAttribution {
+  adSourceId?: string;
+  adHeadline?: string;
+  adSourceUrl?: string;
+  ctwaClid?: string;
+  utmSource?: string;
+  utmCampaign?: string;
+  refTag?: string;
+  cleanText: string;
+}
+
+/** Extracts Click-to-WhatsApp referral metadata, UTM params, and inline REF: tags cleanly. */
+export function extractInboundAttribution(msg: IncomingWhatsAppMessage): InboundAttribution {
+  const rawText = String(msg.text || "").trim();
+  const refMatch = rawText.match(/(?:^|\s)[#?]?REF[:=]([A-Za-z0-9_-]{2,48})\b/i);
+  const utmCampaignMatch =
+    rawText.match(/\butm_campaign=([A-Za-z0-9_-]{2,48})\b/i) ||
+    (msg.adReferral?.sourceUrl || "").match(/[?&]utm_campaign=([^&#]+)/i);
+  const utmSourceMatch =
+    rawText.match(/\butm_source=([A-Za-z0-9_-]{2,48})\b/i) ||
+    (msg.adReferral?.sourceUrl || "").match(/[?&]utm_source=([^&#]+)/i);
+
+  const refTag = refMatch?.[1]?.trim();
+  const cleaned = rawText
+    .replace(/(?:^|\s)[#?]?REF[:=][A-Za-z0-9_-]{2,48}\b/gi, " ")
+    .replace(/\butm_(?:source|campaign)=[A-Za-z0-9_-]{2,48}\b/gi, " ")
+    .replace(/\s+/g, " ")
+    .trim();
+
+  let effectiveText = cleaned || rawText;
+  if (refTag && (!cleaned || /^(hi|hello|hey|vanakkam|வணக்கம்|namaste|नमस्ते|start)$/i.test(cleaned))) {
+    if (/^(ws|wholesale|bulk|dealer)/i.test(refTag)) effectiveText = "wholesale";
+    else if (/^(dig|digital|nexus|reel|web)/i.test(refTag)) effectiveText = "digital nexus";
+    else if (/^(deal|deals|hot)/i.test(refTag)) effectiveText = "deals";
+    else effectiveText = refTag.replace(/[-_]+/g, " ");
+  }
+
+  return {
+    adSourceId: msg.adReferral?.sourceId?.slice(0, 80),
+    adHeadline: msg.adReferral?.headline?.slice(0, 140),
+    adSourceUrl: msg.adReferral?.sourceUrl?.slice(0, 240),
+    ctwaClid: msg.adReferral?.ctwaClid?.slice(0, 140),
+    utmSource: utmSourceMatch?.[1] ? decodeURIComponent(utmSourceMatch[1]).slice(0, 60) : msg.adReferral ? "meta_ctwa" : undefined,
+    utmCampaign: utmCampaignMatch?.[1] ? decodeURIComponent(utmCampaignMatch[1]).slice(0, 80) : undefined,
+    refTag,
+    cleanText: effectiveText,
   };
 }
 
@@ -1043,6 +1095,14 @@ export async function upsertLeadAndLog(
       (await rtdbGet<string>(`whatsapp/chats/${waId}/profile/leadId`));
     if (!existingLeadId) {
       const leadId = crypto.randomUUID();
+      const attr = extractInboundAttribution(msg);
+      const initialTier = scoreLeadTier({
+        text: attr.cleanText,
+        ctwaClid: attr.ctwaClid,
+        adSourceId: attr.adSourceId,
+        refTag: attr.refTag,
+        utmCampaign: attr.utmCampaign,
+      });
       await appendLocalChatMessage({
         waId,
         id: msgKey,
@@ -1051,21 +1111,46 @@ export async function upsertLeadAndLog(
         by,
         leadId,
       });
+      await updateLocalChatProfile(waId, {
+        ...(attr.adSourceId ? { adSourceId: attr.adSourceId } : {}),
+        ...(attr.adHeadline ? { adHeadline: attr.adHeadline } : {}),
+        ...(attr.adSourceUrl ? { adSourceUrl: attr.adSourceUrl } : {}),
+        ...(attr.ctwaClid ? { ctwaClid: attr.ctwaClid } : {}),
+        ...(attr.utmSource ? { utmSource: attr.utmSource } : {}),
+        ...(attr.utmCampaign ? { utmCampaign: attr.utmCampaign } : {}),
+        ...(attr.refTag ? { refTag: attr.refTag } : {}),
+        leadScore: initialTier.leadScore,
+        leadTier: initialTier.leadTier,
+      });
       await rtdbSet(`leads/${leadId}`, {
         leadId,
         page: "whatsapp-bot",
         name: msg.senderName || "WhatsApp Customer",
         mobile: waId,
-        address: msg.text.slice(0, 120),
+        address: attr.cleanText.slice(0, 120),
         division: "retail",
-        source: "whatsapp_bot",
+        source: attr.ctwaClid || attr.adSourceId ? "meta_ctwa" : attr.refTag ? `ref_${attr.refTag}` : "whatsapp_bot",
+        ...(attr.adSourceId ? { adSourceId: attr.adSourceId } : {}),
+        ...(attr.adHeadline ? { adHeadline: attr.adHeadline } : {}),
+        ...(attr.adSourceUrl ? { adSourceUrl: attr.adSourceUrl } : {}),
+        ...(attr.ctwaClid ? { ctwaClid: attr.ctwaClid } : {}),
+        ...(attr.utmSource ? { utmSource: attr.utmSource } : {}),
+        ...(attr.utmCampaign ? { utmCampaign: attr.utmCampaign } : {}),
+        ...(attr.refTag ? { refTag: attr.refTag } : {}),
+        leadScore: initialTier.leadScore,
+        leadTier: initialTier.leadTier,
+        leadTierReasons: initialTier.reasons,
         consent: true,
         status: "new",
         assignedTo: "Telecaller 1",
         escalateTo: "Manager",
         createdAt: now,
       });
-      await rtdbPatch(`whatsapp/chats/${waId}/profile`, { leadId });
+      await rtdbPatch(`whatsapp/chats/${waId}/profile`, {
+        leadId,
+        leadScore: initialTier.leadScore,
+        leadTier: initialTier.leadTier,
+      });
     }
   }
 }
@@ -1096,6 +1181,16 @@ function mergeRemoteProfileFields(
   if (!target.leadId && remote.leadId) target.leadId = remote.leadId;
   if (!target.adHeadline && remote.adHeadline) target.adHeadline = remote.adHeadline;
   if (!target.adSourceId && remote.adSourceId) target.adSourceId = remote.adSourceId;
+  if (!target.adSourceUrl && remote.adSourceUrl) target.adSourceUrl = remote.adSourceUrl;
+  if (!target.ctwaClid && remote.ctwaClid) target.ctwaClid = remote.ctwaClid;
+  if (!target.utmSource && remote.utmSource) target.utmSource = remote.utmSource;
+  if (!target.utmCampaign && remote.utmCampaign) target.utmCampaign = remote.utmCampaign;
+  if (!target.refTag && remote.refTag) target.refTag = remote.refTag;
+  if (typeof remote.leadScore === "number" && (target.leadScore === undefined || remote.leadScore > target.leadScore)) {
+    target.leadScore = remote.leadScore;
+  }
+  if (!target.leadTier && remote.leadTier) target.leadTier = remote.leadTier;
+  if (!target.qualifiedFields && remote.qualifiedFields) target.qualifiedFields = remote.qualifiedFields;
   if (!target.lastCategory && remote.lastCategory) target.lastCategory = remote.lastCategory;
   if (!target.preferredDivision && remote.preferredDivision) target.preferredDivision = remote.preferredDivision;
   if (!target.honorific && remote.honorific) target.honorific = remote.honorific;
@@ -1774,7 +1869,8 @@ async function routeIncomingWhatsAppMessage(
   const dryRun = Boolean(options.dryRun);
   const shouldLog = options.logChat ?? !dryRun;
   const waId = msg.from;
-  let text = (msg.text || "").trim();
+  const attribution = extractInboundAttribution(msg);
+  let text = attribution.cleanText;
   const sendResults: WhatsAppSendResult[] = [];
 
   // 1. Idempotency check
@@ -2022,10 +2118,15 @@ async function routeIncomingWhatsAppMessage(
       lastInboundAt: inboundAt,
       followupTouch: 0,
     };
-    if (msg.adReferral) {
-      profilePatch.adReferralAt = inboundAt;
-      if (msg.adReferral.headline) profilePatch.adHeadline = msg.adReferral.headline.slice(0, 140);
-      if (msg.adReferral.sourceId) profilePatch.adSourceId = msg.adReferral.sourceId.slice(0, 80);
+    if (msg.adReferral || attribution.refTag || attribution.utmCampaign) {
+      if (msg.adReferral) profilePatch.adReferralAt = inboundAt;
+      if (attribution.adHeadline) profilePatch.adHeadline = attribution.adHeadline;
+      if (attribution.adSourceId) profilePatch.adSourceId = attribution.adSourceId;
+      if (attribution.adSourceUrl) profilePatch.adSourceUrl = attribution.adSourceUrl;
+      if (attribution.ctwaClid) profilePatch.ctwaClid = attribution.ctwaClid;
+      if (attribution.utmSource) profilePatch.utmSource = attribution.utmSource;
+      if (attribution.utmCampaign) profilePatch.utmCampaign = attribution.utmCampaign;
+      if (attribution.refTag) profilePatch.refTag = attribution.refTag;
     }
     await updateLocalChatProfile(waId, profilePatch);
     await rtdbPatch(`whatsapp/chats/${waId}/profile`, profilePatch);
@@ -2161,6 +2262,145 @@ async function routeIncomingWhatsAppMessage(
     return { action: "christmas_special", matchedCount: xmas.length, replyText, sendResults };
   }
 
+  // 5.55 2-Tap Micro-Qualification (Wholesale Qty Brackets, Digital Need, and Delivery Pincode)
+  const localSnap = await getLocalChat(waId);
+  const leadIdForQual = localSnap?.profile?.leadId;
+
+  if (cmd === "qual_ws_10_25" || cmd === "qual_ws_25_50" || cmd === "qual_ws_50_plus") {
+    const qtyLabel =
+      cmd === "qual_ws_50_plus" ? "50+ pcs" : cmd === "qual_ws_25_50" ? "25-50 pcs" : "10-25 pcs";
+    const qualifiedFields = { ...(localSnap?.profile?.qualifiedFields || {}), qtyBracket: qtyLabel, updatedAt: Date.now() };
+    const scored = await recordLeadQualificationSignal({
+      phone: waId,
+      leadId: leadIdForQual,
+      division: "wholesale",
+      productSummary: `Wholesale ${qtyLabel}`,
+      qualifiedFields,
+      attribution,
+      willingnessScore: cmd === "qual_ws_50_plus" ? 90 : 75,
+      dryRun,
+    });
+    await updateLocalChatProfile(waId, {
+      preferredDivision: "wholesale",
+      qualifiedFields,
+      leadScore: scored.leadScore,
+      leadTier: scored.leadTier,
+    });
+    const knowledge = await getWholeSiteKnowledge();
+    const picks = pickDiverseMobileWholesaleItems(knowledge, 3);
+    const slabLines = picks
+      .map((p, i) => {
+        const tierMatch =
+          p.wholesaleTiers?.find((t) =>
+            cmd === "qual_ws_50_plus" ? t.minQty >= 50 : cmd === "qual_ws_25_50" ? t.minQty >= 20 : t.minQty >= 10
+          ) || p.wholesaleTiers?.[0];
+        const slabNote = tierMatch ? ` (${tierMatch.minQty}+ pcs ₹${Math.round(tierMatch.price)}/pc)` : "";
+        return `${i + 1}. *${p.name}* — ₹${Math.round(p.price)}${slabNote}`;
+      })
+      .join("\n");
+    const replyText =
+      lang === "ta"
+        ? `🏭 நன்றி! *${qtyLabel}* Wholesale டீலர் அளவிற்கு சிறந்த ரேட் ஸ்லாப் கிடைக்கும்.\n\n📦 *மாதிரி மொத்த விலை:*\n${slabLines}\n\n🔗 ${SITE_ORIGIN}/yagawholesale\n📞 *${STORE_PHONE}* — உங்கள் கடை பெயர் அல்லது ஊர் சொல்லுங்க, உடனே Dealer Quote அனுப்புகிறோம்!`
+        : `🏭 Got it — *${qtyLabel}* Wholesale Slab unlocked!\n\n📦 *Sample Dealer Rates:*\n${slabLines}\n\n🔗 ${SITE_ORIGIN}/yagawholesale\n📞 *${STORE_PHONE}* — Reply with your *Shop Name / City* to lock dealer billing!`;
+    sendResults.push(await sendWhatsAppText(waId, replyText, dryRun));
+    await sendWhatsAppButtons(
+      waId,
+      lang === "ta" ? "👇 டீலர் ஆர்டருக்கு அடுத்து என்ன செய்யலாம்?" : "👇 Next quick step for dealer billing:",
+      [
+        { id: "vo_call_me", title: "📞 Request Dealer Call" },
+        { id: "menu_shop", title: "💵 COD & Dispatch" },
+        { id: "menu_wholesale", title: "🏭 All 106 Wholesale" },
+      ],
+      dryRun
+    ).catch(() => null);
+    if (shouldLog) await upsertLeadAndLog(msg, "out", replyText, "bot", "lead_qualified_wholesale");
+    return { action: "lead_qualified_wholesale", replyText, sendResults };
+  }
+
+  if (cmd === "qual_dig_reel" || cmd === "qual_dig_web" || cmd === "qual_dig_growth") {
+    const needLabel =
+      cmd === "qual_dig_reel"
+        ? "AI Video Reel ₹499"
+        : cmd === "qual_dig_web"
+          ? "Company Website ₹6,999"
+          : "Monthly Growth Ads & Reels";
+    const qualifiedFields = { ...(localSnap?.profile?.qualifiedFields || {}), need: needLabel, updatedAt: Date.now() };
+    const scored = await recordLeadQualificationSignal({
+      phone: waId,
+      leadId: leadIdForQual,
+      division: "digital",
+      productSummary: needLabel,
+      qualifiedFields,
+      attribution,
+      willingnessScore: 80,
+      dryRun,
+    });
+    await updateLocalChatProfile(waId, {
+      preferredDivision: "digital",
+      qualifiedFields,
+      leadScore: scored.leadScore,
+      leadTier: scored.leadTier,
+    });
+    const replyText =
+      lang === "ta"
+        ? `🎬 அருமை! *${needLabel}* தேர்வு பதிவு செய்யப்பட்டது.\n🔗 ${SITE_ORIGIN}/digital-marketing\n\nஉங்கள் Business பெயர் அல்லது Instagram ID அனுப்புங்க — நம் Digital Nexus டீம் டெமோ + திட்டத்துடன் உங்களைத் தொடர்பு கொள்ளும்!`
+        : `🎬 Noted: *${needLabel}* saved!\n🔗 ${SITE_ORIGIN}/digital-marketing\n\nShare your *Business Name / Instagram link* — our Digital Nexus team will send a sample concept & call you!`;
+    sendResults.push(await sendWhatsAppText(waId, replyText, dryRun));
+    await sendWhatsAppButtons(
+      waId,
+      lang === "ta" ? "👇 விரைவு தேர்வு:" : "👇 Next quick step:",
+      [
+        { id: "vo_call_me", title: "📞 Talk to Digital Team" },
+        { id: "menu_deals", title: "🔥 Shop Hot Deals" },
+      ],
+      dryRun
+    ).catch(() => null);
+    if (shouldLog) await upsertLeadAndLog(msg, "out", replyText, "bot", "lead_qualified_digital");
+    return { action: "lead_qualified_digital", replyText, sendResults };
+  }
+
+  if (/^[1-9]\d{5}$/.test(cmd)) {
+    const eta = estimateIndiaDeliveryEta(cmd);
+    const qualifiedFields = {
+      ...(localSnap?.profile?.qualifiedFields || {}),
+      pincode: cmd,
+      district: eta.regionLabel,
+      updatedAt: Date.now(),
+    };
+    const scored = await recordLeadQualificationSignal({
+      phone: waId,
+      leadId: leadIdForQual,
+      division: localSnap?.profile?.preferredDivision || "hot_deals",
+      productSummary: `Pincode ${cmd} (${eta.regionLabel})`,
+      qualifiedFields,
+      attribution,
+      willingnessScore: 82,
+      dryRun,
+    });
+    await updateLocalChatProfile(waId, {
+      qualifiedFields,
+      leadScore: scored.leadScore,
+      leadTier: scored.leadTier,
+    });
+    const replyText =
+      lang === "ta"
+        ? `🚚 Pincode *${cmd}* (${eta.regionLabel}) — டெலிவரி *${eta.etaWindow}* கிடைக்கும்!\n✅ 100% Cash on Delivery + 3-நாள் Replacement உண்டு.\n🎁 ₹499+ ஆர்டருக்கு *Free Delivery*!\n\n🔗 ${SITE_ORIGIN}/yaga-hot-deals`
+        : `🚚 Pincode *${cmd}* (${eta.regionLabel}) qualifies for *${eta.etaWindow}* delivery!\n✅ 100% Cash on Delivery + 3-day Return Guarantee.\n🎁 Orders ₹499+ unlock *FREE Delivery*!\n\n🔗 ${SITE_ORIGIN}/yaga-hot-deals`;
+    sendResults.push(await sendWhatsAppText(waId, replyText, dryRun));
+    await sendWhatsAppButtons(
+      waId,
+      lang === "ta" ? "👇 அடுத்து என்ன பார்க்கலாம்?" : "👇 Quick choices:",
+      [
+        { id: "menu_deals", title: "🔥 Hot Deals" },
+        { id: "vo_call_me", title: "📞 Request Call" },
+        { id: "menu_wholesale", title: "🏭 Wholesale" },
+      ],
+      dryRun
+    ).catch(() => null);
+    if (shouldLog) await upsertLeadAndLog(msg, "out", replyText, "bot", "lead_qualified_pincode");
+    return { action: "lead_qualified_pincode", replyText, sendResults };
+  }
+
   // 5.5 Yaga Digital Nexus (/digital & /digital-marketing)
   if (
     cmd === "menu_digital" ||
@@ -2172,6 +2412,16 @@ async function routeIncomingWhatsAppMessage(
     await rememberCustomerSegment(waId, { preferredDivision: "digital" }, dryRun);
     const replyText = buildDigitalNexusReply(lang);
     sendResults.push(await sendWhatsAppText(waId, replyText, dryRun));
+    await sendWhatsAppButtons(
+      waId,
+      lang === "ta" ? "👇 உங்களுக்கு எந்த சேவை வேண்டும்?" : "👇 Select the Digital Nexus service you need:",
+      [
+        { id: "qual_dig_reel", title: "🎬 AI Reel ₹499" },
+        { id: "qual_dig_web", title: "🌐 Website ₹6,999" },
+        { id: "qual_dig_growth", title: "📈 Ads + Growth" },
+      ],
+      dryRun
+    ).catch(() => null);
     if (shouldLog) await upsertLeadAndLog(msg, "out", replyText, "bot", "digital_nexus");
     return { action: "digital_nexus", replyText, sendResults };
   }
@@ -2275,6 +2525,20 @@ async function routeIncomingWhatsAppMessage(
         wsCatsLine +
         sampleLines;
       sendResults.push(await sendWhatsAppText(waId, replyText, dryRun));
+      if (isBroadWholesaleRequest) {
+        await sendWhatsAppButtons(
+          waId,
+          lang === "ta"
+            ? "👇 எத்தனை பீஸ் தேவை? ஒரே தட்டில் Slab ரேட் பார்க்கலாம்:"
+            : "👇 How many pieces do you need? Tap to unlock dealer slab pricing:",
+          [
+            { id: "qual_ws_10_25", title: "📦 10–25 pcs" },
+            { id: "qual_ws_25_50", title: "📦 25–50 pcs" },
+            { id: "qual_ws_50_plus", title: "🏭 50+ Bulk" },
+          ],
+          dryRun
+        ).catch(() => null);
+      }
       if (shouldLog) await upsertLeadAndLog(msg, "out", replyText, "bot", "wholesale_info");
       return {
         action: "wholesale_info",

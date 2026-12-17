@@ -22,6 +22,22 @@ export interface WhatsAppChatProfile {
   adReferralAt?: number;
   adHeadline?: string;
   adSourceId?: string;
+  adSourceUrl?: string;
+  ctwaClid?: string;
+  /** Campaign / link attribution tags parsed from UTM parameters or inline REF: tags. */
+  utmSource?: string;
+  utmCampaign?: string;
+  refTag?: string;
+  /** Unified buyer intent score (0-100) and Hot / Warm / Cold tier for lead triage. */
+  leadScore?: number;
+  leadTier?: "hot" | "warm" | "cold";
+  qualifiedFields?: {
+    pincode?: string;
+    district?: string;
+    qtyBracket?: string;
+    need?: string;
+    updatedAt?: number;
+  };
   /** Smart 3-touch 7-day non-buyer follow-up tracking (0..3). */
   followupTouch?: number;
   followupSentAt?: number;
