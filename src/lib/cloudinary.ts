@@ -830,14 +830,68 @@ export async function uploadAudioToCloudinary(
  * and stores it as a static asset for instant zero-timeout Instagram/Facebook delivery.
  */
 export async function uploadVideoToCloudinary(
-  source: string,
+  source: string | Buffer,
   publicId: string,
   options: { folder?: string; dryRun?: boolean; config?: CloudinaryConfig | null } = {}
 ): Promise<CloudinaryUploadResult> {
-  return uploadAudioToCloudinary(source, publicId, {
-    ...options,
-    folder: options.folder || "yaga-reels-master",
-  });
+  if (typeof source === "string") {
+    return uploadAudioToCloudinary(source, publicId, {
+      ...options,
+      folder: options.folder || "yaga-reels-master",
+    });
+  }
+  const cfg = options.config ?? getCloudinaryConfig();
+  const folder = options.folder || "yaga-reels-master";
+  const cleanPublicId = publicId.replace(/[^a-zA-Z0-9_-]/g, "_").slice(0, 80);
+  if (options.dryRun || !cfg) {
+    return {
+      ok: true,
+      skipped: true,
+      publicId: `${folder}/${cleanPublicId}`,
+      secureUrl: `https://res.cloudinary.com/${cfg?.cloudName || "demo"}/video/upload/${folder}/${cleanPublicId}.mp4`,
+      reason: options.dryRun ? "dryRun enabled" : "Cloudinary not configured",
+    };
+  }
+  const timestamp = Math.floor(Date.now() / 1000);
+  const signature = signCloudinaryParams(
+    { folder, overwrite: true, public_id: cleanPublicId, timestamp },
+    cfg.apiSecret
+  );
+  const form = new FormData();
+  form.append(
+    "file",
+    new Blob([new Uint8Array(source)], { type: "video/mp4" }),
+    `${cleanPublicId}.mp4`
+  );
+  form.append("api_key", cfg.apiKey);
+  form.append("timestamp", String(timestamp));
+  form.append("public_id", cleanPublicId);
+  form.append("folder", folder);
+  form.append("overwrite", "true");
+  form.append("signature", signature);
+  try {
+    const res = await fetch(
+      `https://api.cloudinary.com/v1_1/${encodeURIComponent(cfg.cloudName)}/video/upload`,
+      { method: "POST", body: form, signal: AbortSignal.timeout(30000) }
+    );
+    const data = (await res.json().catch(() => ({}))) as {
+      public_id?: string;
+      secure_url?: string;
+      error?: { message?: string };
+    };
+    if (!res.ok || !data.public_id) {
+      return {
+        ok: false,
+        reason: data.error?.message || `Cloudinary MP4 upload failed (${res.status})`,
+      };
+    }
+    return { ok: true, publicId: data.public_id, secureUrl: data.secure_url };
+  } catch (err) {
+    return {
+      ok: false,
+      reason: err instanceof Error ? err.message : "Cloudinary MP4 buffer upload failed",
+    };
+  }
 }
 
 /**

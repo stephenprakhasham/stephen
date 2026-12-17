@@ -1363,6 +1363,32 @@ async function testDailyReelsAutoPost(audioMixer, cloudinary, metaSocial, skills
     ),
     JSON.stringify(vidTplRes)
   );
+
+  const exactCaption = await reels.generateReelCaption({
+    id: "prod_led_tree",
+    sourceType: "product",
+    title: "LED Elder couples tree Showpiece",
+    subtitle: "",
+    price: 470,
+    mrp: 880,
+    category: "Photo frame",
+    imageUrls: ["https://res.cloudinary.com/clkgd1vg/image/upload/v1/sample.jpg"],
+    linkUrl: "https://yagagroup.vercel.app/yaga-hot-deals?category=Photo%20frame",
+    division: "mart",
+  });
+  const captionLines = exactCaption.split("\n");
+  check(
+    "generateReelCaption enforces exact 7-line YAGA'S MART format even when subtitle is empty",
+    captionLines.length === 7 &&
+      captionLines[0] === "✨ LED Elder couples tree Showpiece" &&
+      captionLines[1] === "இன்றைய சிறப்பு சலுகை — YAGA'S MART!" &&
+      captionLines[2] === "🔥 Offer Price: ₹470 (MRP ₹880)" &&
+      captionLines[3] === "📦 LED Elder couples tree Showpiece" &&
+      captionLines[4] === "🛒 Order now: https://yagagroup.vercel.app/yaga-hot-deals?category=Photo%20frame" &&
+      captionLines[5] === "📲 WhatsApp Order: +91 97876 08569" &&
+      captionLines[6] === "#YagasMart #YagaGroup #DindigulShopping #TamilNaduDeals #DailyOffer #Photoframe",
+    exactCaption
+  );
 }
 
 // ---------------------------------------------------------------------------
