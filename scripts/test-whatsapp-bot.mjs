@@ -1301,8 +1301,13 @@ async function testDailyReelsAutoPost(audioMixer, cloudinary, metaSocial, skills
   const tanglishNoLoc = audioMixer.buildFallbackVoiceScript({ title: "Smart Watch", category: "Tech", shop: "hot_deals", price: 499, mrp: 999 }, []);
   const tamilNoLoc = audioMixer.buildNativeTamilReelScript({ title: "Smart Watch", category: "Tech", shop: "hot_deals", price: 499, mrp: 999 }, []);
   check(
-    "Voiceover scripts omit Sendurai at the start and end",
-    !/sendurai/i.test(tanglishNoLoc) && !tamilNoLoc.includes("செந்துறை")
+    "Voiceover scripts omit Sendurai and MRP while quoting direct offer rate",
+    !/sendurai/i.test(tanglishNoLoc) &&
+      !tamilNoLoc.includes("செந்துறை") &&
+      !/\bMRP\b/i.test(tanglishNoLoc) &&
+      !/\bMRP\b/i.test(tamilNoLoc) &&
+      tanglishNoLoc.includes("499") &&
+      tamilNoLoc.includes("499")
   );
 
   const song1 = { id: "s1", title: "Kuthu 1", publicId: "yaga-audio/k1", secureUrl: "https://res.cloudinary.com/demo/video/upload/k1.mp3", active: true, createdAt: 100 };

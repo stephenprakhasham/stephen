@@ -32,10 +32,8 @@ export function buildFallbackVoiceScript(
   }, 0);
 
   const pricePart = hero.price
-    ? hero.mrp && hero.mrp > hero.price
-      ? `verum ${hero.price} rubai mattume, MRP ${hero.mrp} rubai`
-      : `special price ${hero.price} rubai mattume`
-    : "mega offer price-il";
+    ? `verum ${hero.price} rubai mattume`
+    : "special direct offer rate-la";
 
   const extraNames = highlights
     .slice(1, 3)
@@ -44,37 +42,28 @@ export function buildFallbackVoiceScript(
     .join(", ");
 
   return [
-    `Vanakkam! YAGA'S MART-il inraiya Mega Flash Offer!`,
-    `${hero.title}, ${pricePart}!`,
-    bestPct >= 5 ? `${bestPct} percent varai adhigapatcha thallupadi!` : "",
-    extraNames ? `Melum ${extraNames} ellam best price-il ready stock!` : "",
-    `Cash on Delivery vasadhiyudan, udanadiyaga WhatsApp number ${STORE_PHONE_SPEECH}-il order pannunga! YAGA GROUP.`,
+    `Inraiya viral offer miss pannidathinga!`,
+    `YAGA'S MART-la ippo ${hero.title}, ${pricePart}!`,
+    bestPct >= 15 ? `Super saving deal-oda ready stock!` : `Top quality guaranteed!`,
+    extraNames ? `Adhoda ${extraNames} ellam best price-la irukku!` : "",
+    `Cash on Delivery vasadhiyudan, stock mudiyaradhukku munnadi udane WhatsApp ${STORE_PHONE_SPEECH}-la book pannunga!`,
   ]
     .filter(Boolean)
     .join(" ");
 }
 
 /**
- * Generates an authentic Chennai/Tamil Nadu spoken promo script using native
- * Tamil script for common words plus English product titles for crisp Neural TTS.
+ * Generates an authentic, punchy Chennai/Tamil Nadu commercial voiceover script
+ * focused ONLY on our direct offer rate (no MRP clutter) for Google Chirp 3 HD.
  */
 export function buildNativeTamilReelScript(
   hero: ScriptProductSummary,
   highlights: ScriptProductSummary[]
 ): string {
   const cleanTitle = hero.title.replace(/[^\w\s&+.,'-]/g, " ").replace(/\s+/g, " ").trim();
-  const bestPct = highlights.reduce((max, item) => {
-    if (item.price && item.mrp && item.mrp > item.price) {
-      return Math.max(max, Math.round(((item.mrp - item.price) / item.mrp) * 100));
-    }
-    return max;
-  }, 0);
-
   const pricePart = hero.price
-    ? hero.mrp && hero.mrp > hero.price
-      ? `வெறும் ${hero.price} ரூபாய் மட்டுமே, MRP ${hero.mrp} ரூபாய்`
-      : `சிறப்பு விலை ${hero.price} ரூபாய் மட்டுமே`
-    : "மெகா ஆஃபர் விலையில்";
+    ? `வெறும் ${hero.price} ரூபாய் மட்டுமே!`
+    : "சிறப்பு ஆஃபர் விலையில்!";
 
   const extraNames = highlights
     .slice(1, 3)
@@ -85,11 +74,11 @@ export function buildNativeTamilReelScript(
   const shopLabel = hero.shop === "wholesale" ? "யாகா ஹோல்சேல்" : "யாகாஸ் மார்ட்";
 
   return [
-    `வணக்கம்! ${shopLabel} இல் இன்றைய மெகா ஃபிளாஷ் ஆஃபர்!`,
-    `${cleanTitle}, ${pricePart}!`,
-    bestPct >= 5 ? `${bestPct} சதவீதம் வரை அதிரடி தள்ளுபடி!` : "",
-    extraNames ? `மேலும் ${extraNames} எல்லாம் ரெடி ஸ்டாக்கில் இருக்கு!` : "",
-    `Cash on Delivery வசதியுடன், உடனடியாக வாட்ஸ்அப் நம்பர் ${STORE_PHONE_SPEECH} இல் ஆர்டர் பண்ணுங்க! யாகா குரூப்.`,
+    `இன்னைக்கு டிரெண்டிங் ஆஃபர் மிஸ் பண்ணிராதீங்க!`,
+    `${shopLabel}-ல இப்போ ${cleanTitle}, ${pricePart}`,
+    `சூப்பர் குவாலிட்டி, லிமிடெட் ஸ்டாக் மட்டும்தான் இருக்கு!`,
+    extraNames ? `அதோட ${extraNames} எல்லாம் பெஸ்ட் விலையில ரெடி ஸ்டாக்கில் இருக்கு!` : "",
+    `Cash on Delivery வசதியோட உடனடியா வாட்ஸ்அப் நம்பர் ${STORE_PHONE_SPEECH}-ல ஆர்டர் பண்ணுங்க!`,
   ]
     .filter(Boolean)
     .join(" ");
@@ -97,7 +86,7 @@ export function buildNativeTamilReelScript(
 
 /**
  * Generates an energetic 20-24 second Tamil-English commercial voiceover script
- * tailored to today's featured products and exact prices.
+ * tailored to today's featured products and direct offer prices (omitting MRP).
  */
 export async function generatePromoVoiceScript(
   hero: ScriptProductSummary,
@@ -111,20 +100,17 @@ export async function generatePromoVoiceScript(
 
   const productLines = highlights
     .slice(0, 4)
-    .map((item) =>
-      `${item.title}${item.price ? ` (Rs.${item.price}` : ""}${
-        item.mrp && item.price && item.mrp > item.price ? `, MRP Rs.${item.mrp})` : item.price ? ")" : ""
-      }`
-    )
+    .map((item) => `${item.title}${item.price ? ` (Offer Rate Rs.${item.price})` : ""}`)
     .join("; ");
 
   const prompt = [
-    "Write a high-energy 20-second promo voiceover script (about 42-50 words) in natural spoken Tanglish (Tamil words in English letters + crisp English product names) for YAGA'S MART.",
-    "Do NOT mention Sendurai or any city name at the start or end — start directly with a punchy 'Vanakkam!' hook.",
-    "Must sound like a friendly, punchy Tamil Reels anchor. Strictly use ONLY the real products & prices below — do not invent prices.",
-    `Featured items: ${productLines}`,
-    `Call to action: Order on WhatsApp ${STORE_PHONE_SPEECH}, website yagagroup.vercel.app, Cash on Delivery available.`,
-    "Output ONLY the spoken lines, no stage directions, no emojis, no quotes.",
+    "Write a high-energy, punchy 20-second Instagram Reels voiceover script (42-50 words) in natural spoken Tamil-English (Tanglish) for YAGA'S MART.",
+    "STRICT RULE 1: Do NOT mention 'MRP', 'original price', or any crossed-out price — state ONLY our direct selling/offer rate.",
+    "STRICT RULE 2: Do NOT mention Sendurai or any town name. Start directly with an exciting hook like 'Inraiya viral offer miss pannidathinga!'",
+    "Tone: charismatic Tamil Reels host selling directly — highlight limited stock urgency & Cash on Delivery.",
+    `Hero: ${hero.title}${hero.price ? ` at Rs.${hero.price}` : ""}. Extras: ${productLines || "Ready stock"}.`,
+    `Call to action: WhatsApp ${STORE_PHONE_SPEECH}, website yagagroup.vercel.app.`,
+    "Output ONLY the spoken lines, no emojis, no quotes, no stage directions.",
   ].join("\n");
 
   try {

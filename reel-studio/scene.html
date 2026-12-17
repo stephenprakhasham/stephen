@@ -581,7 +581,7 @@
   }
   #footerLine { font-size: 22px; font-weight: 700; color: var(--highlight, #fde047); letter-spacing: 1.5px; }
 
-  /* 0.95s Viral Translucent Hook Overlay (shows zooming hero right behind crest!) */
+  /* 1.65s Solid Opaque Brand Logo-First Intro (shows animated YAGA'S MART crest BEFORE product!) */
   #introLayer {
     position: absolute;
     inset: 0;
@@ -590,7 +590,7 @@
     flex-direction: column;
     align-items: center;
     justify-content: center;
-    background: radial-gradient(circle at 50% 45%, rgba(20,10,32,0.72), rgba(5,3,9,0.88) 78%);
+    background: radial-gradient(circle at 50% 45%, #23113c 0%, #0d0618 55%, #05020b 100%);
   }
   #introLogoTitle {
     margin-top: 22px;
@@ -831,6 +831,8 @@
   ];
   let ACTIVE_TRANSITIONS = [...ALL_TRANSITIONS];
   let ACT2_LAYOUTS = ["bento", "diag", "cascade"];
+  let HUD_LAYOUT = "cinema_classic";
+  let ALWAYS_FULL_BLEED = false;
   let COLOR_GRADE = "contrast(1.12) saturate(1.22)";
   let JOB = null;
   let CUT_TIMES = [];
@@ -945,12 +947,12 @@
       ? Math.max(1.15, Math.min(1.55, 2.75 * beatSec))
       : Math.max(1.38, Math.min(1.85, 3.25 * beatSec));
 
-    CUT_TIMES = [0.95];
-    let cur = 0.95 + pacingSec;
+    CUT_TIMES = [1.55];
+    let cur = 1.55 + pacingSec;
     while (cur < dur - 1.1) {
       CUT_TIMES.push(Number(cur.toFixed(2)));
-      // Double-time fast-cut burst windows (4.2s->6.4s and 24.4s->27.2s) for high-retention trailer energy
-      const inBurst = (cur >= 4.0 && cur < 6.4) || (cur >= dur - 6.8 && cur < dur - 3.6);
+      // Double-time fast-cut burst windows (4.4s->6.6s and 24.4s->27.2s) for high-retention trailer energy
+      const inBurst = (cur >= 4.4 && cur < 6.8) || (cur >= dur - 6.8 && cur < dur - 3.6);
       cur += inBurst ? Math.max(0.68, beatSec * 1.45) : pacingSec;
     }
 
@@ -980,6 +982,53 @@
     const rng = mulberry32(job.effectSeed || Date.now());
     ACTIVE_TRANSITIONS = seededShuffle(ALL_TRANSITIONS, rng);
     ACT2_LAYOUTS = seededShuffle(["bento", "diag", "cascade"], rng);
+    const hudLayouts = ["cinema_classic", "magazine_editorial", "fullscreen_spotlight", "luxe_top_right", "trailer_minimal"];
+    HUD_LAYOUT = hudLayouts[Math.floor(rng() * hudLayouts.length)];
+    ALWAYS_FULL_BLEED = HUD_LAYOUT === "fullscreen_spotlight" || HUD_LAYOUT === "trailer_minimal";
+
+    // Vary HUD composition per video so every reel breaks away from a fixed static template
+    const cBrand = document.getElementById("cornerBrand");
+    const aPill = document.getElementById("actPill");
+    const hWrap = document.getElementById("headlineWrap");
+    const dBurst = document.getElementById("discountBurst");
+    const dRing = document.getElementById("discountRing");
+    const sTitle = document.getElementById("subTitle");
+    const tRow = document.getElementById("trustRow");
+    if (HUD_LAYOUT === "magazine_editorial") {
+      cBrand.style.left = "auto";
+      cBrand.style.right = "44px";
+      aPill.style.right = "auto";
+      aPill.style.left = "44px";
+      hWrap.style.textAlign = "left";
+      dBurst.style.top = "auto";
+      dBurst.style.bottom = "430px";
+      dBurst.style.left = "44px";
+      dBurst.style.right = "auto";
+      dRing.style.display = "none";
+    } else if (HUD_LAYOUT === "fullscreen_spotlight") {
+      cBrand.style.left = "50%";
+      cBrand.style.transformOrigin = "center center";
+      aPill.style.display = "none";
+      hWrap.style.top = "146px";
+      dBurst.style.top = "370px";
+      dRing.style.top = "370px";
+    } else if (HUD_LAYOUT === "luxe_top_right") {
+      hWrap.style.textAlign = "left";
+      hWrap.style.right = "240px";
+      dBurst.style.top = "162px";
+      dRing.style.top = "162px";
+    } else if (HUD_LAYOUT === "trailer_minimal") {
+      cBrand.style.left = "50%";
+      cBrand.style.transformOrigin = "center center";
+      aPill.style.display = "none";
+      hWrap.style.background = "transparent";
+      hWrap.style.border = "none";
+      hWrap.style.boxShadow = "none";
+      sTitle.style.display = "none";
+      tRow.style.display = "none";
+      dBurst.style.top = "355px";
+      dRing.style.top = "355px";
+    }
     const luts = [
       "contrast(1.14) saturate(1.24)",
       "contrast(1.16) saturate(1.18) hue-rotate(-5deg)",
@@ -1036,7 +1085,7 @@
     ctx.globalAlpha = 1;
 
     // 2. Dynamic cut impact speed streaks & studio VFX
-    if (t >= 0.95 && dtCut < 0.25) {
+    if (t >= 1.55 && dtCut < 0.25) {
       const k = 1 - dtCut / 0.25;
       ctx.strokeStyle = highlight;
       ctx.globalAlpha = (cameraMotion === "whip_snap_zoom" || cameraMotion === "glitch_whip_slam" ? 0.44 : 0.26) * k;
@@ -1097,12 +1146,14 @@
       b.style.height = h + "px";
     });
 
-    // Living top-left YAGA'S MART crest animation + metallic shimmer sweep
+    // Living YAGA'S MART crest animation + metallic shimmer sweep (centered when spotlight/minimal layout active)
     const cornerEl = document.getElementById("cornerBrand");
     const cornerSvg = document.getElementById("cornerBrandSvg");
     const cornerSheen = document.getElementById("cornerBrandSheen");
+    const centerLogo = HUD_LAYOUT === "fullscreen_spotlight" || HUD_LAYOUT === "trailer_minimal";
     if (cornerEl && cornerSvg) {
-      cornerEl.style.transform = `scale(${(1 + beatPulse * 0.045).toFixed(3)})`;
+      const sc = (1 + beatPulse * 0.045).toFixed(3);
+      cornerEl.style.transform = centerLogo ? `translateX(-50%) scale(${sc})` : `scale(${sc})`;
       cornerSvg.style.transform = `rotate(${(Math.sin(t * 2.1) * 9).toFixed(1)}deg) scale(${(1 + beatPulse * 0.08).toFixed(3)})`;
     }
     if (cornerSheen) {
@@ -1111,7 +1162,7 @@
     }
 
     // Active cut index
-    let cutIdx = 0, cutStart = 0, cutEnd = 0.95;
+    let cutIdx = 0, cutStart = 0, cutEnd = 1.55;
     for (let i = 0; i < CUT_TIMES.length; i++) {
       if (t >= CUT_TIMES[i]) {
         cutIdx = i;
@@ -1125,35 +1176,42 @@
 
     renderVfxCanvas(t, dtCut, sk.lightLeakStyle || "gold_bokeh", th.highlight || "#fde047", th.accent || "#ff7900", sk.cameraMotion);
 
-    // 1. Instant 0.95s Viral Kinetic Hook Opening (animated crest shockwave + zoom reveal!)
+    // 1. Solid 1.65s Pure Brand Logo-First Intro (shows YAGA'S MART animated crest BEFORE product reveals!)
     const introLayer = document.getElementById("introLayer");
-    if (t < 0.95) {
+    const camRigEl = document.getElementById("camRig");
+    const hudLayerEl = document.getElementById("hudLayer");
+    if (t < 1.65) {
       introLayer.style.display = "flex";
-      const pRing = easeOutExpo(t / 0.55);
+      const revealP = clamp((t - 1.32) / 0.33);
+      if (camRigEl) camRigEl.style.opacity = String(revealP);
+      if (hudLayerEl) hudLayerEl.style.opacity = String(revealP);
+      const pRing = easeOutExpo(t / 0.72);
       const outerEl = document.getElementById("introRingOuter");
       const innerEl = document.getElementById("introRingInner");
       const shockEl = document.getElementById("introShockRing");
       outerEl.setAttribute("stroke-dashoffset", String(Math.round(360 * (1 - pRing))));
-      outerEl.style.transform = `rotate(${lerp(-28, 0, easeOutExpo(t / 0.6)).toFixed(1)}deg)`;
-      if (innerEl) innerEl.style.transform = `rotate(${lerp(36, 0, easeOutExpo(t / 0.6)).toFixed(1)}deg) scale(${lerp(0.75, 1.05, pRing).toFixed(3)})`;
+      outerEl.style.transform = `rotate(${lerp(-34, 0, easeOutExpo(t / 0.75)).toFixed(1)}deg)`;
+      if (innerEl) innerEl.style.transform = `rotate(${lerp(42, 0, easeOutExpo(t / 0.75)).toFixed(1)}deg) scale(${lerp(0.75, 1.06, pRing).toFixed(3)})`;
       if (shockEl) {
-        const sp = clamp((t - 0.22) / 0.52);
-        shockEl.style.opacity = sp > 0 ? String((1 - sp) * 0.85) : "0";
-        shockEl.style.transform = `scale(${lerp(1.0, 2.3, easeOutExpo(sp)).toFixed(3)})`;
+        const sp = clamp((t - 0.32) / 0.78);
+        shockEl.style.opacity = sp > 0 ? String((1 - sp) * 0.90) : "0";
+        shockEl.style.transform = `scale(${lerp(1.0, 2.45, easeOutExpo(sp)).toFixed(3)})`;
       }
-      const yScale = easeOutBack(t / 0.42);
-      document.getElementById("introYMark").style.transform = `scale(${yScale.toFixed(3)}) rotate(${lerp(-18, 0, easeOutExpo(t / 0.42)).toFixed(1)}deg)`;
+      const yScale = easeOutBack(t / 0.55);
+      document.getElementById("introYMark").style.transform = `scale(${yScale.toFixed(3)}) rotate(${lerp(-20, 0, easeOutExpo(t / 0.55)).toFixed(1)}deg)`;
       const titleEl = document.getElementById("introLogoTitle");
-      titleEl.style.opacity = String(easeOutExpo((t - 0.12) / 0.35));
-      titleEl.style.letterSpacing = lerp(24, 8, easeOutExpo((t - 0.12) / 0.55)).toFixed(1) + "px";
-      titleEl.style.transform = `scale(${lerp(0.82, 1.04, easeOutBack((t - 0.1) / 0.48)).toFixed(3)})`;
+      titleEl.style.opacity = String(easeOutExpo((t - 0.16) / 0.45));
+      titleEl.style.letterSpacing = lerp(24, 8, easeOutExpo((t - 0.16) / 0.65)).toFixed(1) + "px";
+      titleEl.style.transform = `scale(${lerp(0.82, 1.05, easeOutBack((t - 0.14) / 0.55)).toFixed(3)})`;
       const tagEl = document.getElementById("introTagline");
-      tagEl.style.transform = `scale(${lerp(0.86, 1.04, easeOutBack(t / 0.48)).toFixed(3)})`;
-      const exitP = clamp((t - 0.68) / 0.27);
+      tagEl.style.transform = `scale(${lerp(0.84, 1.05, easeOutBack((t - 0.18) / 0.55)).toFixed(3)})`;
+      const exitP = clamp((t - 1.32) / 0.33);
       introLayer.style.opacity = String(1 - exitP);
-      introLayer.style.transform = `scale(${lerp(1, 1.38, easeInOut(exitP)).toFixed(3)})`;
+      introLayer.style.transform = `scale(${lerp(1, 1.32, easeInOut(exitP)).toFixed(3)})`;
     } else {
       introLayer.style.display = "none";
+      if (camRigEl) camRigEl.style.opacity = "1";
+      if (hudLayerEl) hudLayerEl.style.opacity = "1";
     }
 
     const outCard = document.getElementById("outgoingCard");
@@ -1177,15 +1235,15 @@
     const slotStart = t < 13.5 ? 8.5 : (t < 18.5 ? 13.5 : 18.5);
 
     // Cinema letterbox bars + Anamorphic optical flare on hook & cuts
-    const barHeight = (t < 0.95 || t >= dur - 5.2 || sk.cameraMotion === "anamorphic_dolly_push")
+    const barHeight = (t < 1.55 || t >= dur - 5.2 || sk.cameraMotion === "anamorphic_dolly_push")
       ? Math.round(lerp(56, 26, Math.abs(Math.sin(t * 0.45))))
       : (act2Mode ? 0 : 24);
     document.getElementById("cineBarTop").style.height = barHeight + "px";
     document.getElementById("cineBarBot").style.height = barHeight + "px";
 
     const flareEl = document.getElementById("anamorphicFlare");
-    if (t < 0.95 || dtCut < 0.45) {
-      const fk = t < 0.95 ? easeOutExpo(1 - Math.abs(t - 0.42) / 0.55) : Math.pow(1 - dtCut / 0.45, 2);
+    if (t < 1.55 || dtCut < 0.45) {
+      const fk = t < 1.55 ? easeOutExpo(1 - Math.abs(t - 0.72) / 0.85) : Math.pow(1 - dtCut / 0.45, 2);
       flareEl.style.opacity = clamp(fk * 0.85).toFixed(3);
       flareEl.style.transform = `translateY(${((cutIdx % 3 - 1) * 140).toFixed(0)}px) scaleX(${lerp(0.6, 1.35, 1 - fk).toFixed(2)})`;
     } else {
@@ -1194,7 +1252,7 @@
 
     // Beat flash + cut impact camera punch
     let shakeX = 0, shakeY = 0, flashOp = 0;
-    if (t >= 0.95 && dtCut < 0.22) {
+    if (t >= 1.55 && dtCut < 0.22) {
       const k = 1 - dtCut / 0.22;
       const ss = Number(sk.shakeStrength) || 0.6;
       shakeX = Math.sin(dtCut * 98) * 18 * k * ss;
@@ -1203,7 +1261,7 @@
     }
     document.getElementById("flashOverlay").style.opacity = flashOp.toFixed(3);
 
-    const activeItem = t < 0.95 ? hero : items[cutIdx % items.length];
+    const activeItem = t < 1.55 ? hero : items[cutIdx % items.length];
     const prevItem = items[(Math.max(0, cutIdx - 1)) % items.length];
     updateBlurredBg(activeItem.dataUrl);
 
@@ -1288,13 +1346,13 @@
       setImg(document.getElementById("inImg"), activeItem.dataUrl);
       setImg(document.getElementById("outImg"), prevItem.dataUrl);
 
-      const isHookBlur = t < 0.95;
-      const isFullBleed = isHookBlur || cutIdx === 0 || t >= dur - 5.2;
+      const isHookBlur = t < 1.55;
+      const isFullBleed = isHookBlur || ALWAYS_FULL_BLEED || cutIdx === 0 || t >= dur - 5.2;
       inCard.classList.toggle("fullBleed", isFullBleed);
       outCard.classList.toggle("fullBleed", isFullBleed);
 
       // Show animated HUD Spec Callout Pins on boxed spotlight cuts
-      const showPins = !isFullBleed && t >= 2.6 && t < 8.5;
+      const showPins = !isFullBleed && HUD_LAYOUT !== "trailer_minimal" && t >= 2.6 && t < 8.5;
       callL.style.display = showPins ? "flex" : "none";
       callR.style.display = showPins ? "flex" : "none";
       if (showPins) {
@@ -1305,7 +1363,7 @@
 
       // True 0.34s snappy Hollywood transitions (randomized order per render)
       const trWindow = 0.34;
-      const inTransition = t >= 0.95 && cutIdx > 0 && dtCut < trWindow;
+      const inTransition = t >= 1.55 && cutIdx > 0 && dtCut < trWindow;
       const trMode = ACTIVE_TRANSITIONS[cutIdx % ACTIVE_TRANSITIONS.length];
       const tp = easeOutExpo(dtCut / trWindow);
 
@@ -1314,9 +1372,9 @@
       let camScale = 1.0, imgScale = 1.06, rotY = 0, rotX = 0, rotZ = 0, tx = 0, ty = 0, imgTx = 0, imgTy = 0, clip = "none", blur = 0;
 
       if (isHookBlur) {
-        camScale = lerp(1.42, 1.08, easeOutExpo(t / 0.95));
-        imgScale = lerp(1.28, 1.06, easeOutExpo(t / 0.95));
-        blur = lerp(16, 0, clamp(t / 0.85));
+        camScale = lerp(1.38, 1.08, easeOutExpo(t / 1.55));
+        imgScale = lerp(1.25, 1.06, easeOutExpo(t / 1.55));
+        blur = lerp(12, 0, clamp((t - 1.25) / 0.30));
       } else if (sk.cameraMotion === "anamorphic_dolly_push") {
         // IMAX Anamorphic Blockbuster: Deep dolly crash-in + silky horizon tilt
         const ramp = easeOutExpo(u);
@@ -1493,7 +1551,7 @@
 
     const titlePop = easeOutExpo(clamp(dtCut / 0.28));
     document.getElementById("headlineWrap").style.transform = `translateY(${lerp(18, 0, titlePop).toFixed(1)}px)`;
-    document.getElementById("headlineWrap").style.opacity = String(t < 0.95 ? 0 : clamp(dtCut / 0.14 + 0.3));
+    document.getElementById("headlineWrap").style.opacity = String(t < 1.55 ? 0 : clamp(dtCut / 0.14 + 0.3));
     const accentRule = document.getElementById("titleAccentRule");
     if (accentRule) accentRule.style.width = `${Math.round(lerp(18, 76, titlePop))}%`;
 
@@ -1506,7 +1564,7 @@
       "CASH ON DELIVERY!",
       "ORDER ON WHATSAPP!",
     ];
-    if (t >= 0.95) {
+    if (t >= 1.55) {
       popWrap.style.display = "block";
       const phrase = phrases[cutIdx % phrases.length];
       const wCount = Math.max(1, String(phrase).split(/\s+/).filter(Boolean).length);
@@ -1526,17 +1584,11 @@
     burstRing.style.transform = `rotate(-4deg) scale(${(1 + beatPhase * 0.34).toFixed(3)})`;
 
     const pPrice = Number(displayItem.price) || Number(hero.price) || 0;
-    const pMrp = Number(displayItem.mrp) || Number(hero.mrp) || 0;
     const mrpTextEl = document.getElementById("mrpText");
     const mrpSlashEl = document.getElementById("mrpSlash");
     const offerEl = document.getElementById("offerPriceText");
-    if (pMrp > pPrice && pPrice > 0) {
-      setText(mrpTextEl, `MRP ₹${pMrp}`);
-      mrpSlashEl.style.width = `${Math.round(easeOutExpo(clamp((t - 1.2) / 0.55)) * 112)}%`;
-    } else {
-      setText(mrpTextEl, displayItem.category || "YAGA'S MART");
-      mrpSlashEl.style.width = "0%";
-    }
+    setText(mrpTextEl, `${displayItem.category || "DIRECT OFFER"} · LIMITED STOCK`);
+    mrpSlashEl.style.width = "0%";
     setText(offerEl, pPrice > 0 ? `₹${pPrice}` : "BEST DEAL");
 
     document.getElementById("waBar").style.transform = `scale(${(isAct3 ? 1 + 0.03 * beatPulse : 1).toFixed(3)})`;
