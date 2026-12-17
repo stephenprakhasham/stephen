@@ -2,8 +2,10 @@ import crypto from "crypto";
 import fs from "fs/promises";
 import path from "path";
 import {
+  analyzeReelImageWithGeminiVision,
   buildNativeTamilReelScript,
   generatePromoVoiceScript,
+  generateRichTamilReelScript,
   isMaleReelVoice,
   mixMasterReelAudioWav,
   synthesizeGeminiVoicePcm,
@@ -1896,22 +1898,59 @@ export async function buildStudioRenderJob(
     listReelSongs(),
     options.dryRun ? Promise.resolve(null) : getCustomReelQueue(),
   ]);
+  const dryRun = Boolean(options.dryRun);
+  const customImages = (customQueue?.media || []).filter((m) => m.type === "image");
+  const customVideos = (customQueue?.media || []).filter((m) => m.type === "video");
+  const hasCustomVideo = customVideos.length > 0;
+  const hasCustomMedia = Boolean(customQueue?.media?.length);
+
   const matchedCustomTarget = customQueue?.candidateKey
     ? candidates.find((c) => c.candidateKey === customQueue.candidateKey)
     : null;
-  let candidate =
-    matchedCustomTarget || pickNextReelCandidate(candidates, settings.sourceMode, history);
-  if (!candidate && customQueue?.media?.length) {
-    const firstImg = customQueue.media.find((m) => m.type === "image")?.url || "";
-    const cat = customQueue.customCategory?.trim() || "Special Offer";
+  let candidate = hasCustomMedia
+    ? matchedCustomTarget || null
+    : pickNextReelCandidate(candidates, settings.sourceMode, history);
+
+  const customVideoFrameThumbUrl =
+    !customImages[0]?.url && customVideos[0]?.url?.includes("/video/upload/")
+      ? customVideos[0].url
+          .replace("/video/upload/", "/video/upload/so_1,f_jpg/")
+          .replace(/\.[a-z0-9]+$/i, ".jpg")
+      : "";
+  const visionUrl = customImages[0]?.url || customVideoFrameThumbUrl || candidate?.imageUrl || "";
+  const vision = visionUrl
+    ? await analyzeReelImageWithGeminiVision(
+        visionUrl,
+        {
+          titleHint: customQueue?.customTitle?.trim() || candidate?.title,
+          categoryHint: customQueue?.customCategory?.trim() || candidate?.category,
+        },
+        dryRun
+      )
+    : null;
+
+  if (!candidate && hasCustomMedia) {
+    const firstImg = customImages[0]?.url || customVideoFrameThumbUrl || "";
+    const cat = customQueue?.customCategory?.trim() || vision?.spokenCategory || "Special Offer";
+    const resolvedTitle =
+      customQueue?.customTitle?.trim() ||
+      vision?.visualProductName ||
+      customImages[0]?.title?.trim() ||
+      customVideos[0]?.title?.trim() ||
+      "YAGA'S MART Special Deal";
+    const resolvedPrice =
+      Number(customQueue?.customPrice) > 0
+        ? Number(customQueue?.customPrice)
+        : vision?.printedOfferPrice || undefined;
     candidate = {
       id: `custom_${Date.now().toString(36)}`,
-      candidateKey: `hot_deals:product:custom_${customQueue.id}`,
+      candidateKey: `hot_deals:product:custom_${customQueue?.id || Date.now().toString(36)}`,
       kind: "product",
       shop: "hot_deals",
-      title: customQueue.customTitle?.trim() || "YAGA'S MART Special Deal",
+      title: resolvedTitle,
+      subtitle: vision?.visualDetails || undefined,
       category: cat,
-      price: Number(customQueue.customPrice) || undefined,
+      price: resolvedPrice,
       imageUrl: firstImg || candidates[0]?.imageUrl || `${SITE_ORIGIN}/favicon.ico`,
       linkUrl: `${SITE_ORIGIN}/yaga-hot-deals?category=${encodeURIComponent(cat)}`,
     };
@@ -1922,17 +1961,31 @@ export async function buildStudioRenderJob(
       reason: `No active products/banners with images found for mode "${settings.sourceMode}".`,
     };
   }
-  if (customQueue && (customQueue.customTitle || customQueue.customPrice || customQueue.customCategory)) {
-    const cat = customQueue.customCategory?.trim() || candidate.category;
+  if (hasCustomMedia) {
+    const cat = customQueue?.customCategory?.trim() || candidate.category;
+    const customPriceNum = Number(customQueue?.customPrice);
+    const resolvedPrice =
+      Number.isFinite(customPriceNum) && customPriceNum > 0
+        ? customPriceNum
+        : customImages.length > 0 && vision?.printedOfferPrice
+        ? vision.printedOfferPrice
+        : candidate.price;
     candidate = {
       ...candidate,
-      title: customQueue.customTitle?.trim() || candidate.title,
-      price: customQueue.customPrice ? Number(customQueue.customPrice) : candidate.price,
+      title: customQueue?.customTitle?.trim() || candidate.title,
+      subtitle: vision?.visualDetails || candidate.subtitle,
+      price: resolvedPrice,
       category: cat,
       linkUrl:
         candidate.shop === "wholesale"
           ? `${SITE_ORIGIN}/yagawholesale?category=${encodeURIComponent(cat)}`
           : `${SITE_ORIGIN}/yaga-hot-deals?category=${encodeURIComponent(cat)}`,
+    };
+  } else if (vision) {
+    candidate = {
+      ...candidate,
+      subtitle: candidate.subtitle || vision.visualDetails,
+      price: candidate.price || vision.printedOfferPrice,
     };
   }
   const baseCandidate: ReelCandidate = candidate;
@@ -1941,9 +1994,6 @@ export async function buildStudioRenderJob(
     .filter((h) => !h.dryRun && h.skillId)
     .slice(0, 6)
     .map((h) => h.skillId as string);
-  const customImages = (customQueue?.media || []).filter((m) => m.type === "image");
-  const hasCustomVideo = (customQueue?.media || []).some((m) => m.type === "video");
-  const hasCustomMedia = (customQueue?.media || []).length > 0;
   const customImageSlides: ReelCandidate[] = customImages.map((img, i) => ({
     ...baseCandidate,
     id: `${baseCandidate.id}_cimg_${i}`,
@@ -1982,7 +2032,6 @@ export async function buildStudioRenderJob(
   const durationSec = Math.min(45, Math.max(30, Number(settings.durationSec) || 31));
   const voiceEnabled = settings.voiceEnabled !== false;
   const resolvedVoice = resolveReelVoiceForRun(settings.voiceName, history);
-  const dryRun = Boolean(options.dryRun);
 
   const extraHighlights = hasCustomMedia
     ? []
@@ -1994,20 +2043,22 @@ export async function buildStudioRenderJob(
         shop: item.shop,
       }));
 
-  const [caption, voiceScript] = await Promise.all([
+  const heroScriptSummary = {
+    title: candidate.title,
+    category: candidate.category,
+    price: candidate.price,
+    mrp: candidate.mrp,
+    shop: candidate.shop,
+    visualDetails: vision?.visualDetails || candidate.subtitle,
+  };
+
+  const [caption, voiceScript, tamilScript] = await Promise.all([
     generateReelCaption(candidate, dryRun),
     voiceEnabled
-      ? generatePromoVoiceScript(
-          {
-            title: candidate.title,
-            category: candidate.category,
-            price: candidate.price,
-            mrp: candidate.mrp,
-            shop: candidate.shop,
-          },
-          extraHighlights,
-          dryRun
-        )
+      ? generatePromoVoiceScript(heroScriptSummary, extraHighlights, dryRun)
+      : Promise.resolve(""),
+    voiceEnabled
+      ? generateRichTamilReelScript(heroScriptSummary, extraHighlights, dryRun)
       : Promise.resolve(""),
   ]);
 
@@ -2017,20 +2068,10 @@ export async function buildStudioRenderJob(
   let voiceEngineUsed: string | undefined;
   let voiceUsedName: string = resolvedVoice.voiceName;
   let voiceUsedGender: "male" | "female" = resolvedVoice.voiceGender;
-  if (voiceEnabled && voiceScript && options.includeVoicePcm !== false && !dryRun) {
-    const tamilScript = buildNativeTamilReelScript(
-      {
-        title: candidate.title,
-        category: candidate.category,
-        price: candidate.price,
-        mrp: candidate.mrp,
-        shop: candidate.shop,
-      },
-      extraHighlights
-    );
+  if (voiceEnabled && (tamilScript || voiceScript) && options.includeVoicePcm !== false && !dryRun) {
     const voiceRes = await synthesizeReelVoiceoverAudio({
       script: voiceScript,
-      tamilScript,
+      tamilScript: tamilScript || buildNativeTamilReelScript(heroScriptSummary, extraHighlights),
       voiceName: resolvedVoice.voiceName,
       dryRun: false,
     });

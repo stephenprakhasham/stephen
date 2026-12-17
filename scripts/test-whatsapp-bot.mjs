@@ -1510,6 +1510,36 @@ async function testDailyReelsAutoPost(audioMixer, cloudinary, metaSocial, skills
       imgs: singleJobRes.job?.showcase?.map((s) => s.imageUrl),
     })
   );
+
+  await reels.saveCustomReelQueue({
+    id: "cq_standalone_no_hijack",
+    media: [
+      {
+        id: "img_only_2",
+        type: "image",
+        url: "https://res.cloudinary.com/demo/image/upload/pearl_jhumka.jpg",
+        title: "Pearl Gold Jhumka",
+      },
+    ],
+    createdAt: Date.now(),
+  });
+  const standaloneJobRes = await reels.buildStudioRenderJob({ dryRun: false, includeVoicePcm: false });
+  await reels.saveCustomReelQueue(null);
+  check(
+    "Standalone custom upload never gets hijacked by random catalog item title or price",
+    Boolean(
+      standaloneJobRes.ok &&
+        standaloneJobRes.job &&
+        standaloneJobRes.job.candidate.title === "Pearl Gold Jhumka" &&
+        standaloneJobRes.job.candidate.price === undefined &&
+        !standaloneJobRes.job.voiceScript.includes("Christmas")
+    ),
+    JSON.stringify({
+      title: standaloneJobRes.job?.candidate?.title,
+      price: standaloneJobRes.job?.candidate?.price,
+      script: standaloneJobRes.job?.voiceScript,
+    })
+  );
 }
 
 // ---------------------------------------------------------------------------
