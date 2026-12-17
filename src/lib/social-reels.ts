@@ -1189,29 +1189,29 @@ export async function stitchDailyReel(
 
   const finalVideoUrl =
     !skipCloudinary && uploadRes.secureUrl ? uploadRes.secureUrl : transformUrl;
-  const waPresetUrl = buildWhatsAppCompatibleReelUrl(finalVideoUrl, false);
-  let waVideoUrl: string | undefined = waPresetUrl || undefined;
-  if (!skipCloudinary && waPresetUrl && waPresetUrl !== finalVideoUrl) {
-    // Download the transcoded 720p Baseline 3.0 MP4 bytes right inside Step 2 (stitch)
-    // and upload that static binary to Cloudinary so Step 3 (publish) gets instant <2s CDN bytes.
-    try {
-      const waFetch = await fetch(waPresetUrl, { signal: AbortSignal.timeout(40000) });
-      if (waFetch.ok) {
+  const waPreset720 = buildWhatsAppCompatibleReelUrl(finalVideoUrl, false);
+  const waPreset540 = buildWhatsAppCompatibleReelUrl(finalVideoUrl, true);
+  let waVideoUrl: string | undefined = waPreset720 || undefined;
+  if (!skipCloudinary && waPreset720 && waPreset720 !== finalVideoUrl) {
+    // Warm the Cloudinary on-the-fly Baseline 3.0 preset directly (never re-upload back to
+    // /video/upload, because Cloudinary re-muxes uploaded MP4s into fragmented iso6/moof which
+    // triggers Meta WhatsApp 131053 mediaEngineStatus: 0).
+    for (const presetUrl of [waPreset720, waPreset540]) {
+      try {
+        const waFetch = await fetch(presetUrl, { signal: AbortSignal.timeout(45000) });
+        if (!waFetch.ok) continue;
         const waBuf = Buffer.from(await waFetch.arrayBuffer());
-        if (waBuf.byteLength > 0 && !isMp4HighProfile(waBuf)) {
-          const waStamp = Date.now().toString(36);
-          const waUp = await uploadVideoToCloudinary(
-            waBuf,
-            `wa_${basePrepared.candidate.shop}_${basePrepared.candidate.id}_${waStamp}`,
-            { folder: "yaga-reels-master", dryRun: false, config: cloudinary }
-          ).catch(() => null);
-          if (waUp?.ok && waUp.secureUrl) {
-            waVideoUrl = waUp.secureUrl;
-          }
+        if (
+          waBuf.byteLength > 0 &&
+          waBuf.byteLength <= 15.5 * 1024 * 1024 &&
+          !isWhatsAppIncompatibleMp4(waBuf)
+        ) {
+          waVideoUrl = presetUrl;
+          break;
         }
+      } catch {
+        // Try compact 540p preset next
       }
-    } catch {
-      // waVideoUrl remains waPresetUrl fallback for Step 3
     }
   }
 
@@ -1339,6 +1339,15 @@ function isMp4HighProfile(buf: Buffer): boolean {
   return avccIdx >= 0 && avccIdx + 5 < buf.length && buf[avccIdx + 5] === 100;
 }
 
+export function isFragmentedMp4(buf: Buffer): boolean {
+  const ftyp = buf.byteLength >= 12 ? buf.toString("ascii", 8, 12) : "";
+  return ftyp === "iso6" || buf.includes("moof");
+}
+
+export function isWhatsAppIncompatibleMp4(buf: Buffer): boolean {
+  return isMp4HighProfile(buf) || isFragmentedMp4(buf);
+}
+
 export function buildReelWhatsAppGreeting(
   title: string,
   isOwner: boolean,
@@ -1409,14 +1418,15 @@ async function sendReelViaWhatsApp(
   let uploadedMime = "video/mp4";
   if (!dryRun && recipientsList.length > 0 && waCandidates.length > 0) {
     const MAX_WA_BYTES = 15.5 * 1024 * 1024;
-    for (const candUrl of waCandidates) {
+    for (let i = 0; i < waCandidates.length; i++) {
+      const candUrl = waCandidates[i];
       try {
         const vidRes = await fetch(candUrl, { signal: AbortSignal.timeout(38000) });
         if (!vidRes.ok) continue;
         const buf = Buffer.from(await vidRes.arrayBuffer());
         if (buf.byteLength === 0 || buf.byteLength > MAX_WA_BYTES) continue;
-        // Skip raw High-Profile (avcC profile 100) MP4 so Meta media scrutiny never returns 131053
-        if (isMp4HighProfile(buf) && candUrl === prepared.videoUrl && waCandidates.length > 1) {
+        // Skip fragmented iso6/moof MP4s or High-Profile (avcC 100) MP4s so Meta media scrutiny never returns 131053
+        if (isWhatsAppIncompatibleMp4(buf) && i < waCandidates.length - 1) {
           continue;
         }
         const up = await uploadWhatsAppMedia(

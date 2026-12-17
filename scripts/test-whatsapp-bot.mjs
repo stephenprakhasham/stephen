@@ -1389,6 +1389,17 @@ async function testDailyReelsAutoPost(audioMixer, cloudinary, metaSocial, skills
       captionLines[6] === "#YagasMart #YagaGroup #DindigulShopping #TamilNaduDeals #DailyOffer #Photoframe",
     exactCaption
   );
+
+  const cleanIsomBuf = Buffer.from("000000206674797069736f6d0000020069736f6d6d6f6f76617663430142c01e", "hex");
+  const fragIso6Buf = Buffer.from("000000206674797069736f360000020069736f366d6f6f76617663430142c01e", "hex");
+  const fragMoofBuf = Buffer.from("000000206674797069736f6d000002006d6f6f66617663430142c01e", "hex");
+  check(
+    "isWhatsAppIncompatibleMp4 rejects fragmented iso6/moof MP4s and accepts clean isom Baseline 3.0",
+    !reels.isWhatsAppIncompatibleMp4(cleanIsomBuf) &&
+      reels.isFragmentedMp4(fragIso6Buf) &&
+      reels.isWhatsAppIncompatibleMp4(fragIso6Buf) &&
+      reels.isWhatsAppIncompatibleMp4(fragMoofBuf)
+  );
 }
 
 // ---------------------------------------------------------------------------
