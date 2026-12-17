@@ -1368,8 +1368,8 @@ function buildCatalogAwareFallbackTamilReply(input: {
   return {
     intent: "catalog_overview",
     replyTamil:
-      `நம்ம YAGA GROUP-ல 4 பிரிவுகளா பொருட்கள் & சர்வீஸ் இருக்கு: YAGA'S MART (${catListText}), YAGA MOBILES, YAGA Gold & Fashion நகைகள், YAGA Wholesale, மற்றும் YAGA Digital Nexus (Reels ₹499 / Website ₹6,999)! ` +
-      `எல்லாமே 100% COD + 3-நாள் ரிட்டர்ன் வசதி உண்டு. உங்களுக்கு எந்த பொருள் வேணும்னு சொல்லுங்க, இல்ல ${orderSummary} ஆர்டரை Confirm பண்ணலாமா?`,
+      `நீங்க கேட்ட "${customerText.slice(0, 45)}" பத்தி செக் பண்ணேங்க — நம்ம YAGA GROUP-ல 4 பிரிவுகளா பொருட்கள் & சர்வீஸ் இருக்கு: YAGA'S MART (${catListText}), YAGA MOBILES, YAGA Gold & Fashion நகைகள், YAGA Wholesale, மற்றும் YAGA Digital Nexus (Reels ₹499 / Website ₹6,999)! ` +
+      `எல்லாமே 100% COD + 3-நாள் ரிட்டர்ன் வசதி உண்டு. எந்த பொருள்/மாடல் வேணும்னு சொல்லுங்க, இல்ல ${orderSummary} ஆர்டரை Confirm பண்ணலாமா?`,
   };
 }
 
@@ -1431,19 +1431,24 @@ async function resolveOpenTamilReplyWithGemini(
     .filter(Boolean)
     .join("\n");
 
-  for (const model of ["gemini-2.5-flash-lite", "gemini-2.5-flash", "gemini-flash-latest"]) {
+  const preferredModel = process.env.GEMINI_MODEL?.trim();
+  const models = preferredModel
+    ? [preferredModel, "gemini-3.5-flash-lite", "gemini-flash-lite-latest"]
+    : ["gemini-3.5-flash-lite", "gemini-flash-lite-latest", "gemini-3.5-flash"];
+
+  for (const model of models) {
     try {
       const res = await fetch(
         `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent?key=${encodeURIComponent(apiKey)}`,
         {
           method: "POST",
           headers: { "Content-Type": "application/json" },
-          signal: AbortSignal.timeout(6500),
+          signal: AbortSignal.timeout(8000),
           body: JSON.stringify({
             contents: [{ role: "user", parts: [{ text: prompt }] }],
             generationConfig: {
               temperature: 0.35,
-              maxOutputTokens: 320,
+              maxOutputTokens: 900,
               responseMimeType: "application/json",
             },
           }),

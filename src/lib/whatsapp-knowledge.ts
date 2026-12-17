@@ -438,6 +438,29 @@ const COMMERCE_SYNONYMS: Record<string, string[]> = {
   tempered: ["temper", "glass"],
   memory: ["card", "sd"],
   pendrive: ["pen", "drive", "flash"],
+  சார்ஜர்: ["charger", "adapter", "travel", "car"],
+  நெக்பேண்ட்: ["neckband", "earbuds"],
+  இயர்பட்ஸ்: ["earbuds", "tws"],
+  கேபிள்: ["cable", "data", "aux", "otg"],
+  வயர்லெஸ்: ["wireless"],
+  இயர்போன்: ["earbuds", "neckband", "headset"],
+  ஹெட்செட்: ["headset", "neckband", "earbuds"],
+  பவர்: ["power", "bank"],
+  பேங்க்: ["bank", "power"],
+  பேட்டரி: ["battery"],
+  ஸ்பீக்கர்: ["speaker", "bluetooth", "soundbar"],
+  ப்ளூடூத்: ["bluetooth", "speaker", "earbuds", "neckband"],
+  கீபேட்: ["keypad", "phone"],
+  மொபைல்: ["mobile", "keypad", "phone", "smartphone"],
+  போன்: ["phone", "keypad", "smartphone"],
+  டெம்பர்: ["temper", "glass"],
+  வாட்ச்: ["watch", "smartwatch"],
+  ஸ்மார்ட்வாட்ச்: ["smart", "watch"],
+  வளையல்: ["bangles"],
+  கம்மல்: ["earring", "jhumka", "jewel"],
+  நகை: ["jewel", "jewels", "necklace", "bangles"],
+  நகைகள்: ["jewel", "jewels", "necklace", "bangles"],
+  நெக்லஸ்: ["necklace"],
   diwali: ["serial", "christmas", "chirstmas", "bangles"],
   ads: ["digital", "nexus"],
   marketing: ["digital", "nexus"],
@@ -451,12 +474,12 @@ function escapeRegex(str: string): string {
 function hasWholeWord(text: string, token: string): boolean {
   if (!text || !token) return false;
   if (token.length <= 2) {
-    return new RegExp(`(?:^|[^\\p{L}\\p{N}])${escapeRegex(token)}(?=$|[^\\p{L}\\p{N}])`, "iu").test(
+    return new RegExp(`(?:^|[^\\p{L}\\p{M}\\p{N}])${escapeRegex(token)}(?=$|[^\\p{L}\\p{M}\\p{N}])`, "iu").test(
       text
     );
   }
   return new RegExp(
-    `(?:^|[^\\p{L}\\p{N}])${escapeRegex(token)}(?:s|es)?(?=$|[^\\p{L}\\p{N}])`,
+    `(?:^|[^\\p{L}\\p{M}\\p{N}])${escapeRegex(token)}(?:s|es)?(?=$|[^\\p{L}\\p{M}\\p{N}])`,
     "iu"
   ).test(text);
 }
@@ -464,7 +487,7 @@ function hasWholeWord(text: string, token: string): boolean {
 export function extractQueryTokens(query: string): string[] {
   const cleaned = query
     .toLowerCase()
-    .replace(/[^\p{L}\p{N}\s]/gu, " ")
+    .replace(/[^\p{L}\p{M}\p{N}\s]/gu, " ")
     .split(/\s+/)
     .filter(Boolean);
 
@@ -614,26 +637,29 @@ export function searchWholeSiteCatalogWithMeta(
   // Group normalized token variants (e.g. "christmas"/"chirstmas", "light"/"lights") as logical concepts
   const rawWords = query
     .toLowerCase()
-    .replace(/[^\p{L}\p{N}\s]/gu, " ")
+    .replace(/[^\p{L}\p{M}\p{N}\s]/gu, " ")
     .split(/\s+/)
     .filter((w) => w && !QUERY_STOP_WORDS.has(w) && !/^\d+$/.test(w));
 
-  const conceptGroups: Array<{ primary: string[]; synonyms: string[] }> = [];
+  const conceptGroups: Array<{ primary: string[]; synonyms: string[]; isNonAscii: boolean }> = [];
   for (const w of rawWords) {
+    const isNonAscii = /[^\x00-\x7F]/.test(w);
     if (w === "christmas" || w === "xmas") {
-      conceptGroups.push({ primary: ["christmas", "chirstmas"], synonyms: [] });
+      conceptGroups.push({ primary: ["christmas", "chirstmas"], synonyms: [], isNonAscii });
     } else if (w === "jewels" || w === "jewellery" || w === "jewelry") {
       conceptGroups.push({
         primary: ["jewel", "jewels", "jewellery", "necklace", "bangles"],
         synonyms: [],
+        isNonAscii,
       });
     } else if (w === "tream" || w === "treams") {
-      conceptGroups.push({ primary: ["tream", "treams"], synonyms: [] });
+      conceptGroups.push({ primary: ["tream", "treams"], synonyms: [], isNonAscii });
     } else {
       const base = w.endsWith("s") && w.length > 3 ? [w, w.slice(0, -1)] : [w];
       conceptGroups.push({
         primary: base,
         synonyms: COMMERCE_SYNONYMS[w] || COMMERCE_SYNONYMS[base[base.length - 1]] || [],
+        isNonAscii,
       });
     }
   }
@@ -677,13 +703,15 @@ export function searchWholeSiteCatalogWithMeta(
         }
         for (const syn of grp.synonyms) {
           if (hasWholeWord(nameLow, syn) || hasWholeWord(catLow, syn)) {
-            score += 2;
+            score += grp.isNonAscii ? 5 : 2;
             matchedGroups += 1;
+            if (grp.isNonAscii) matchedPrimaryGroups += 1;
             break;
           }
           if (hasWholeWord(hay, syn)) {
-            score += 1;
+            score += grp.isNonAscii ? 2 : 1;
             matchedGroups += 1;
+            if (grp.isNonAscii) matchedPrimaryGroups += 1;
             break;
           }
         }

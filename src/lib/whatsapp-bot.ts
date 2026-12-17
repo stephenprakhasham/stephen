@@ -1409,8 +1409,8 @@ async function askGeminiFallback(
 
   const preferred = process.env.GEMINI_MODEL?.trim();
   const models = preferred
-    ? [preferred]
-    : ["gemini-2.5-flash-lite", "gemini-2.5-flash", "gemini-flash-latest"];
+    ? [preferred, "gemini-3.5-flash-lite", "gemini-flash-lite-latest"]
+    : ["gemini-3.5-flash-lite", "gemini-flash-lite-latest", "gemini-3.5-flash"];
 
   const shownProducts: Array<{ id: string; category?: string }> = [];
 
@@ -1534,7 +1534,7 @@ async function askGeminiFallback(
               ...(ctx ? { tools: GEMINI_TOOLS } : {}),
               generationConfig: {
                 temperature: 0.2,
-                maxOutputTokens: 380,
+                maxOutputTokens: 800,
               },
             }),
           }
@@ -1623,7 +1623,9 @@ Transcribe the EXACT spoken words accurately in Tamil script or English as spoke
 Return ONLY JSON: { "transcript": "exact spoken text or empty string if silent/noise" }. Never invent words.`;
 
   const preferred = process.env.GEMINI_MODEL?.trim();
-  const models = preferred ? [preferred] : ["gemini-2.5-flash-lite", "gemini-2.5-flash", "gemini-flash-latest"];
+  const models = preferred
+    ? [preferred, "gemini-3.5-flash-lite", "gemini-flash-lite-latest"]
+    : ["gemini-3.5-flash-lite", "gemini-flash-lite-latest", "gemini-3.5-flash"];
 
   for (const model of models) {
     try {
@@ -1645,7 +1647,7 @@ Return ONLY JSON: { "transcript": "exact spoken text or empty string if silent/n
             ],
             generationConfig: {
               temperature: 0.1,
-              maxOutputTokens: 350,
+              maxOutputTokens: 700,
               responseMimeType: "application/json",
             },
           }),
