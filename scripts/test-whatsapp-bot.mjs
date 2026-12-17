@@ -1102,6 +1102,17 @@ async function testDailyReelsAutoPost(audioMixer, cloudinary, metaSocial, skills
     Boolean(pipelineDry.ok && pipelineDry.entry?.videoUrl?.endsWith(".mp4")),
     JSON.stringify(pipelineDry)
   );
+  const waRes = pipelineDry.entry?.whatsapp?.results || [];
+  check(
+    "WhatsApp delivery sends greeting message FIRST and playable video SECOND",
+    Boolean(
+      waRes.length >= 2 &&
+        waRes[0]?.data?.type === "text" &&
+        waRes[0]?.data?.text?.body?.includes("Vanakkam") &&
+        waRes[1]?.data?.type === "video"
+    ),
+    JSON.stringify(waRes)
+  );
 
   const svg = cloudinary.buildStudioReelFrameSvg({
     badgeText: "MART · FLASH OFFER",

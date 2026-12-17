@@ -1376,6 +1376,19 @@ function isMp4HighProfile(buf: Buffer): boolean {
   return avccIdx >= 0 && avccIdx + 5 < buf.length && buf[avccIdx + 5] === 100;
 }
 
+export function buildReelWhatsAppGreeting(
+  title: string,
+  isOwner: boolean,
+  nowMs = Date.now()
+): string {
+  const istHour = new Date(nowMs + 330 * 60 * 1000).getUTCHours();
+  const timeGreet =
+    istHour < 12 ? "Good Morning" : istHour < 16 ? "Good Afternoon" : "Good Evening";
+  return isOwner
+    ? `🙏 Vanakkam! ${timeGreet} ✨\nToday's YAGA'S MART 30s Reel for *${title}* is ready below:`
+    : `🙏 Vanakkam! ${timeGreet} from *YAGA'S MART* ✨\nCheck out today's special offer video for *${title}* below:`;
+}
+
 async function sendReelViaWhatsApp(
   prepared: PreparedReel,
   settings: ReelsSettings,
@@ -1481,10 +1494,18 @@ async function sendReelViaWhatsApp(
         [prepared.candidate.title, prepared.caption.slice(0, 900)],
         dryRun
       );
-    } else if (uploadedMediaId) {
-      res = await sendWhatsAppVideoById(phone, uploadedMediaId, msgCaption, dryRun);
     } else {
-      res = await sendWhatsAppVideo(phone, waSourceUrl, msgCaption, dryRun);
+      // Send greeting message FIRST, then playable MP4 video + caption SECOND
+      const greetingText = buildReelWhatsAppGreeting(prepared.candidate.title, isOwner, now);
+      const greetRes = await sendWhatsAppText(phone, greetingText, dryRun);
+      results.push(greetRes);
+      if (greetRes.ok && !greetRes.skipped) sentCount += 1;
+      if (!dryRun) {
+        await new Promise((r) => setTimeout(r, 700));
+      }
+      res = uploadedMediaId
+        ? await sendWhatsAppVideoById(phone, uploadedMediaId, msgCaption, dryRun)
+        : await sendWhatsAppVideo(phone, waSourceUrl, msgCaption, dryRun);
     }
 
     if (!res.ok && isOwner && !dryRun) {
