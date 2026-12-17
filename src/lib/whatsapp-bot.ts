@@ -37,6 +37,7 @@ import {
   findMatchingBundleKits,
   formatKnowledgeProductLine,
   getWholeSiteKnowledge,
+  pickDiverseMobileWholesaleItems,
   searchWholeSiteCatalog,
   searchWholeSiteCatalogWithMeta,
   type WholeSiteKnowledge,
@@ -1409,7 +1410,7 @@ async function askGeminiFallback(
   const preferred = process.env.GEMINI_MODEL?.trim();
   const models = preferred
     ? [preferred]
-    : ["gemini-3.5-flash-lite", "gemini-flash-latest"];
+    : ["gemini-2.5-flash-lite", "gemini-2.5-flash", "gemini-flash-latest"];
 
   const shownProducts: Array<{ id: string; category?: string }> = [];
 
@@ -1455,9 +1456,10 @@ async function askGeminiFallback(
         return { sent: false, reason: "Product not found in catalog." };
       }
       shownProducts.push(target);
-      if (target.source === "hot_deals" && target.hasImage) {
-        const imgUrl = `${SITE_ORIGIN}/api/meta/image/${encodeURIComponent(target.id)}?v=${encodeURIComponent(String(target.imageVersion || "1"))}`;
-        const caption = `${target.name} — ${formatInr(target.price)}`;
+      if ((target.source === "hot_deals" || target.source === "wholesale") && target.hasImage) {
+        const shopParam = target.source === "wholesale" ? "&shop=wholesale" : "";
+        const imgUrl = `${SITE_ORIGIN}/api/meta/image/${encodeURIComponent(target.id)}?v=${encodeURIComponent(String(target.imageVersion || "1"))}${shopParam}`;
+        const caption = `${target.name} — ${formatInr(target.price)}${target.moq ? ` (MOQ ${target.moq})` : ""}`;
         ctx.sendResults.push(
           await sendWhatsAppImage(ctx.waId, imgUrl, caption, ctx.dryRun)
         );
@@ -1621,7 +1623,7 @@ Transcribe the EXACT spoken words accurately in Tamil script or English as spoke
 Return ONLY JSON: { "transcript": "exact spoken text or empty string if silent/noise" }. Never invent words.`;
 
   const preferred = process.env.GEMINI_MODEL?.trim();
-  const models = preferred ? [preferred] : ["gemini-3.5-flash-lite", "gemini-flash-latest"];
+  const models = preferred ? [preferred] : ["gemini-2.5-flash-lite", "gemini-2.5-flash", "gemini-flash-latest"];
 
   for (const model of models) {
     try {
@@ -2147,37 +2149,88 @@ async function routeIncomingWhatsAppMessage(
     };
   }
 
-  // 7. Wholesale (/yagawholesale — searches live wholesale/products too)
-  if (
-    cmd === "menu_wholesale" ||
-    /\b(wholesale|bulk|dealer|moq|retailer|105\s*items?)\b/i.test(cmd) ||
-    /(மொத்த|थोक)/.test(cmd)
-  ) {
-    const knowledge = await getWholeSiteKnowledge();
-    const wsMatches = searchWholeSiteCatalog(text, knowledge, { scope: "wholesale", limit: 5 });
-    const sampleWs = wsMatches.length > 0 ? wsMatches : knowledge.wholesale.slice(0, 5);
-    const sampleLines =
-      sampleWs.length > 0
-        ? "\n\n📦 *Top Wholesale Items:*\n" +
-          sampleWs.map((p, i) => formatKnowledgeProductLine(p, i, lang)).join("\n\n")
-        : "";
-    const replyText =
-      c.wholesaleBody(knowledge.wholesale.length, `${SITE_ORIGIN}/yagawholesale`, STORE_PHONE) +
-      sampleLines;
-    sendResults.push(await sendWhatsAppText(waId, replyText, dryRun));
-    if (shouldLog) await upsertLeadAndLog(msg, "out", replyText, "bot", "wholesale_info");
-    return {
-      action: "wholesale_info",
-      matchedCount: knowledge.wholesale.length,
-      replyText,
-      sendResults,
-    };
-  }
-
   const wordCount = text.trim().split(/\s+/).filter(Boolean).length;
   const hasGemini = Boolean(process.env.GEMINI_API_KEY?.trim());
   const deferMultiTopicToAi = hasGemini && wordCount >= 8;
   const asksUnscriptedContact = /\b(email|e-mail|mail|owner|founder|employees?|staff\s*count)\b/i.test(cmd);
+
+  // 7. Wholesale (/yagawholesale — searches live wholesale/products + Supabase Mobile wholesale too)
+  if (
+    cmd === "menu_wholesale" ||
+    /\b(wholesale|bulk|dealer|moq|retailer|105\s*items?)\b/i.test(cmd) ||
+    /(மொத்த|ஹோல்சேல்|थोक)/.test(cmd)
+  ) {
+    const knowledge = await getWholeSiteKnowledge();
+    const wsMeta = searchWholeSiteCatalogWithMeta(text, knowledge, {
+      scope: "wholesale",
+      limit: 5,
+    });
+    const isBroadWholesaleRequest =
+      cmd === "menu_wholesale" ||
+      wsMeta.coreTokens.length === 0 ||
+      /^(mobile|mobiles|phone|phones|accessories|accessory)$/i.test(wsMeta.coreTokens.join(" ")) ||
+      /\b(105\s*items?|list|catalog|catalogue|categories?|all)\b/i.test(cmd);
+
+    // If the user asked for a specific wholesale SKU/brand that didn't strictly match, let Gemini handle or state honestly
+    if (!isBroadWholesaleRequest && !wsMeta.exactMatch) {
+      if (!hasGemini) {
+        const catNames = knowledge.wholesaleCategories
+          .slice(0, 10)
+          .map((cat) => `${cat.name} (${cat.count})`)
+          .join(", ");
+        const similarBlock =
+          wsMeta.products.length > 0
+            ? `\n\n🔎 *Closest Related Wholesale Items:*\n` +
+              wsMeta.products.map((p, i) => formatKnowledgeProductLine(p, i, lang)).join("\n\n")
+            : "";
+        const honestMsg =
+          lang === "ta"
+            ? `மன்னிக்கவும், *"${text.slice(0, 60)}"* மொத்த விற்பனைப் பட்டியலில் நேரடி பொருத்தம் கிடைக்கவில்லை.\n\n📦 *உள்ள மொபைல் ஹோல்சேல் வகைகள்:* ${catNames || "Chargers, Data Cables, Keypad Phones, Earbuds, Neckbands, Batteries"}${similarBlock}\n\n🔗 ${SITE_ORIGIN}/yagawholesale · 📞 ${STORE_PHONE}`
+            : `No exact wholesale match found for *"${text.slice(0, 60)}"*.\n\n📦 *Available Mobile Wholesale Categories:* ${catNames || "Chargers, Data Cables, Keypad Phones, Earbuds, Neckbands, Batteries"}${similarBlock}\n\n🔗 ${SITE_ORIGIN}/yagawholesale · 📞 ${STORE_PHONE}`;
+        sendResults.push(await sendWhatsAppText(waId, honestMsg, dryRun));
+        if (shouldLog) await upsertLeadAndLog(msg, "out", honestMsg, "bot", "wholesale_info");
+        return {
+          action: "wholesale_info",
+          matchedCount: wsMeta.products.length,
+          replyText: honestMsg,
+          sendResults,
+        };
+      }
+      // Fall through to Section 11 (Gemini AI with full wholesale + category context)
+    } else {
+      const sampleWs =
+        wsMeta.products.length > 0 && !isBroadWholesaleRequest
+          ? wsMeta.products
+          : isBroadWholesaleRequest
+          ? pickDiverseMobileWholesaleItems(knowledge, 5)
+          : wsMeta.products;
+      const wsCatsLine =
+        isBroadWholesaleRequest && knowledge.wholesaleCategories.length > 0
+          ? `\n\n🏷️ *Wholesale Categories:* ` +
+            knowledge.wholesaleCategories
+              .slice(0, 12)
+              .map((cat) => `${cat.name} (${cat.count})`)
+              .join(", ")
+          : "";
+      const sampleLines =
+        sampleWs.length > 0
+          ? `\n\n📦 *${isBroadWholesaleRequest ? "Top Mobile Wholesale Items" : "Matching Wholesale Items"}:*\n` +
+            sampleWs.map((p, i) => formatKnowledgeProductLine(p, i, lang)).join("\n\n")
+          : "";
+      const replyText =
+        c.wholesaleBody(knowledge.wholesale.length, `${SITE_ORIGIN}/yagawholesale`, STORE_PHONE) +
+        wsCatsLine +
+        sampleLines;
+      sendResults.push(await sendWhatsAppText(waId, replyText, dryRun));
+      if (shouldLog) await upsertLeadAndLog(msg, "out", replyText, "bot", "wholesale_info");
+      return {
+        action: "wholesale_info",
+        matchedCount: knowledge.wholesale.length,
+        replyText,
+        sendResults,
+      };
+    }
+  }
 
   // 8. Shop Address / COD / Delivery Info (short direct queries; multi-topic & email questions go to AI + Owner Rules)
   if (
@@ -2289,12 +2342,12 @@ async function routeIncomingWhatsAppMessage(
   }
 
   const matchedBundles = findMatchingBundleKits(text);
-  const weakPartialWithAi =
-    hasGemini &&
+  const weakPartialQuery =
     !isBroadList &&
     searchMeta.coreTokens.length >= 2 &&
-    !searchMeta.allCoreTokensMatched &&
+    !searchMeta.exactMatch &&
     matchedBundles.length === 0;
+  const weakPartialWithAi = hasGemini && weakPartialQuery;
 
   if (
     !asksUnscriptedContact &&
@@ -2304,8 +2357,14 @@ async function routeIncomingWhatsAppMessage(
     (matchedProducts.length > 0 || matchedBundles.length > 0)
   ) {
     const first = matchedProducts[0];
-    if (first && first.source === "hot_deals" && first.hasImage) {
-      const imgUrl = `${SITE_ORIGIN}/api/meta/image/${encodeURIComponent(first.id)}?v=${encodeURIComponent(String(first.imageVersion || "1"))}`;
+    if (
+      !weakPartialQuery &&
+      first &&
+      (first.source === "hot_deals" || first.source === "wholesale") &&
+      first.hasImage
+    ) {
+      const shopParam = first.source === "wholesale" ? "&shop=wholesale" : "";
+      const imgUrl = `${SITE_ORIGIN}/api/meta/image/${encodeURIComponent(first.id)}?v=${encodeURIComponent(String(first.imageVersion || "1"))}${shopParam}`;
       sendResults.push(
         await sendWhatsAppImage(
           waId,
@@ -2322,7 +2381,12 @@ async function routeIncomingWhatsAppMessage(
         `${productLines.length + i + 1}. *${b.emoji} ${b.name}* (${b.items})\n   💰 *${formatInr(b.price)}* (MRP ${formatInr(b.originalPrice)})\n   🔗 ${SITE_ORIGIN}/mobiles`
     );
     const listText = [...productLines, ...bundleLines].join("\n\n");
-    const replyText = `${c.searchTitle}\n\n${listText}\n\n${c.searchFooter}`;
+    const headerLine = weakPartialQuery
+      ? lang === "ta"
+        ? `🔎 *"${text.slice(0, 50)}"* நேரடி பொருத்தம் கிடைக்கவில்லை — ஆனால் இதே போன்ற பொருட்கள்:`
+        : `🔎 Exact match for *"${text.slice(0, 50)}"* wasn't found — closest similar items:`
+      : c.searchTitle;
+    const replyText = `${headerLine}\n\n${listText}\n\n${c.searchFooter}`;
     sendResults.push(await sendWhatsAppText(waId, replyText, dryRun));
     if (shouldLog) await upsertLeadAndLog(msg, "out", replyText, "bot", "product_search");
     return {

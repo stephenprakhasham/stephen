@@ -1617,7 +1617,12 @@ async function runTests() {
   });
   const wholesaleTurn = await sales.handleWhatsAppVoiceOrderReply({
     waId: "919876543255",
-    customerText: "Wholesale rate கிடைக்குமா?",
+    customerText: "Mobile wholesale products details sollunga",
+    dryRun: true,
+  });
+  const unstockedTurn = await sales.handleWhatsAppVoiceOrderReply({
+    waId: "919876543255",
+    customerText: "Samsung 100W Earbuds price?",
     dryRun: true,
   });
   const bargainTurn = await sales.handleWhatsAppVoiceOrderReply({
@@ -1632,7 +1637,7 @@ async function runTests() {
   });
 
   check(
-    "WhatsApp Voice session answers cross-catalog products, Digital Nexus, Wholesale, discount & confirms cleanly",
+    "WhatsApp Voice session answers Mobile Wholesale, honest unstocked-model alternatives, Digital Nexus, discount & confirms cleanly",
     started17.ok === true &&
       earbudsTurn.handled === true &&
       earbudsTurn.finalized === false &&
@@ -1644,7 +1649,12 @@ async function runTests() {
       /6,999|499|Digital Nexus/i.test(digitalTurn.replyText || "") &&
       wholesaleTurn.handled === true &&
       wholesaleTurn.finalized === false &&
-      /Wholesale/i.test(wholesaleTurn.replyText || "") &&
+      /Pro Bass Bluetooth Neckband Wholesale/i.test(wholesaleTurn.replyText || "") &&
+      /MOQ 10 pcs/i.test(wholesaleTurn.replyText || "") &&
+      unstockedTurn.handled === true &&
+      unstockedTurn.finalized === false &&
+      /நேரடி ஸ்டாக்ல இல்லைங்க/.test(unstockedTurn.replyText || "") &&
+      /YAGA Pro TWS Wireless Earbuds/i.test(unstockedTurn.replyText || "") &&
       bargainTurn.handled === true &&
       bargainTurn.finalized === false &&
       /MRP|Free Delivery|COD/i.test(bargainTurn.replyText || "") &&
@@ -1656,6 +1666,7 @@ async function runTests() {
       earbudsReply: earbudsTurn.replyText,
       digitalReply: digitalTurn.replyText,
       wholesaleReply: wholesaleTurn.replyText,
+      unstockedReply: unstockedTurn.replyText,
       bargainReply: bargainTurn.replyText,
       confirmOutcome: confirmTurn17.outcome,
     })

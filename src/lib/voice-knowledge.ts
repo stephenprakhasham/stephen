@@ -9,6 +9,7 @@ import {
 } from "@/lib/whatsapp-cloud";
 import {
   getWholeSiteKnowledge,
+  pickDiverseMobileWholesaleItems,
   searchWholeSiteCatalogWithMeta,
   DIGITAL_PACKAGES,
   type KnowledgeProduct,
@@ -138,6 +139,7 @@ export interface VoiceCatalogProductSummary {
   division: string;
   source: string;
   priceInr: number;
+  wholesalePriceInr?: number;
   mrpInr?: number;
   savingsInr?: number;
   discountPct?: number;
@@ -156,6 +158,7 @@ export interface VoiceCatalogToolResult {
   ownerRules: string[];
   products: VoiceCatalogProductSummary[];
   categoriesAvailable: string[];
+  wholesaleCategories: string[];
   bundleKits: Array<{ name: string; items: string; priceInr: number; originalPriceInr: number }>;
   digitalPackages: Array<{ name: string; price: string }>;
   buyingGuide?: { title: string; guidance: string } | null;
@@ -167,6 +170,7 @@ export interface VoiceCatalogToolResult {
 
 function summarizeProduct(p: KnowledgeProduct): VoiceCatalogProductSummary {
   const priceInr = Number(p.price) || 0;
+  const wholesalePriceInr = Number(p.wholesalePrice) || 0;
   const mrpInr = Number(p.mrp) || 0;
   const savingsInr = mrpInr > priceInr && priceInr > 0 ? Math.round(mrpInr - priceInr) : undefined;
   const discountPct =
@@ -180,6 +184,7 @@ function summarizeProduct(p: KnowledgeProduct): VoiceCatalogProductSummary {
     division: p.division,
     source: p.source,
     priceInr,
+    ...(wholesalePriceInr > 0 ? { wholesalePriceInr } : {}),
     ...(mrpInr > 0 ? { mrpInr } : {}),
     ...(savingsInr ? { savingsInr, discountPct } : {}),
     ...(p.pack_size ? { packSize: p.pack_size } : {}),
@@ -263,41 +268,66 @@ export async function answerVoiceCatalogToolQuery(
     .map((r) => r.text.trim())
     .slice(0, 8);
 
+  const effectiveScope: "all" | "wholesale" | "retail" =
+    scope === "all" && topic === "wholesale" ? "wholesale" : scope;
   const searchMeta = query
-    ? searchWholeSiteCatalogWithMeta(query, knowledge, { scope, limit: 6 })
-    : { products: [], coreTokens: [], allCoreTokensMatched: false, topScore: 0 };
+    ? searchWholeSiteCatalogWithMeta(query, knowledge, { scope: effectiveScope, limit: 6 })
+    : {
+        products: effectiveScope === "wholesale" ? pickDiverseMobileWholesaleItems(knowledge, 6) : [],
+        coreTokens: [],
+        allCoreTokensMatched: false,
+        exactMatch: effectiveScope === "wholesale" && knowledge.wholesale.length > 0,
+        matchedPrimaryGroups: 0,
+        conceptGroupCount: 0,
+        topScore: 0,
+      };
 
-  const matchedProducts = searchMeta.products.map(summarizeProduct);
-  const exactMatch =
-    matchedProducts.length > 0 &&
-    (searchMeta.allCoreTokensMatched || searchMeta.topScore >= 3);
+  let matchedProducts = searchMeta.products.map(summarizeProduct);
+  let exactMatch = Boolean(matchedProducts.length > 0 && searchMeta.exactMatch);
+
+  const isBroadWholesaleMobile =
+    (topic === "wholesale" || effectiveScope === "wholesale") &&
+    (searchMeta.coreTokens.length === 0 ||
+      (searchMeta.coreTokens.length === 1 &&
+        /^(mobile|mobiles|phone|phones|accessories|accessory)$/i.test(searchMeta.coreTokens[0])));
+  if (isBroadWholesaleMobile && matchedProducts.length === 0 && knowledge.wholesale.length > 0) {
+    matchedProducts = pickDiverseMobileWholesaleItems(knowledge, 6).map(summarizeProduct);
+    exactMatch = matchedProducts.length > 0;
+  }
 
   const topPrice = matchedProducts[0]?.priceInr || 0;
   let upsellHint = `Free delivery unlocks automatically above ₹${FREE_DELIVERY_MIN_INR}.`;
   if (topPrice > 0 && topPrice < FREE_DELIVERY_MIN_INR) {
     const gap = FREE_DELIVERY_MIN_INR - topPrice;
     upsellHint = `This item is ₹${topPrice}. Adding just ₹${gap}+ (or upgrading to Audio Kit ₹1,199 / Car Kit ₹1,299) saves the ₹${SHIPPING_FEE_INR} shipping fee and unlocks FREE delivery.`;
-  } else if (scope === "wholesale" || topic === "wholesale") {
+  } else if (effectiveScope === "wholesale" || topic === "wholesale") {
     upsellHint = `Mention MOQ slab pricing on wholesale orders and offer to send the wholesale rate list on WhatsApp.`;
   } else if (matchedProducts[0]?.savingsInr) {
     upsellHint = `Highlight the instant ₹${matchedProducts[0].savingsInr} (${matchedProducts[0].discountPct || 0}% off) Hot Deal savings plus 100% COD.`;
   }
 
   const companyFacts = buildTopicFacts(topic);
-  const categoriesAvailable = knowledge.hotDealsCategories.slice(0, 12).map((c) => c.name);
+  const wholesaleCategories = knowledge.wholesaleCategories.slice(0, 20).map((c) => c.name);
+  const categoriesAvailable = [
+    ...new Set([
+      ...(topic === "wholesale" ? wholesaleCategories : []),
+      ...knowledge.hotDealsCategories.slice(0, 12).map((c) => c.name),
+      ...wholesaleCategories.slice(0, 8),
+    ]),
+  ];
   const buyingGuide = resolveCategoryBuyingGuide(query, matchedProducts[0]?.category);
   const deliveryEta = estimateIndiaDeliveryEta(input.pincodeOrAddress);
   const negotiationTip =
-    scope === "wholesale" || topic === "wholesale"
+    effectiveScope === "wholesale" || topic === "wholesale"
       ? "Never slash retail single price arbitrarily; quote Wholesale MOQ slab savings or offer owner callback for 5+ units."
       : topPrice > 0 && topPrice < FREE_DELIVERY_MIN_INR
       ? `Hold catalog price Rs.${topPrice}; instead offer to save the Rs.${SHIPPING_FEE_INR} delivery fee by adding a Rs.${FREE_DELIVERY_MIN_INR - topPrice}+ item or combo.`
       : "Anchor exact MRP savings + 1-yr brand warranty + 3-day replacement + 100% zero-advance COD.";
 
   let voiceAnswerHint = companyFacts;
-  if (matchedProducts.length > 0) {
+  if (matchedProducts.length > 0 && exactMatch) {
     const itemBrief = matchedProducts
-      .slice(0, 3)
+      .slice(0, 4)
       .map((p) => {
         const pricePart = p.priceInr > 0 ? `₹${p.priceInr}` : "Quote pricing";
         const mrpPart = p.mrpInr && p.mrpInr > p.priceInr ? ` (MRP ₹${p.mrpInr}, save ₹${p.savingsInr})` : "";
@@ -305,24 +335,37 @@ export async function answerVoiceCatalogToolQuery(
         return `${p.name} — ${pricePart}${mrpPart}${moqPart}`;
       })
       .join(" | ");
-    voiceAnswerHint = `Matched live items: ${itemBrief}. ${buyingGuide ? `${buyingGuide.guidance} ` : ""}${upsellHint} Delivery: ${deliveryEta.etaWindow}. ${companyFacts}`;
+    voiceAnswerHint = `Exact matched live items: ${itemBrief}. ${buyingGuide ? `${buyingGuide.guidance} ` : ""}${upsellHint} Delivery: ${deliveryEta.etaWindow}. ${companyFacts}`;
+  } else if (matchedProducts.length > 0 && !exactMatch) {
+    const altBrief = matchedProducts
+      .slice(0, 3)
+      .map((p) => `${p.name} (₹${p.priceInr}${p.moq ? `, MOQ ${p.moq}` : ""})`)
+      .join(" | ");
+    voiceAnswerHint =
+      `EXACT ITEM NOT FOUND for "${query}". DO NOT claim these similar items are "${query}". ` +
+      `Say honestly exact "${query}" is not currently listed, and suggest these closest similar alternatives instead: ${altBrief}. ${companyFacts}`;
   } else if (query && topic === "shipping") {
     voiceAnswerHint = `${companyFacts} ETA (${deliveryEta.regionLabel}): ${deliveryEta.etaWindow}.`;
+  } else if (query && topic === "wholesale") {
+    voiceAnswerHint =
+      `${companyFacts} Available Mobile Wholesale categories: ${wholesaleCategories.slice(0, 12).join(", ") || "Chargers, Data Cables, Keypad Phones, Earbuds, Neckbands, Batteries, Power Banks"}. ` +
+      (query ? `If exact item "${query}" wasn't matched, mention available categories above and offer dealer WhatsApp callback.` : "");
   } else if (query && topic === "product") {
     voiceAnswerHint =
       `No exact catalog item matched "${query}". DO NOT invent any price or stock. ` +
-      `Tell the customer honestly we can check custom availability via WhatsApp ${STORE_PHONE}, and suggest available categories: ${categoriesAvailable.slice(0, 6).join(", ") || "Mobile accessories, Earbuds, Chargers, Power Banks, Jewellery"}. ${companyFacts}`;
+      `Tell the customer honestly we can check custom availability via WhatsApp ${STORE_PHONE}, and suggest available categories: ${categoriesAvailable.slice(0, 8).join(", ") || "Mobile accessories, Earbuds, Chargers, Power Banks, Jewellery"}. ${companyFacts}`;
   }
 
   return {
     query,
     topic,
-    scope,
+    scope: effectiveScope,
     exactMatch,
     companyFacts,
     ownerRules: activeOwnerRules,
     products: matchedProducts,
     categoriesAvailable,
+    wholesaleCategories,
     bundleKits: BUNDLE_KITS.map((k) => ({
       name: k.name,
       items: k.items,
@@ -402,7 +445,8 @@ export function buildYagaSalesSystemPrompt(): string {
  */
 export function buildYagaMasterKnowledgeDocument(
   knowledge: WholeSiteKnowledge,
-  rules: BotRule[] = []
+  rules: BotRule[] = [],
+  options: { focusTopic?: string } = {}
 ): string {
   const sections: string[] = [];
 
@@ -415,12 +459,20 @@ export function buildYagaMasterKnowledgeDocument(
     ].join("\n")
   );
 
+  const wsCatsLine =
+    knowledge.wholesaleCategories.length > 0
+      ? `Mobile & Bulk Wholesale Categories (${knowledge.wholesale.length} items): ${knowledge.wholesaleCategories
+          .slice(0, 30)
+          .map((c) => `${c.name} (${c.count})`)
+          .join(", ")}`
+      : "Mobile & Bulk Wholesale Categories: Chargers, Data Cables, Keypad Phones, Earbuds, Neckbands, Batteries, Bluetooth Speakers, Power Banks, Tempered Glass";
+
   sections.push(
     [
       "## 1. COMPANY DIVISIONS",
       ...Object.values(divisionInfo).map((d) => `- ${d.name}: ${d.tagline}. ${d.intro}`),
       "- YAGA'S MART (Hot Deals): Curated daily-use electronics, lighting, lifestyle gadgets, and gift combos at direct deal prices.",
-      "- YAGA WHOLESALE: B2B bulk supply for mobile shops, retail dealers, and resellers with MOQ slab pricing.",
+      `- YAGA WHOLESALE: B2B bulk supply for mobile shops, retail dealers, and resellers with MOQ slab pricing. ${wsCatsLine}`,
     ].join("\n")
   );
 
@@ -471,38 +523,45 @@ export function buildYagaMasterKnowledgeDocument(
 
   const formatCatalogLine = (p: KnowledgeProduct) => {
     const priceStr = p.price > 0 ? `Rs.${p.price}` : "Contact for Quote";
+    const wsStr = p.wholesalePrice ? ` | Wholesale Rs.${p.wholesalePrice}` : "";
     const mrpStr = p.mrp && p.mrp > p.price ? ` (MRP Rs.${p.mrp})` : "";
     const moqStr = p.moq ? ` | MOQ: ${p.moq}` : "";
     const packStr = p.pack_size ? ` | Pack: ${p.pack_size}` : "";
-    const descStr = p.description ? ` — ${p.description.replace(/\s+/g, " ").slice(0, 140)}` : "";
-    return `- [${p.source === "wholesale" ? "Wholesale" : p.division}] ${p.name} | Category: ${p.category} | Price: ${priceStr}${mrpStr}${moqStr}${packStr}${descStr}`;
+    const descStr = p.description ? ` — ${p.description.replace(/\s+/g, " ").slice(0, 100)}` : "";
+    return `- [${p.source === "wholesale" ? "Wholesale" : p.division}] ${p.name} | Cat: ${p.category} | Price: ${priceStr}${wsStr}${mrpStr}${mrpStr ? "" : ""}${moqStr}${packStr}${descStr}`;
   };
 
-  if (knowledge.hotDeals.length > 0) {
-    sections.push(
-      [
-        `## 5. ACTIVE HOT DEALS & RETAIL CATALOG (${knowledge.hotDeals.length} items)`,
-        ...knowledge.hotDeals.slice(0, 250).map(formatCatalogLine),
-      ].join("\n")
-    );
-  }
+  const hotSection =
+    knowledge.hotDeals.length > 0
+      ? [
+          `## 5. ACTIVE HOT DEALS & RETAIL CATALOG (${knowledge.hotDeals.length} items)`,
+          ...knowledge.hotDeals.slice(0, 80).map(formatCatalogLine),
+        ].join("\n")
+      : "";
 
-  if (knowledge.supabaseCatalog.length > 0) {
-    sections.push(
-      [
-        `## 6. MOBILES & JEWELLERY CATALOG (${knowledge.supabaseCatalog.length} items)`,
-        ...knowledge.supabaseCatalog.slice(0, 200).map(formatCatalogLine),
-      ].join("\n")
-    );
-  }
+  const supaSection =
+    knowledge.supabaseCatalog.length > 0
+      ? [
+          `## 6. MOBILES & JEWELLERY CATALOG (${knowledge.supabaseCatalog.length} items)`,
+          ...knowledge.supabaseCatalog.slice(0, 100).map(formatCatalogLine),
+        ].join("\n")
+      : "";
 
-  if (knowledge.wholesale.length > 0) {
-    sections.push(
-      [
-        `## 7. WHOLESALE BULK CATALOG (${knowledge.wholesale.length} items)`,
-        ...knowledge.wholesale.slice(0, 200).map(formatCatalogLine),
-      ].join("\n")
-    );
+  const diverseWs = pickDiverseMobileWholesaleItems(knowledge, 90);
+  const wsSection =
+    knowledge.wholesale.length > 0
+      ? [
+          `## 7. YAGA MOBILES WHOLESALE BULK CATALOG (${knowledge.wholesale.length} items | ${wsCatsLine})`,
+          ...diverseWs.map(formatCatalogLine),
+        ].join("\n")
+      : "";
+
+  const preferWholesaleFirst =
+    options.focusTopic === "wholesale" || options.focusTopic === "mobiles";
+  for (const s of preferWholesaleFirst
+    ? [wsSection, supaSection, hotSection]
+    : [supaSection, wsSection, hotSection]) {
+    if (s) sections.push(s);
   }
 
   return sections.join("\n\n");

@@ -909,6 +909,45 @@ async function testOwnerRulesAndPrecision(knowledgeMod, bot, followup) {
   );
   checkEqual("'Disco lights' flags incomplete keyword match", discoMeta.allCoreTokensMatched, false);
 
+  // Asking about an unstocked specific product (Samsung 65W Charger) must NOT pretend Treams 20W Charger is an exact match
+  const mismatchMeta = knowledgeMod.searchWholeSiteCatalogWithMeta("Samsung 65W Charger", whole, { scope: "all", limit: 5 });
+  check(
+    "Unstocked model 'Samsung 65W Charger' marks exactMatch=false instead of false-confirming another charger",
+    mismatchMeta.exactMatch === false && mismatchMeta.allCoreTokensMatched === false,
+    JSON.stringify({ exactMatch: mismatchMeta.exactMatch, all: mismatchMeta.allCoreTokensMatched })
+  );
+  const mismatchWa = await bot.handleIncomingWhatsAppMessage(
+    { id: `ws_mm_${Date.now()}`, from: otherWa, text: "iPhone 16 Pro wholesale" },
+    { dryRun: true, logChat: false }
+  );
+  check(
+    "Unmatched specific wholesale query states honestly 'No exact wholesale match' without dumping unrelated items",
+    mismatchWa.action === "wholesale_info" &&
+      /No exact wholesale match/i.test(mismatchWa.replyText || "") &&
+      !/Top Wholesale Items/i.test(mismatchWa.replyText || ""),
+    mismatchWa.replyText
+  );
+  const mobileWsSynthetic = knowledgeMod.pickDiverseMobileWholesaleItems({
+    loadedAt: Date.now(),
+    hotDeals: [],
+    supabaseCatalog: [],
+    allProducts: [],
+    hotDealsCategories: [],
+    wholesaleCategories: [],
+    wholesale: [
+      { id: "v1", source: "wholesale", division: "wholesale", name: "3 in 1 Vaccum Cleaner", category: "vaccum cleaner", price: 330, url: "" },
+      { id: "c1", source: "wholesale", division: "wholesale", name: "Treams 25W PD Charger", category: "Charger", price: 145, moq: 10, url: "" },
+      { id: "n1", source: "wholesale", division: "wholesale", name: "Pro Bass Neckband", category: "Neckband", price: 249, moq: 5, url: "" },
+    ],
+  }, 2);
+  check(
+    "pickDiverseMobileWholesaleItems prioritizes Charger & Neckband over Vacuum Cleaner",
+    mobileWsSynthetic.length === 2 &&
+      mobileWsSynthetic[0].name === "Treams 25W PD Charger" &&
+      mobileWsSynthetic[1].name === "Pro Bass Neckband",
+    JSON.stringify(mobileWsSynthetic.map((x) => x.name))
+  );
+
   // Broadened courtesy check
   const okkRes = await bot.handleIncomingWhatsAppMessage(
     { id: `ws_okk_${Date.now()}`, from: otherWa, text: "Okk okkk" },

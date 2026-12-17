@@ -1253,22 +1253,36 @@ function buildCatalogAwareFallbackTamilReply(input: {
   }
 
   if (topic === "wholesale") {
-    const wsTop = products.filter((p) => p.division === "wholesale").slice(0, 2);
+    const wsTop = products
+      .filter((p) => p.division === "wholesale" || (p.wholesalePriceInr || 0) > 0)
+      .slice(0, 3);
+    const wsCats = (catalogResult?.wholesaleCategories || []).slice(0, 6).join(", ");
     if (wsTop.length > 0) {
       const wsLine = wsTop
-        .map((p) => `${p.name} (₹${p.priceInr}${p.moq ? `, MOQ ${p.moq}` : ""})`)
-        .join(" & ");
+        .map(
+          (p) =>
+            `${p.name} (₹${p.wholesalePriceInr || p.priceInr}${p.moq ? `, MOQ ${p.moq}` : ""})`
+        )
+        .join("; ");
+      if (catalogResult?.exactMatch) {
+        return {
+          intent: "catalog_wholesale",
+          replyTamil:
+            `ஆமாங்க சார்/மேடம்! YAGA MOBILES Wholesale-ல ${wsLine} சிறப்பு மொத்த விலையில் இருக்குங்க${wsCats ? ` (வகைகள்: ${wsCats})` : ""}. ` +
+            `எத்தனை பீஸ் வேணும் சொல்லுங்க, ஓனர் கிட்ட பெஸ்ட் டீலர் ரேட் பேச வைக்கவா? இல்ல உங்க ${orderSummary} ஆர்டரை முதல்ல Confirm பண்ணலாமா?`,
+        };
+      }
       return {
-        intent: "catalog_wholesale",
+        intent: "catalog_wholesale_similar",
         replyTamil:
-          `ஆமாம் சார்/மேடம்! YAGA Wholesale-ல கடைக்காரர்களுக்கு ${wsLine} சிறப்பு மொத்த விலையில் இருக்கு. ` +
-          `எத்தனை பீஸ் வேணும் சொல்லுங்க, ஓனர் கிட்ட பெஸ்ட் ரேட் பேச வைக்கவா? இல்ல உங்க ${orderSummary} ஆர்டரை முதல்ல Confirm பண்ணலாமா?`,
+          `நீங்க கேட்ட '${customerText.slice(0, 40)}' மாடல் இப்போ ஹோல்சேல்ல நேரடி ஸ்டாக்ல இல்லைங்க; ஆனா இதே மாதிரி YAGA Wholesale-ல ${wsLine} மொத்த விலையில் இருக்குங்க${wsCats ? ` (${wsCats})` : ""}. ` +
+          `இதைப் பார்க்கலாமா, இல்ல உங்க ${orderSummary} ஆர்டரை Confirm பண்ணலாமா?`,
       };
     }
     return {
       intent: "catalog_wholesale",
       replyTamil:
-        `கண்டிப்பா! YAGA Wholesale-ல மொபைல் ஆக்ஸசரீஸ், சார்ஜர், இயர்பட்ஸ், LED லைட்ஸ் எல்லாம் MOQ மொத்த விலையில் தமிழ்நாடு முழுவதும் அனுப்புறோம். ` +
+        `கண்டிப்பாங்க! YAGA MOBILES Wholesale-ல ${wsCats || "Chargers, Data Cables, Neckbands, Earbuds, Keypad Phones, Batteries, Power Banks"} எல்லாம் MOQ மொத்த விலையில் தமிழ்நாடு முழுவதும் அனுப்புறோங்க. ` +
         `என்ன பொருள் எத்தனை பீஸ் வேணும்னு சொல்லுங்க, இல்ல உங்க ${orderSummary} ஆர்டரை Confirm பண்ணலாமா?`,
     };
   }
@@ -1324,21 +1338,30 @@ function buildCatalogAwareFallbackTamilReply(input: {
     const itemsText = topProducts
       .map((p) => {
         const displayName = p.nameTamil || p.name;
+        const effectivePrice = p.wholesalePriceInr || p.priceInr;
         const saveText =
           p.savingsInr && p.mrpInr
             ? ` (MRP ₹${p.mrpInr}, ₹${p.savingsInr} மிச்சம்!)`
             : "";
-        return `${displayName} — Offer ₹${p.priceInr}${saveText}`;
+        return `${displayName} — Offer ₹${effectivePrice}${saveText}`;
       })
       .join("; ");
     const guideTip = catalogResult?.buyingGuide?.guidance
       ? ` (${catalogResult.buyingGuide.guidance.slice(0, 95)})`
       : "";
+    if (!catalogResult?.exactMatch) {
+      return {
+        intent: "catalog_product_similar",
+        replyTamil:
+          `நீங்க கேட்ட '${customerText.slice(0, 42)}' மாடல் இப்போதைக்கு நேரடி ஸ்டாக்ல இல்லைங்க; ஆனா அதுக்குப் பதிலா இதே மாதிரி நம்ம YAGA-ல ${itemsText} பக்காவா இருக்குங்க.${upsellLine} ` +
+          `இதுல எதுனா சேர்த்து பார்க்கலாமா, இல்ல உங்க ${orderSummary} ஆர்டரை Confirm பண்ணலாமா?`,
+      };
+    }
     return {
       intent: "catalog_product_match",
       replyTamil:
-        `ஆமாம் சார்/மேடம்! நம்ம YAGA-ல ${itemsText} ஸ்டாக்ல இருக்கு${guideTip}.${upsellLine} ` +
-        `இதையும் சேர்த்து ஆர்டர் பண்ணட்டுமா, இல்ல ${orderSummary} ஆர்டரை Confirm பண்ணலாமா?`,
+        `ஆமாங்க சார்/மேடம்! நம்ம YAGA-ல ${itemsText} பக்காவா ஸ்டாக்ல இருக்குங்க${guideTip}.${upsellLine} ` +
+        `இதையும் சேர்த்து ஆர்டர் பண்ணிக்கலாமா, இல்ல ${orderSummary} ஆர்டரை Confirm பண்ணலாமா?`,
     };
   }
 
@@ -1384,12 +1407,14 @@ async function resolveOpenTamilReplyWithGemini(
     `- Delivery Estimate for this customer: ${catalogResult?.deliveryEta?.etaWindow || "2-4 working days"}`,
     `- Upsell Hint: ${catalogResult?.upsellHint || "Free delivery above Rs.499"}`,
     `- Negotiation Hint: ${catalogResult?.negotiationTip || "Highlight MRP savings & 100% COD"}`,
-    matchedProductsText ? `- Top Catalog Matches for Customer Query:\n${matchedProductsText}` : "",
+    `- Match Status: ${catalogResult?.exactMatch ? "EXACT MATCH FOUND" : (catalogResult?.products?.length || 0) > 0 ? "NO EXACT MATCH — SIMILAR ITEMS ONLY (state clearly exact item isn't in stock, then suggest closest similar items)" : "NO EXACT MATCH FOUND — suggest real categories / wholesale / dealer callback"}`,
+    catalogResult?.wholesaleCategories?.length ? `- Available Mobile Wholesale Categories: ${catalogResult.wholesaleCategories.join(", ")}` : "",
+    matchedProductsText ? `- Top Catalog Items for Customer Query:\n${matchedProductsText}` : "",
     catalogResult?.buyingGuide ? `- Buying Guide Tip: ${catalogResult.buyingGuide.guidance}` : "",
     catalogResult?.ownerRules?.length ? `- Owner Rules:\n${catalogResult.ownerRules.join("\n")}` : "",
     "",
     "VERIFIED WHOLE-SITE YAGA KNOWLEDGE (HOT DEALS, MOBILES, JEWELLERY, WHOLESALE, BUNDLES, DIGITAL NEXUS):",
-    masterKnowledgeDoc.slice(0, 4200),
+    masterKnowledgeDoc.slice(0, 7800),
     "",
     recentHistory ? `CONVERSATION SO FAR:\n${recentHistory}\n` : "",
     `CUSTOMER JUST SAID (Turn ${turnNumber}): "${customerText.replace(/"/g, "'")}"`,
@@ -1397,8 +1422,9 @@ async function resolveOpenTamilReplyWithGemini(
     "OUTPUT INSTRUCTIONS:",
     'Return ONLY valid JSON: { "intent": "question" | "confirmed" | "declined" | "busy" | "human_handoff" | "unclear", "replyTamil": "spoken Tamil reply" }.',
     "CRITICAL RULES:",
+    "- ANSWER EXACTLY WHAT THE CUSTOMER ASKED FOR. Never substitute a different product silently as if it were the product they asked! If exact brand/model isn't in catalog, say clearly that exact model isn't available right now and label alternatives honestly as similar options.",
+    "- If the customer asks about Mobile Wholesale products/prices/MOQ, list verified YAGA MOBILES Wholesale categories & bulk items with ₹ wholesale prices & MOQ.",
     "- NEVER say 'I only know the ordered product' or 'nothing else available' if YAGA offers the category, division, bundle, wholesale, or digital service in the knowledge doc above.",
-    "- If the exact requested brand/model isn't in stock, warmly suggest the closest verified YAGA items/categories from the catalog with real ₹ prices and offer WhatsApp photos.",
     "- Speak in authentic, warm, friendly Tamil Nadu native spoken dialect (இயல்பான தமிழ்நாட்டு பேச்சுத் தமிழ் — using warm endings like -ங்க, 'கண்டிப்பாங்க', 'பக்காவா இருக்குங்க', 'கவலையே படாதீங்க', 'நேரடியா செந்துறை ஷோரூம்ல இருந்து அனுப்புறோங்க'). Write brand & shopping words cleanly in Tamil script (யாகா, இயர்பட்ஸ், நெக்பேண்ட், சார்ஜர், வெப்சைட், ஆஃபர், டெலிவரி, வாரண்டி, ரிட்டர்ன், காம்போ) so the Tamil voice note sounds 100% native with zero English accent break (2 to 4 crisp conversational sentences, using L.A.E.C. & alternative choice close).",
     "- Only return intent=\"confirmed\" when the customer clearly confirms booking/order without still asking another question. For ANY product enquiry, comparison, website/wholesale/service question, COD/delivery/warranty doubt, or bargain, return intent=\"question\" so the session stays open.",
   ]
@@ -1551,7 +1577,9 @@ export async function processLiveTamilTurn(input: {
           ...(activeStorage !== defaultStorage ? { loadRules: async () => [] } : {}),
         }
       );
-      masterDoc = buildYagaMasterKnowledgeDocument(knowledge, []);
+      masterDoc = buildYagaMasterKnowledgeDocument(knowledge, [], {
+        focusTopic: catalogResult?.topic,
+      });
     } catch {
       // Continue safely with available context
     }
