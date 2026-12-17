@@ -91,6 +91,7 @@ type VoiceAdminBody =
       orderId?: string;
       assignedTo?: string;
       nextFollowUpAt?: number | null;
+      autoCallAtScheduled?: boolean;
       staffNote?: string;
       resolved?: boolean;
     }
@@ -251,6 +252,7 @@ export async function POST(req: Request) {
       orderId: body.orderId,
       assignedTo: body.assignedTo,
       nextFollowUpAt: body.nextFollowUpAt,
+      autoCallAtScheduled: Boolean(body.autoCallAtScheduled),
       staffNote: body.staffNote,
       resolved: body.resolved,
     });

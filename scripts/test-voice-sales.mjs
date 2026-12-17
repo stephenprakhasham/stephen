@@ -1332,6 +1332,116 @@ async function runTests() {
     JSON.stringify({ kavithaFu, c360Counts: c360 && { leads: c360.leadsCount, wa: c360.waMessagesCount, calls: c360.voiceCallsCount } })
   );
 
+  console.log("\n[15] Smart IST 'Call Me Tomorrow' & Scheduled Auto-Callback");
+  const cbTomorrow = provider.parseRequestedCallbackIstMs("Call me tomorrow", dayIst);
+  const cbTomorrowEve = provider.parseRequestedCallbackIstMs("நாளை மாலை கால் பண்ணுங்க", dayIst);
+  const cbRel2h = provider.parseRequestedCallbackIstMs("after 2 hours", dayIst);
+  const cbPlainBusy = provider.parseRequestedCallbackIstMs("busy now", dayIst);
+  const cbTomorrowParts = cbTomorrow ? sales.computeIstTimeParts(cbTomorrow.scheduledAtMs) : null;
+  const cbTomorrowEveParts = cbTomorrowEve ? sales.computeIstTimeParts(cbTomorrowEve.scheduledAtMs) : null;
+  check(
+    "Callback parser maps 'tomorrow' -> 10 AM IST, 'நாளை மாலை' -> 5 PM IST & ignores plain busy",
+    Boolean(
+      cbTomorrow &&
+        cbTomorrow.scheduledAtMs > dayIst + 12 * 3600_000 &&
+        cbTomorrowParts?.hour === 10 &&
+        cbTomorrowEveParts?.hour === 17 &&
+        cbRel2h &&
+        cbRel2h.scheduledAtMs === dayIst + 2 * 3600_000 &&
+        cbPlainBusy === null
+    ),
+    JSON.stringify({ cbTomorrow, cbTomorrowEve, cbRel2h, cbPlainBusy })
+  );
+
+  const preTmrwDials = bolnaDialCount;
+  await sales.enqueueLeadForVoiceCall(
+    {
+      leadId: "lead-tmrw-1",
+      name: "Meenakshi",
+      phone: "9876543223",
+      page: "wholesale",
+      interest: "Wholesale Chargers 50 pcs",
+      consent: true,
+    },
+    { nowMs: dayIst, tryInstantDispatch: true }
+  );
+  const waTmrwReply = await sales.handleWhatsAppEngagementForCustomer({
+    waId: "919876543223",
+    customerText: "Call me tomorrow",
+    nowMs: dayIst + 60_000,
+  });
+  check(
+    "WhatsApp 'Call me tomorrow' schedules tomorrow 10 AM IST without dialing right now",
+    Boolean(
+      waTmrwReply.handled &&
+        waTmrwReply.decision === "schedule_callback" &&
+        waTmrwReply.callDispatched === false &&
+        bolnaDialCount === preTmrwDials &&
+        mem9.tree.voice.queue["lead_lead-tmrw-1"]?.status === "callback_requested" &&
+        mem9.tree.leads["lead-tmrw-1"]?.status === "callback"
+    ),
+    JSON.stringify({ waTmrwReply, bolnaDialCount, preTmrwDials })
+  );
+
+  // Cron before scheduled time must NOT dial; cron AFTER tomorrow 10 AM MUST auto-dial
+  const earlyCron = await sales.processVoiceQueue({ nowMs: dayIst + 3 * 3600_000 });
+  const tmrw1005Ms = (waTmrwReply.scheduledAtMs || dayIst) + 5 * 60_000;
+  const tmrwCron = await sales.processVoiceQueue({ nowMs: tmrw1005Ms });
+  check(
+    "Queue cron skips callback today and automatically dials tomorrow at 10 AM IST",
+    earlyCron.processed === 0 &&
+      tmrwCron.processed >= 1 &&
+      tmrwCron.results.some((r) => r.orderId === "lead_lead-tmrw-1" && r.ok) &&
+      bolnaDialCount === preTmrwDials + 1,
+    JSON.stringify({ earlyCron, tmrwCron, bolnaDialCount })
+  );
+
+  // Bolna call outcome where customer says "நாளை 5 மணிக்கு கால் பண்ணுங்க" even at maxAttempts still arms tomorrow 5 PM
+  const callCbRes = await sales.applyCallOutcome({
+    orderId: "lead_lead-tmrw-1",
+    callId: "vc_cb_tmrw_1",
+    eventId: "ev_cb_tmrw_1",
+    provider: "bolna",
+    providerCallId: "bolna_cb_tmrw_1",
+    outcome: "busy",
+    summary: "Customer asked to call tomorrow 5 PM",
+    customerIntent: "customer_callback_scheduled",
+    transcript: [{ speaker: "customer", text: "நாளை 5 மணிக்கு கால் பண்ணுங்க", occurredAt: tmrw1005Ms }],
+    mode: "webhook",
+    nowMs: tmrw1005Ms,
+  });
+  const callCbParts = callCbRes.queueItem?.scheduledAt
+    ? sales.computeIstTimeParts(callCbRes.queueItem.scheduledAt)
+    : null;
+  check(
+    "Bolna transcript callback at 'நாளை 5 மணி' overrides maxAttempts & arms 5 PM tomorrow",
+    Boolean(
+      callCbRes.queueItem?.status === "callback_requested" &&
+        callCbParts?.hour === 17 &&
+        callCbRes.queueItem?.outreachStage === "call_promoted"
+    ),
+    JSON.stringify({ status: callCbRes.queueItem?.status, callCbParts, scheduledAt: callCbRes.queueItem?.scheduledAt })
+  );
+
+  // Admin CRM nextFollowUpAt + autoCallAtScheduled=true arms automatic cron call
+  const targetAdminCallMs = tmrw1005Ms + 48 * 3600_000;
+  const metaArmRes = await sales.updateFollowUpMeta({
+    phone: "919876543223",
+    queueId: "lead_lead-tmrw-1",
+    leadId: "lead-tmrw-1",
+    nextFollowUpAt: targetAdminCallMs,
+    autoCallAtScheduled: true,
+    staffNote: "Follow up on Friday quote",
+    nowMs: tmrw1005Ms + 10_000,
+  });
+  check(
+    "Admin autoCallAtScheduled arms voice queue scheduledAt & callback_requested cleanly",
+    metaArmRes.autoCallArmed === true &&
+      mem9.tree.voice.queue["lead_lead-tmrw-1"]?.scheduledAt === targetAdminCallMs &&
+      mem9.tree.voice.queue["lead_lead-tmrw-1"]?.status === "callback_requested",
+    JSON.stringify({ metaArmRes, q: mem9.tree.voice.queue["lead_lead-tmrw-1"] })
+  );
+
   delete process.env.BOLNA_API_KEY;
   delete process.env.BOLNA_AGENT_ID;
   delete process.env.VOICE_CALLS_ENABLED;
