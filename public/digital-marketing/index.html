@@ -492,13 +492,13 @@ footer p{color:var(--muted);font-size:.85rem}
 
       <div class="va-chips">
         <button type="button" class="va-chip" data-q="WhatsApp API Bot விலை மற்றும் விவரம் சொல்லுங்க">WhatsApp Bot விலை?</button>
-        <button type="button" class="va-chip" data-q="AI Reels ₹499 package details சொல்லுங்க">AI Reels ₹499 details?</button>
-        <button type="button" class="va-chip" data-q="Business Website and Google Ads SEO setup cost?">Website + Google Ads cost?</button>
-        <button type="button" class="va-chip" data-q="How does Owner Command Center #report work?">How does Owner BI work?</button>
+        <button type="button" class="va-chip" data-q="Yaga Wholesale-ல chargers மற்றும் neckbands rate என்ன?">Wholesale Chargers?</button>
+        <button type="button" class="va-chip" data-q="₹400-க்குள்ள Bangles அல்லது Jewellery இருக்கா?">Bangles ₹400-க்குள்ள?</button>
+        <button type="button" class="va-chip" data-q="AI Reels ₹499 &amp; Google Ads SEO ₹4,499 details">Reels ₹499 + SEO?</button>
       </div>
 
       <div class="va-log" id="vaMessages" aria-live="polite">
-        <div class="va-msg ai">வணக்கம்! மைக் பட்டனை அழுத்தி உங்கள் பிசினஸ் தேவையைத் தமிழ் அல்லது ஆங்கிலத்தில் பேசுங்கள் — உடனே Print ஆகி Voice-ஆக பதில் தருவேன்.</div>
+        <div class="va-msg ai">வணக்கம்! மைக் பட்டனை அழுத்தி உங்கள் கேள்வியைப் பேசுங்கள் — நீங்கள் பேசும்போதே ஆட்டோமேட்டிக்கா டைப் ஆகும்; Yaga's Mart பொருட்கள், Wholesale, Jewellery &amp; YagaDigiNexus சர்வீஸ் விவரங்களை தமிழ் Voice-ஆக பதில் தருவேன்.</div>
       </div>
 
       <div class="va-controls">
@@ -837,10 +837,25 @@ document.getElementById("enquiryForm").addEventListener("submit",async e=>{
       setStatus("Ready · Tap 🎙️ to speak again");
     }
   }
-  function addBubble(role,text,audioUri,lang){
+  function addBubble(role,text,audioUri,lang,products){
     const div=document.createElement("div");
     div.className="va-msg "+(role==="user"?"user":"ai");
     div.textContent=text;
+    if(role==="ai"&&Array.isArray(products)&&products.length>0){
+      const wrap=document.createElement("div");
+      wrap.style.cssText="display:flex;flex-wrap:wrap;gap:6px;margin-top:8px";
+      products.forEach(p=>{
+        const a=document.createElement("a");
+        a.href=p.url||"#";
+        a.target="_blank";
+        a.rel="noopener";
+        a.className="va-replay";
+        a.style.marginTop="0";
+        a.textContent=p.name+" · ₹"+Number(p.price||0).toLocaleString("en-IN")+" ↗";
+        wrap.appendChild(a);
+      });
+      div.appendChild(wrap);
+    }
     if(role==="ai"&&(audioUri||text)){
       const btn=document.createElement("button");
       btn.type="button";
@@ -855,9 +870,20 @@ document.getElementById("enquiryForm").addEventListener("submit",async e=>{
     return div;
   }
 
-  async function transcribeClipToInput(clip){
-    const seq=++transcribeSeq;
-    setStatus("Printing your voice into text… (or tap Send → immediately)");
+  let recObj=null;
+  let progressiveTimer=null;
+  let srStallTimer=null;
+  let progressiveBusy=false;
+  let srPrefix="";
+
+  function clearExtraTimers(){
+    if(progressiveTimer){clearInterval(progressiveTimer);progressiveTimer=null;}
+    if(srStallTimer){clearTimeout(srStallTimer);srStallTimer=null;}
+  }
+
+  async function transcribeClipToInput(clip,isLiveSnapshot){
+    const seq=isLiveSnapshot?transcribeSeq:++transcribeSeq;
+    if(!isLiveSnapshot)setStatus("Printing your voice into text… (or tap Send → immediately)");
     try{
       const res=await fetch("/api/voice/web-demo",{
         method:"POST",
@@ -872,16 +898,17 @@ document.getElementById("enquiryForm").addEventListener("submit",async e=>{
       if(seq!==transcribeSeq||busy)return;
       const data=await res.json();
       if(data&&data.ok&&data.transcript){
-        const cur=inputEl.value.trim();
-        inputEl.value=cur?(cur+" "+data.transcript):data.transcript;
-        setStagedClip(null);
-        inputEl.focus();
-        setStatus("✓ Voice printed in box! Review & tap Send →");
-      }else if(pendingAudio){
+        inputEl.value=srPrefix?(srPrefix+" "+data.transcript):data.transcript;
+        if(!isLiveSnapshot){
+          setStagedClip(null);
+          inputEl.focus();
+          setStatus("✓ Voice printed in box! Review & tap Send →");
+        }
+      }else if(!isLiveSnapshot&&pendingAudio){
         setStatus("🎙️ Voice clip staged ("+clip.durationSec+"s) — tap Send → now (or type)");
       }
     }catch(e){
-      if(seq===transcribeSeq&&pendingAudio){
+      if(!isLiveSnapshot&&seq===transcribeSeq&&pendingAudio){
         setStatus("🎙️ Voice clip staged ("+clip.durationSec+"s) — tap Send →");
       }
     }
@@ -929,7 +956,7 @@ document.getElementById("enquiryForm").addEventListener("submit",async e=>{
         history.push({role:"user",text:data.transcript});
       }
       if(data.replyText){
-        addBubble("ai",data.replyText,data.audioUri,data.lang||vaLang);
+        addBubble("ai",data.replyText,data.audioUri,data.lang||vaLang,data.matchedProducts);
         history.push({role:"assistant",text:data.replyText});
         playVoice(data.audioUri,data.replyText,data.lang||vaLang);
       }
@@ -959,16 +986,34 @@ document.getElementById("enquiryForm").addEventListener("submit",async e=>{
   function stopRecording(options){
     autoSendOnStop=Boolean(options&&options.autoSend);
     discardOnStop=Boolean(options&&options.discard);
-    const active=mediaRec;
+    clearExtraTimers();
+    const activeMedia=mediaRec;
+    const activeSr=recObj;
     resetMicUi();
-    if(active&&active.state==="recording"){
-      try{active.stop();}catch(e){}
+    if(activeSr){
+      recObj=null;
+      try{activeSr.stop();}catch(e){try{activeSr.abort();}catch(err){}}
+      const typed=inputEl.value.trim();
+      if(!discardOnStop&&autoSendOnStop&&typed){
+        autoSendOnStop=false;
+        inputEl.value="";
+        askAssistant({message:typed});
+      }else if(!discardOnStop&&typed){
+        inputEl.focus();
+        setStatus("✓ Voice printed in box! Review & tap Send →");
+      }else if(!busy){
+        setStatus("Ready · Tap 🎙️ to speak, ⏹ to stop, then tap Send →");
+      }
+      return;
+    }
+    if(activeMedia&&activeMedia.state==="recording"){
+      try{activeMedia.stop();}catch(e){}
       return;
     }
     if(mediaStream){mediaStream.getTracks().forEach(t=>t.stop());mediaStream=null;}
   }
 
-  async function startRecording(){
+  async function startMediaRecorder(){
     stopAudio();
     if(!navigator.mediaDevices||!navigator.mediaDevices.getUserMedia){
       resetMicUi();
@@ -977,6 +1022,7 @@ document.getElementById("enquiryForm").addEventListener("submit",async e=>{
     }
     setStagedClip(null);
     transcribeSeq++;
+    srPrefix=inputEl.value.trim();
     try{
       mediaStream=await navigator.mediaDevices.getUserMedia({audio:true});
       audioChunks=[];
@@ -984,6 +1030,7 @@ document.getElementById("enquiryForm").addEventListener("submit",async e=>{
       mediaRec=mime?new MediaRecorder(mediaStream,{mimeType:mime}):new MediaRecorder(mediaStream);
       mediaRec.ondataavailable=e=>{if(e.data&&e.data.size>0)audioChunks.push(e.data);};
       mediaRec.onstop=()=>{
+        clearExtraTimers();
         const doSend=autoSendOnStop;
         const doDiscard=discardOnStop;
         autoSendOnStop=false;
@@ -1002,11 +1049,11 @@ document.getElementById("enquiryForm").addEventListener("submit",async e=>{
           if(doSend){
             const typed=inputEl.value.trim();
             inputEl.value="";
-            askAssistant(typed?{message:typed}:{audioBase64:clip.base64,mimeType:clip.mimeType});
+            askAssistant({audioBase64:clip.base64,mimeType:clip.mimeType,message:typed||undefined});
             return;
           }
           setStagedClip(clip);
-          transcribeClipToInput(clip);
+          transcribeClipToInput(clip,false);
         };
         r.readAsDataURL(blob);
       };
@@ -1017,17 +1064,123 @@ document.getElementById("enquiryForm").addEventListener("submit",async e=>{
       micBtn.classList.add("rec");
       micBtn.textContent="⏹";
       micBtn.setAttribute("aria-label","Stop recording");
-      setStatus("Recording voice (0s)… Speak now, then tap ⏹ to stop");
+      setStatus("Recording voice (0s)… Auto-typing live — tap ⏹ when done");
       recTickTimer=setInterval(()=>{
         if(!recording)return;
         const s=Math.max(0,Math.round((Date.now()-recStartedAt)/1000));
-        setStatus("Recording voice ("+s+"s)… Speak in Tamil or English, then tap ⏹ to stop");
+        setStatus("Recording voice ("+s+"s)… Auto-typing live — tap ⏹ to stop");
       },1000);
-      mediaRec.start();
+      progressiveTimer=setInterval(()=>{
+        if(!recording||progressiveBusy||audioChunks.length===0)return;
+        const snap=new Blob(audioChunks,{type:(mediaRec&&mediaRec.mimeType)||"audio/webm"});
+        if(snap.size<800)return;
+        progressiveBusy=true;
+        const fr=new FileReader();
+        fr.onloadend=async()=>{
+          const b64=String(fr.result||"").split(",")[1]||"";
+          if(b64&&recording)await transcribeClipToInput({base64:b64,mimeType:snap.type||"audio/webm"},true);
+          progressiveBusy=false;
+        };
+        fr.readAsDataURL(snap);
+      },2400);
+      mediaRec.start(900);
       autoStopTimer=setTimeout(()=>{if(mediaRec&&mediaRec.state==="recording")stopRecording({autoSend:false});},15000);
     }catch(err){
+      clearExtraTimers();
       resetMicUi();
       setStatus("Microphone permission blocked or unavailable. Allow mic access or type below.");
+    }
+  }
+
+  function startRecording(){
+    stopAudio();
+    const SR=window.SpeechRecognition||window.webkitSpeechRecognition;
+    if(!SR){startMediaRecorder();return;}
+    setStagedClip(null);
+    transcribeSeq++;
+    srPrefix=inputEl.value.trim();
+    let gotLiveText=false,handedOff=false;
+    try{
+      const sr=new SR();
+      recObj=sr;
+      sr.lang=vaLang==="ta"?"ta-IN":"en-IN";
+      sr.continuous=true;
+      sr.interimResults=true;
+      sr.maxAlternatives=1;
+      recording=true;
+      autoSendOnStop=false;
+      discardOnStop=false;
+      micBtn.classList.add("rec");
+      micBtn.textContent="⏹";
+      micBtn.setAttribute("aria-label","Stop recording");
+      setStatus("Listening live ("+(vaLang==="ta"?"Tamil / English":"English")+")… Speak — words type automatically");
+      srStallTimer=setTimeout(()=>{
+        if(recording&&!gotLiveText&&recObj===sr&&!handedOff){
+          handedOff=true;
+          recObj=null;
+          clearExtraTimers();
+          resetMicUi();
+          try{sr.abort();}catch(e){}
+          startMediaRecorder();
+        }
+      },2600);
+      sr.onresult=ev=>{
+        gotLiveText=true;
+        if(srStallTimer){clearTimeout(srStallTimer);srStallTimer=null;}
+        let finalText="",interimText="";
+        for(let i=0;i<ev.results.length;i++){
+          const tr=ev.results[i][0]?.transcript||"";
+          if(ev.results[i].isFinal)finalText+=(finalText?" ":"")+tr;
+          else interimText+=tr;
+        }
+        const combined=(finalText+" "+interimText).trim();
+        if(combined){
+          inputEl.value=srPrefix?(srPrefix+" "+combined):combined;
+        }
+      };
+      sr.onerror=ev=>{
+        if(recObj!==sr||handedOff)return;
+        const errCode=ev&&ev.error;
+        if(errCode==="network"||errCode==="service-not-allowed"||errCode==="audio-capture"||!gotLiveText){
+          handedOff=true;
+          recObj=null;
+          clearExtraTimers();
+          resetMicUi();
+          try{sr.abort();}catch(e){}
+          startMediaRecorder();
+          return;
+        }
+        recObj=null;
+        clearExtraTimers();
+        resetMicUi();
+        setStatus(inputEl.value.trim()?"✓ Voice typed above! Tap Send →":"Tap 🎙️ to speak again");
+      };
+      sr.onend=()=>{
+        if(handedOff||recObj!==sr)return;
+        recObj=null;
+        clearExtraTimers();
+        const doSend=autoSendOnStop;
+        const doDiscard=discardOnStop;
+        autoSendOnStop=false;
+        discardOnStop=false;
+        resetMicUi();
+        const typed=inputEl.value.trim();
+        if(!doDiscard&&doSend&&typed){
+          inputEl.value="";
+          askAssistant({message:typed});
+        }else if(!doDiscard&&typed){
+          inputEl.focus();
+          setStatus("✓ Voice typed in box! Review & tap Send →");
+        }else if(!busy){
+          setStatus("Ready · Tap 🎙️ to speak, ⏹ to stop, then tap Send →");
+        }
+      };
+      sr.start();
+    }catch(e){
+      recObj=null;
+      clearExtraTimers();
+      resetMicUi();
+      startMediaRecorder();
     }
   }
 

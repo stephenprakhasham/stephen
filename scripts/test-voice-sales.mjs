@@ -1891,8 +1891,18 @@ async function runTests() {
     lang: "en",
     skipTts: true,
   });
+  const bundleWebVoice = await webVoice.handleWebVoiceDemoTurn({
+    message: "Do you have Audio Kit combo and Cash on Delivery?",
+    lang: "en",
+    skipTts: true,
+  });
+  const locWebVoice = await webVoice.handleWebVoiceDemoTurn({
+    message: "உங்க கடை எங்க இருக்கு, COD உண்டா?",
+    lang: "ta",
+    skipTts: true,
+  });
   check(
-    "Web Voice Assistant returns grounded Tamil & English answers, exact service tags, and blocks #report",
+    "Web Voice Assistant returns grounded Tamil & English answers, Audio Kit / Sendurai store facts, and blocks #report",
     taWebVoice.ok === true &&
       taWebVoice.lang === "ta" &&
       taWebVoice.replyText.includes("4,999") &&
@@ -1901,9 +1911,13 @@ async function runTests() {
       seoWebVoice.lang === "en" &&
       seoWebVoice.replyText.includes("4,499") &&
       seoWebVoice.suggestedService === "Google Ads & SEO Setup (₹4,499)" &&
+      bundleWebVoice.ok === true &&
+      bundleWebVoice.replyText.includes("1199") &&
+      locWebVoice.ok === true &&
+      /Sendurai|Dindigul/i.test(locWebVoice.replyText) &&
       blockedOwnerWeb.source === "blocked_owner_cmd" &&
       !blockedOwnerWeb.replyText.includes("Today's Sales"),
-    JSON.stringify({ taWebVoice, seoWebVoice, blockedOwnerWeb })
+    JSON.stringify({ taWebVoice, seoWebVoice, bundleWebVoice, locWebVoice, blockedOwnerWeb })
   );
 
   sales.setVoiceStorageForTests(null);

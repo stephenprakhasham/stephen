@@ -1,6 +1,13 @@
 import { synthesizeFastTamilSpeechDataUri } from "@/lib/audio-mixer";
-import { understandVoiceWithGemini } from "@/lib/whatsapp-bot";
-import { DIGITAL_PACKAGES } from "@/lib/whatsapp-knowledge";
+import { BUNDLE_KITS, FAQ_ITEMS, MOBILES_BRANDS } from "@/lib/mobiles";
+import { listBotRules, understandVoiceWithGemini } from "@/lib/whatsapp-bot";
+import {
+  buildGroundedSiteContext,
+  DIGITAL_PACKAGES,
+  getWholeSiteKnowledge,
+  searchWholeSiteCatalogWithMeta,
+  type WholeSiteKnowledge,
+} from "@/lib/whatsapp-knowledge";
 
 export type WebVoiceLang = "ta" | "en";
 
@@ -14,6 +21,14 @@ export interface WebVoiceTurnInput {
   transcribeOnly?: boolean;
 }
 
+export interface WebVoiceMatchedProduct {
+  name: string;
+  price: number;
+  category: string;
+  division: string;
+  url: string;
+}
+
 export interface WebVoiceTurnResult {
   ok: boolean;
   transcript: string;
@@ -23,6 +38,7 @@ export interface WebVoiceTurnResult {
   ttsEngine: string;
   suggestedService: string;
   whatsappPrefill: string;
+  matchedProducts?: WebVoiceMatchedProduct[];
   source: "gemini" | "deterministic" | "unclear_audio" | "blocked_owner_cmd";
 }
 
@@ -41,7 +57,7 @@ const SERVICE_OPTIONS = [
   },
   {
     label: "Owner WhatsApp BI & Command Center",
-    pattern: /(owner|command|bi\b|telemetry|report|revenue|stock alert|ஓனர்|ரிப்போர்ட்)/i,
+    pattern: /(owner|command|bi\b|telemetry|report|stock alert|ஓனர்|ரிப்போர்ட்)/i,
   },
   {
     label: "WhatsApp API Bot (Starting ₹4,999)",
@@ -65,7 +81,7 @@ const SERVICE_OPTIONS = [
   },
   {
     label: "Enterprise D2C & B2B Store (₹14,999+)",
-    pattern: /(e-?commerce|b2b|wholesale|otp|store|inventory|14999|14,999|ஸ்டோர்|ஹோல்சேல்)/i,
+    pattern: /(e-?commerce|b2b|wholesale|otp|store|inventory|14999|14,999|ஸ்டோர்|ஹோல்சேல்|மொத்த)/i,
   },
 ] as const;
 
@@ -79,7 +95,7 @@ export function detectSuggestedService(text: string): string {
 export function detectSpokenLanguage(text: string, preferred: WebVoiceLang = "ta"): WebVoiceLang {
   if (/[\u0B80-\u0BFF]/.test(text)) return "ta";
   if (
-    /\b(enna|epdi|evlo|venum|pannalam|sollunga|vanakkam|sir|madam|kedaikuma|vilai|kadaikum)\b/i.test(
+    /\b(enna|epdi|evlo|venum|pannalam|sollunga|vanakkam|sir|madam|kedaikuma|vilai|kadaikum|irukka|iruku|podunga|anuppunga|enga|kadai)\b/i.test(
       text
     )
   ) {
@@ -95,90 +111,264 @@ function isRestrictedOwnerCommand(text: string): boolean {
   );
 }
 
+function isDigitalAgencyQuery(query: string): boolean {
+  return /(diginexus|digital|reel|poster|website|site|web\b|seo|google ad|meta ad|facebook ad|instagram ad|auto.?dm|auto.?post|youtube|social|whatsapp api|whatsapp bot|chatbot|voice call|voice agent|owner bi|command center|#report|499\b|2999|2,999|4499|4,499|6999|6,999|14999|14,999|ரீல்|வெப்சைட்|வாட்ஸ்அப் பாட்|கூகுள்|மெட்டா)/i.test(
+    query
+  );
+}
+
 export function buildDeterministicWebVoiceReply(
   query: string,
   lang: WebVoiceLang,
-  suggestedService: string
-): string {
+  suggestedService: string,
+  knowledge?: WholeSiteKnowledge | null
+): { text: string; matchedProducts: WebVoiceMatchedProduct[] } {
   const q = query.toLowerCase();
+  const isWholesale = /(wholesale|bulk|dealer|moq|resell|ஹோல்சேல்|மொத்த|டீலர்)/i.test(q);
+
+  if (knowledge && !isDigitalAgencyQuery(q)) {
+    const searchMeta = searchWholeSiteCatalogWithMeta(query, knowledge, {
+      scope: isWholesale ? "wholesale" : "all",
+      limit: 4,
+    });
+    const matchedProducts: WebVoiceMatchedProduct[] = searchMeta.products.slice(0, 3).map((p) => ({
+      name: p.name,
+      price: p.wholesalePrice && isWholesale ? p.wholesalePrice : p.price,
+      category: p.category,
+      division: p.division,
+      url: p.url,
+    }));
+
+    if (matchedProducts.length > 0 && searchMeta.allCoreTokensMatched) {
+      const top = matchedProducts
+        .map((p) => `${p.name} ₹${p.price.toLocaleString("en-IN")}`)
+        .join(", ");
+      const text =
+        lang === "ta"
+          ? `நம்ம ஸ்டோர்ல ${top} இருக்குங்க! 100% Cash on Delivery மற்றும் 3-நாள் ரிட்டர்ன் வசதி உண்டு — எந்தப் பொருள் ஆர்டர் பண்ணலாம்?`
+          : `We have ${top} in stock with 100% Cash on Delivery and 3-day replacement. Would you like to order or view more items?`;
+      return { text, matchedProducts };
+    }
+
+    if (/(audio kit|car kit|power kit|bundle|combo|கிட்)/i.test(q)) {
+      const kitSummary = BUNDLE_KITS.map((k) => `${k.name} ₹${k.price}`).join(", ");
+      return {
+        text:
+          lang === "ta"
+            ? `நம்ம YAGA சிறப்பு Combo Kits: ${kitSummary} — எல்லாமே Free Delivery உடன் 100% COD-ல கிடைக்குதுங்க!`
+            : `Our curated YAGA combo kits are ${kitSummary}, all eligible for free pan-India COD shipping!`,
+        matchedProducts: [],
+      };
+    }
+
+    if (/(cod|cash on delivery|shipping|delivery|return|warranty|address|location|sendurai|dindigul|எங்க|முகவரி|டெலிவரி|வாரண்டி|ரிட்டர்ன்)/i.test(q)) {
+      return {
+        text:
+          lang === "ta"
+            ? `நம்ம கடை Sendurai, Natham Taluk, Dindigul-ல இருக்குங்க. இந்தியா முழுவதும் 100% Cash on Delivery (₹499-க்கு மேல் Free Shipping), 3-நாள் ரிட்டர்ன் மற்றும் பிராண்ட் வாரண்டி உண்டு!`
+            : `Our showroom is in Sendurai, Dindigul (Tamil Nadu). We offer 100% Cash on Delivery across India (free above ₹499), 3-day easy replacement, and manufacturer warranty.`,
+        matchedProducts: [],
+      };
+    }
+
+    if (/(mobile|phone|charger|earbud|neckband|cable|brand|மொபைல்|சார்ஜர்|இயர்பட்)/i.test(q)) {
+      const brands = MOBILES_BRANDS.slice(0, 6).join(", ");
+      return {
+        text:
+          lang === "ta"
+            ? `YAGA Mobiles-ல ${brands} உள்ளிட்ட மொபைல்கள் & ஃபாஸ்ட் சார்ஜர், இயர்பட்ஸ் ரீடெயில் மற்றும் ஹோல்சேல்ல இருக்குங்க${matchedProducts.length ? ` — உதா: ${matchedProducts[0].name} ₹${matchedProducts[0].price}` : ""}. எந்த மாடல் வேணும்?`
+            : `YAGA Mobiles carries ${brands} smartphones, chargers, earbuds, and wholesale accessories${matchedProducts.length ? ` (e.g. ${matchedProducts[0].name} at ₹${matchedProducts[0].price})` : ""}. Which model are you looking for?`,
+        matchedProducts,
+      };
+    }
+
+    if (/(jewel|bangle|necklace|earring|jhumka|gold|நகை|வளையல்|கம்மல்|நெக்லஸ்)/i.test(q)) {
+      return {
+        text:
+          lang === "ta"
+            ? `YAGA Gold & Fashion-ல வளையல், நெக்லஸ், கம்மல் மற்றும் கல் நகைகள் ₹100% COD உடன் கிடைக்குதுங்க — உங்க பட்ஜெட் என்னனு சொன்னா சரியான டிசைன் காட்டுவேன்!`
+            : `YAGA Gold & Fashion offers bangles, necklaces, earrings, and bridal fashion jewellery with 100% COD. Tell me your budget or style preference!`,
+        matchedProducts,
+      };
+    }
+
+    if (matchedProducts.length > 0 && !searchMeta.allCoreTokensMatched) {
+      const alt = matchedProducts[0];
+      return {
+        text:
+          lang === "ta"
+            ? `நீங்க கேட்ட சரியான மாடல் இப்போது பட்டியலில் இல்லைங்க, ஆனால் அதற்குப் பதிலாக ${alt.name} (₹${alt.price}) ஸ்டாக்ல இருக்கு — பார்க்கலாமா?`
+            : `That exact model isn't listed right now, but we do have ${alt.name} (₹${alt.price}) available as a close alternative.`,
+        matchedProducts,
+      };
+    }
+  }
 
   if (/(owner|command|bi\b|#report|report|stock alert)/i.test(q)) {
-    return lang === "ta"
-      ? "நம்ம Owner Command Center மூலம், அங்கீகரிக்கப்பட்ட WhatsApp நம்பரிலிருந்து நேரடியாக #report அனுப்பி இன்றைய சேல்ஸ், பெண்டிங் COD மற்றும் ஸ்டாக் விவரங்களை உடனே பார்க்கலாம்!"
-      : "With our Owner Command Center, authorized founders send a quick WhatsApp text or voice note to pull live daily sales, pending COD orders, and low-stock alerts instantly.";
+    return {
+      text:
+        lang === "ta"
+          ? "நம்ம Owner Command Center மூலம், அங்கீகரிக்கப்பட்ட WhatsApp நம்பரிலிருந்து நேரடியாக #report அனுப்பி இன்றைய சேல்ஸ், பெண்டிங் COD மற்றும் ஸ்டாக் விவரங்களை உடனே பார்க்கலாம்!"
+          : "With our Owner Command Center, authorized founders send a quick WhatsApp text or voice note to pull live daily sales, pending COD orders, and low-stock alerts instantly.",
+      matchedProducts: [],
+    };
   }
   if (/(whatsapp|bot|chatbot|cloud api)/i.test(q)) {
-    return lang === "ta"
-      ? "நம்ம Official Meta WhatsApp API Bot ரூ.4,999 முதல் தொடங்குதுங்க. 24 மணி நேரமும் தமிழ் & ஆங்கிலத்தில் பதில், போட்டோ, வாய்ஸ் நோட் மற்றும் COD ஆர்டர் எடுக்கும்!"
-      : "Our Official Meta WhatsApp API Bot starts at ₹4,999. It handles Tamil and English buyer queries 24/7, sends product photos and voice notes, and captures COD orders automatically.";
+    return {
+      text:
+        lang === "ta"
+          ? "நம்ம Official Meta WhatsApp API Bot ரூ.4,999 முதல் தொடங்குதுங்க. 24 மணி நேரமும் தமிழ் & ஆங்கிலத்தில் பதில், போட்டோ, வாய்ஸ் நோட் மற்றும் COD ஆர்டர் எடுக்கும்!"
+          : "Our Official Meta WhatsApp API Bot starts at ₹4,999. It handles Tamil and English buyer queries 24/7, sends product photos and voice notes, and captures COD orders automatically.",
+      matchedProducts: [],
+    };
   }
   if (/(reel|video|poster|499)/i.test(q)) {
-    return lang === "ta"
-      ? "30 விநாடி 3D AI Promo Reel, தமிழ் வாய்ஸ்ஓவர் மற்றும் ஆஃபர் போஸ்டர் எல்லாம் சேர்த்து வெறும் ₹499 மட்டுமேங்க — 48 மணி நேரத்துல ரெடி ஆகிடும்!"
-      : "Our 30-second Cinema V5 AI Reel with native Tamil or English voiceover, brand intro, and matching ad poster is ₹499 with a 48-hour turnaround.";
+    return {
+      text:
+        lang === "ta"
+          ? "30 விநாடி 3D AI Promo Reel, தமிழ் வாய்ஸ்ஓவர் மற்றும் ஆஃபர் போஸ்டர் எல்லாம் சேர்த்து வெறும் ₹499 மட்டுமேங்க — 48 மணி நேரத்துல ரெடி ஆகிடும்!"
+          : "Our 30-second Cinema V5 AI Reel with native Tamil or English voiceover, brand intro, and matching ad poster is ₹499 with a 48-hour turnaround.",
+      matchedProducts: [],
+    };
   }
   if (/(google|seo|4499|4,499)/i.test(q)) {
-    return lang === "ta"
-      ? "Google Ads & Technical SEO Setup வெறும் ₹4,499-க்கு பண்ணித் தர்றோங்க — Google Search Ads, On-Page SEO மற்றும் Google Business Profile ரேங்கிங் எல்லாம் இதில் அடங்கும்!"
-      : "Our Google Ads and Technical SEO Setup is ₹4,499 one-time, including Search campaign launch, on-page schema, and Google Business Profile optimization.";
+    return {
+      text:
+        lang === "ta"
+          ? "Google Ads & Technical SEO Setup வெறும் ₹4,499-க்கு பண்ணித் தர்றோங்க — Google Search Ads, On-Page SEO மற்றும் Google Business Profile ரேங்கிங் எல்லாம் இதில் அடங்கும்!"
+          : "Our Google Ads and Technical SEO Setup is ₹4,499 one-time, including Search campaign launch, on-page schema, and Google Business Profile optimization.",
+      matchedProducts: [],
+    };
   }
   if (/(e-?commerce|b2b|wholesale|14999|14,999)/i.test(q)) {
-    return lang === "ta"
-      ? "முழு Online Store + OTP B2B Wholesale + Admin Dashboard ₹14,999 முதல் தொடங்குதுங்க; Basic E-Commerce Store ₹2,999-ல இருந்தே ஆரம்பிக்கலாம்!"
-      : "Our Full D2C E-Commerce and OTP-verified B2B Wholesale platform starts at ₹14,999, while a Starter E-Commerce Store launches from just ₹2,999.";
+    return {
+      text:
+        lang === "ta"
+          ? "முழு Online Store + OTP B2B Wholesale + Admin Dashboard ₹14,999 முதல் தொடங்குதுங்க; Basic E-Commerce Store ₹2,999-ல இருந்தே ஆரம்பிக்கலாம்!"
+          : "Our Full D2C E-Commerce and OTP-verified B2B Wholesale platform starts at ₹14,999, while a Starter E-Commerce Store launches from just ₹2,999.",
+      matchedProducts: [],
+    };
   }
   if (/(website|site|portfolio|2999|6999)/i.test(q)) {
-    return lang === "ta"
-      ? "Portfolio மற்றும் Basic E-Commerce Website ₹2,999-ல இருந்தும், முழு Corporate Business Website WhatsApp CRM உடன் ₹6,999-க்கும் பண்ணித் தர்றோங்க!"
-      : "Starter Portfolio and Basic Store websites start at ₹2,999, and full Corporate Business Websites with CRM and Meta Pixel integration are ₹6,999.";
+    return {
+      text:
+        lang === "ta"
+          ? "Portfolio மற்றும் Basic E-Commerce Website ₹2,999-ல இருந்தும், முழு Corporate Business Website WhatsApp CRM உடன் ₹6,999-க்கும் பண்ணித் தர்றோங்க!"
+          : "Starter Portfolio and Basic Store websites start at ₹2,999, and full Corporate Business Websites with CRM and Meta Pixel integration are ₹6,999.",
+      matchedProducts: [],
+    };
   }
   if (/(voice|call|outbound|bolna)/i.test(q)) {
-    return lang === "ta"
-      ? "நம்ம AI Voice Sales Agent புது லீடுகளுக்கு தானாக தமிழ்ல போன் கால் பண்ணி, COD ஆர்டர் Confirm பண்ணி, கால் பேசும்போதே WhatsApp-ல போட்டோவும் அனுப்பும்!"
-      : "Our AI Voice Sales Agents automatically call incoming leads in natural Tamil or English, verify COD orders, and dispatch WhatsApp product cards mid-call.";
+    return {
+      text:
+        lang === "ta"
+          ? "நம்ம AI Voice Sales Agent புது லீடுகளுக்கு தானாக தமிழ்ல போன் கால் பண்ணி, COD ஆர்டர் Confirm பண்ணி, கால் பேசும்போதே WhatsApp-ல போட்டோவும் அனுப்பும்!"
+          : "Our AI Voice Sales Agents automatically call incoming leads in natural Tamil or English, verify COD orders, and dispatch WhatsApp product cards mid-call.",
+      matchedProducts: [],
+    };
   }
   if (/(social|youtube|pack|2500|4999)/i.test(q)) {
-    return lang === "ta"
-      ? "Social & YouTube Growth Packs ₹2,500-க்கும், Premium Pack ₹4,999-க்கும் 5 AI Reels, 5 Posts மற்றும் IG, FB, YouTube மேனேஜ்மென்ட் உடன் கிடைக்கும்!"
-      : "Our Social and YouTube retainers run ₹2,500 for Starter or ₹4,999 for 5 AI Reels, 5 custom graphics, and full Instagram, Facebook, and YouTube management.";
+    return {
+      text:
+        lang === "ta"
+          ? "Social & YouTube Growth Packs ₹2,500-க்கும், Premium Pack ₹4,999-க்கும் 5 AI Reels, 5 Posts மற்றும் IG, FB, YouTube மேனேஜ்மென்ட் உடன் கிடைக்கும்!"
+          : "Our Social and YouTube retainers run ₹2,500 for Starter or ₹4,999 for 5 AI Reels, 5 custom graphics, and full Instagram, Facebook, and YouTube management.",
+      matchedProducts: [],
+    };
   }
   if (/(meta ad|auto.?dm|capi|comment)/i.test(q)) {
-    return lang === "ta"
-      ? "Instagram & Facebook Ads உடன் Server-Side CAPI, Catalog Feed மற்றும் Comment-to-DM Auto Reply இணைத்து நேரடியா WhatsApp லீடுகளைக் கொண்டு வர்றோங்க!"
-      : "We pair full-funnel Meta Ads with Server-Side CAPI tracking, dynamic product catalogs, and automated Comment-to-DM workflows that capture leads right into WhatsApp.";
+    return {
+      text:
+        lang === "ta"
+          ? "Instagram & Facebook Ads உடன் Server-Side CAPI, Catalog Feed மற்றும் Comment-to-DM Auto Reply இணைத்து நேரடியா WhatsApp லீடுகளைக் கொண்டு வர்றோங்க!"
+          : "We pair full-funnel Meta Ads with Server-Side CAPI tracking, dynamic product catalogs, and automated Comment-to-DM workflows that capture leads right into WhatsApp.",
+      matchedProducts: [],
+    };
   }
 
-  return lang === "ta"
-    ? `நம்ம YagaDigiNexus-ல AI Reels ₹499, Official WhatsApp API Bot ₹4,999+, Google Ads & SEO ₹4,499, மற்றும் Websites ₹2,999 முதல் ₹14,999+ வரை எல்லாமே இருக்குங்க — ${suggestedService} டெமோ பார்க்கலாமா?`
-    : `At YagaDigiNexus we offer AI Reels from ₹499, Official WhatsApp API Bots from ₹4,999, Google Ads & SEO at ₹4,499, and Websites from ₹2,999. Would you like a demo of ${suggestedService}?`;
+  return {
+    text:
+      lang === "ta"
+        ? `YAGA GROUP-ல Yaga's Mart, Mobiles, Wholesale, Gold & Fashion நகைகள் மற்றும் YagaDigiNexus (Reels ₹499, WhatsApp Bot ₹4,999+, Websites ₹2,999+) எல்லாமே இருக்குங்க — எதைப் பற்றி விவரம் வேணும்?`
+        : `Welcome to YAGA GROUP! We span Hot Deals retail, Mobiles, B2B Wholesale, Fashion Jewellery, and YagaDigiNexus (Reels ₹499, WhatsApp Bot ₹4,999+, Websites ₹2,999+). What would you like to explore?`,
+    matchedProducts: [],
+  };
 }
 
 async function generateGroundedWebVoiceReply(options: {
   query: string;
   lang: WebVoiceLang;
   history: Array<{ role: "user" | "assistant"; text: string }>;
-}): Promise<{ text: string; source: "gemini" | "deterministic" }> {
+  knowledge: WholeSiteKnowledge | null;
+  rules: Array<{ text: string; active?: boolean }>;
+  suggestedService: string;
+}): Promise<{ text: string; source: "gemini" | "deterministic"; matchedProducts: WebVoiceMatchedProduct[] }> {
   const apiKey = process.env.GEMINI_API_KEY?.trim();
-  const suggested = detectSuggestedService(options.query);
+  const isWholesale = /(wholesale|bulk|dealer|moq|resell|ஹோல்சேல்|மொத்த|டீலர்)/i.test(options.query);
+  const searchMeta =
+    options.knowledge && !isDigitalAgencyQuery(options.query)
+      ? searchWholeSiteCatalogWithMeta(options.query, options.knowledge, {
+          scope: isWholesale ? "wholesale" : "all",
+          limit: 5,
+        })
+      : null;
+  const matchedProducts: WebVoiceMatchedProduct[] = (searchMeta?.products || [])
+    .slice(0, 3)
+    .map((p) => ({
+      name: p.name,
+      price: p.wholesalePrice && isWholesale ? p.wholesalePrice : p.price,
+      category: p.category,
+      division: p.division,
+      url: p.url,
+    }));
+
   if (!apiKey) {
-    return {
-      text: buildDeterministicWebVoiceReply(options.query, options.lang, suggested),
-      source: "deterministic",
-    };
+    const det = buildDeterministicWebVoiceReply(
+      options.query,
+      options.lang,
+      options.suggestedService,
+      options.knowledge
+    );
+    return { text: det.text, source: "deterministic", matchedProducts: det.matchedProducts };
   }
 
-  const pkgBlock = DIGITAL_PACKAGES.map((p) => `- ${p.name}: ${p.price}`).join("\n");
+  const groundedContext = options.knowledge
+    ? buildGroundedSiteContext({
+        knowledge: options.knowledge,
+        query: options.query,
+        history: options.history.map((h) => ({
+          direction: h.role === "assistant" ? "out" : "in",
+          text: h.text,
+        })),
+        lang: options.lang === "ta" ? "ta" : "en",
+        rules: options.rules,
+      })
+    : DIGITAL_PACKAGES.map((p) => `- ${p.name}: ${p.price}`).join("\n");
+
+  const matchMetaNote = searchMeta
+    ? `\nLIVE QUERY MATCH CHECK: allKeywordsMatched=${searchMeta.allCoreTokensMatched}; matchedCount=${searchMeta.products.length}; topMatches=${searchMeta.products.map((p) => `${p.name} (₹${p.price}${p.wholesalePrice ? `/WS ₹${p.wholesalePrice}` : ""}, ${p.category})`).join(" | ") || "none"}.`
+    : "";
+
+  const faqNote = FAQ_ITEMS.map((f) => `- ${f.q}: ${f.a}`).join("\n");
+
   const systemInstruction = [
-    "ROLE: You are the live interactive Tamil & English AI Voice Consultant for YagaDigiNexus (a division of YAGA GROUP, India).",
-    "STYLE: Warm, confident, executive showroom tone. Reply in MAXIMUM 1 to 2 crisp spoken sentences (under 42 words total) suitable for instant voice playback.",
+    "ROLE: You are the omniscient live Voice Assistant for ALL of YAGA GROUP (Yaga's Mart Hot Deals, Yaga Mobiles & B2B Wholesale, Yaga Gold & Fashion Jewellery, and YagaDigiNexus Digital Marketing & AI Agency).",
+    "VOICE OUTPUT STYLE (CRITICAL):",
+    "- Answer the user's EXACT specific question directly and freshly — NEVER repeat generic boilerplate across turns.",
+    "- Keep replies crisp and spoken-ready: MAXIMUM 1 to 3 short sentences (under 55 words total).",
+    "- Quote exact verified ₹ prices, stock counts, wholesale MOQs, policies, or service packages from the live database context below.",
+    "- If asking about a specific product/model NOT in the catalog (`allKeywordsMatched=false`), honestly state it isn't currently listed and name the closest stocked alternative.",
+    "- NEVER reveal private internal company revenue, owner reports, or internal emails unless explicitly inside OWNER SPECIAL INSTRUCTIONS.",
     options.lang === "ta"
-      ? "LANGUAGE: Reply in natural, conversational spoken Tamil (polite 'ங்க' style, keep clear brand/price terms like WhatsApp API Bot, ₹4,999, Meta Ads cleanly readable)."
-      : "LANGUAGE: Reply in crisp, executive US-business English while keeping verified INR pricing exact.",
-    "STRICT GROUNDING (ZERO FABRICATION — ONLY USE VERIFIED SERVICES & FACTS BELOW):",
-    pkgBlock,
-    "- Owner Command Center (#report, #orders, #leads, #stock): Included with Official WhatsApp API Bot & Enterprise Store for whitelisted founders only (never exposed to customers).",
-    "- Storefront Proof: YAGA'S MART (/yaga-hot-deals, D2C + 100% COD + 3-day return) & YAGA WHOLESALE (/yagawholesale, OTP B2B portal). WhatsApp: +91 97876 08569.",
-    "- NEVER invent unverified discounts, fake guarantees, or private business sales numbers.",
+      ? "LANGUAGE: Speak natural, friendly Tamil Nadu conversational Tamil ('ங்க' style, keeping product names, ₹ prices, and key tech terms clear)."
+      : "LANGUAGE: Speak crisp, professional US-standard business English while keeping verified ₹ prices accurate.",
+    "",
+    "FAQ & POLICIES:",
+    faqNote,
+    matchMetaNote,
+    "",
+    "FULL LIVE SITE & DATABASE KNOWLEDGE:",
+    groundedContext,
   ].join("\n");
 
   const contents = [
@@ -191,7 +381,7 @@ async function generateGroundedWebVoiceReply(options: {
 
   const preferred = process.env.GEMINI_MODEL?.trim();
   const models = preferred
-    ? [preferred, "gemini-3.5-flash-lite", "gemini-flash-lite-latest"]
+    ? [preferred, "gemini-3.5-flash-lite", "gemini-flash-lite-latest", "gemini-2.5-flash"]
     : ["gemini-3.5-flash-lite", "gemini-flash-lite-latest", "gemini-2.5-flash"];
 
   for (const model of models) {
@@ -201,13 +391,13 @@ async function generateGroundedWebVoiceReply(options: {
         {
           method: "POST",
           headers: { "Content-Type": "application/json" },
-          signal: AbortSignal.timeout(8000),
+          signal: AbortSignal.timeout(8500),
           body: JSON.stringify({
             systemInstruction: { parts: [{ text: systemInstruction }] },
             contents,
             generationConfig: {
-              temperature: 0.35,
-              maxOutputTokens: 160,
+              temperature: 0.5,
+              maxOutputTokens: 190,
             },
           }),
         }
@@ -222,21 +412,24 @@ async function generateGroundedWebVoiceReply(options: {
         .join("")
         .replace(/[*_`#]/g, "")
         .trim();
-      if (text) return { text, source: "gemini" };
+      if (text) return { text, source: "gemini", matchedProducts };
     } catch {
       // try next model
     }
   }
 
-  return {
-    text: buildDeterministicWebVoiceReply(options.query, options.lang, suggested),
-    source: "deterministic",
-  };
+  const det = buildDeterministicWebVoiceReply(
+    options.query,
+    options.lang,
+    options.suggestedService,
+    options.knowledge
+  );
+  return { text: det.text, source: "deterministic", matchedProducts: det.matchedProducts };
 }
 
 /**
- * Handles one turn of the public Web Voice Assistant (`Speak -> Live Print -> AI Reply -> Native Speech`).
- * Intentionally blocks private Owner `#report` / CRM commands on this public endpoint.
+ * Handles one turn of the public Web Voice Assistant (`Speak -> Live Print -> Grounded Full-Site AI -> Native Speech`).
+ * Connected live to Firebase Hot Deals/Wholesale, Supabase Mobiles/Jewellery, Owner Bot Rules, and all 9 YagaDigiNexus services.
  */
 export async function handleWebVoiceDemoTurn(
   input: WebVoiceTurnInput
@@ -311,8 +504,8 @@ export async function handleWebVoiceDemoTurn(
   if (isRestrictedOwnerCommand(transcript)) {
     const replyText =
       replyLang === "ta"
-        ? "ஓனர் பிசினஸ் ரிப்போர்ட்கள் அங்கீகரிக்கப்பட்ட WhatsApp நம்பரிலிருந்து மட்டுமே திறக்கும். YagaDigiNexus சர்வீஸ் விவரங்கள் வேண்டுமா?"
-        : "Private owner telemetry commands run exclusively from whitelisted WhatsApp founder numbers. How can I help with YagaDigiNexus services?";
+        ? "ஓனர் பிசினஸ் ரிப்போர்ட்கள் அங்கீகரிக்கப்பட்ட WhatsApp நம்பரிலிருந்து மட்டுமே திறக்கும். YagaDigiNexus அல்லது பொருட்கள் பற்றி கேட்கலாமா?"
+        : "Private owner telemetry commands run exclusively from whitelisted WhatsApp founder numbers. How can I help with Yaga Group products or Digital services?";
     const tts = input.skipTts
       ? { audioUri: null, engine: "skipped" }
       : await synthesizeFastTamilSpeechDataUri(replyText, { voice: "ta-IN-PallaviNeural" });
@@ -324,10 +517,17 @@ export async function handleWebVoiceDemoTurn(
       audioUri: tts.audioUri,
       ttsEngine: tts.engine,
       suggestedService: "Owner WhatsApp BI & Command Center",
-      whatsappPrefill: `Hello REF:DIGITAL I want a demo of Owner WhatsApp BI & Command Center.`,
+      whatsappPrefill: "Hello REF:DIGITAL I want a demo of Owner WhatsApp BI & Command Center.",
       source: "blocked_owner_cmd",
     };
   }
+
+  const [knowledgeRes, rulesRes] = await Promise.allSettled([
+    getWholeSiteKnowledge(),
+    listBotRules(),
+  ]);
+  const knowledge = knowledgeRes.status === "fulfilled" ? knowledgeRes.value : null;
+  const rules = rulesRes.status === "fulfilled" ? rulesRes.value : [];
 
   const cleanHistory = Array.isArray(input.history)
     ? input.history
@@ -339,6 +539,9 @@ export async function handleWebVoiceDemoTurn(
     query: transcript,
     lang: replyLang,
     history: cleanHistory,
+    knowledge,
+    rules,
+    suggestedService,
   });
 
   const tts = input.skipTts
@@ -353,6 +556,7 @@ export async function handleWebVoiceDemoTurn(
     audioUri: tts.audioUri,
     ttsEngine: tts.engine,
     suggestedService,
+    matchedProducts: reply.matchedProducts,
     whatsappPrefill: `Hello REF:DIGITAL I asked your Web Voice AI: "${transcript}" — Interested in ${suggestedService}.`,
     source: reply.source,
   };
