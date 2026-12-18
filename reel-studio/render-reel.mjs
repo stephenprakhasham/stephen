@@ -20,6 +20,7 @@ function parseArgs(argv) {
   const out = {
     dryRun: false,
     publish: false,
+    ifDue: false,
     musicOnly: false,
     saveFrames: false,
     skill: "",
@@ -28,6 +29,7 @@ function parseArgs(argv) {
   for (const arg of argv.slice(2)) {
     if (arg === "--dry-run") out.dryRun = true;
     else if (arg === "--publish") out.publish = true;
+    else if (arg === "--if-due") out.ifDue = true;
     else if (arg === "--music-only") out.musicOnly = true;
     else if (arg === "--save-frames") out.saveFrames = true;
     else if (arg.startsWith("--skill=")) out.skill = arg.slice(8).trim();
@@ -270,6 +272,39 @@ async function main() {
   const args = parseArgs(process.argv);
   await loadEnvLocal();
   const { cloudinary, reels, skills } = await loadProjectModules();
+
+  if (args.ifDue && !args.dryRun) {
+    const [settings, history, prepared] = await Promise.all([
+      reels.getReelsSettings(),
+      reels.listReelHistory(),
+      reels.getPreparedReel(),
+    ]);
+    if (!settings.enabled) {
+      console.log("[studio] Auto-Reels paused in settings; skipping scheduled run.");
+      return;
+    }
+    const slotStatus = reels.hasReelPostedInCurrentSlot(history);
+    if (slotStatus.posted) {
+      console.log(`[studio] Already posted in today's ${slotStatus.slot} slot; skipping duplicate render/publish.`);
+      return;
+    }
+    const recentPreparedOk =
+      args.publish &&
+      prepared &&
+      prepared.stitched &&
+      prepared.videoUrl &&
+      Date.now() - Number(prepared.preparedAt || 0) < 4 * 60 * 60 * 1000;
+    if (recentPreparedOk) {
+      console.log("[studio] Found fresh pre-rendered Pro MP4 in reelsPrepared; publishing directly...");
+      const pubRes = await reels.runDailyReelsPipeline({
+        stage: "publish",
+        dryRun: false,
+        trigger: "cron",
+      });
+      console.log("[studio] Publish result:", JSON.stringify(pubRes, null, 2));
+      return;
+    }
+  }
 
   const ffmpegBin =
     process.env.FFMPEG_PATH && existsSync(process.env.FFMPEG_PATH)

@@ -1631,12 +1631,50 @@ async function sendReelViaWhatsApp(
   return { mode, sentCount, results };
 }
 
+/**
+ * Checks whether a live (non-dryRun) Reel has already been published in the
+ * current IST slot (Morning: 05:00-12:00 IST for 6 AM; Evening: 15:00-22:00 IST for 4 PM).
+ * Prevents duplicate publishes across cron-job.org & GitHub Actions backup schedules.
+ */
+export function hasReelPostedInCurrentSlot(
+  history: ReelHistoryEntry[],
+  nowMs = Date.now()
+): {
+  posted: boolean;
+  slot: "morning" | "evening" | "off_slot";
+  latestAt?: number;
+} {
+  const istNow = new Date(nowMs + 330 * 60 * 1000);
+  const istDate = istNow.toISOString().slice(0, 10);
+  const hour = istNow.getUTCHours();
+  const slot: "morning" | "evening" | "off_slot" =
+    hour >= 5 && hour < 12 ? "morning" : hour >= 15 && hour < 22 ? "evening" : "off_slot";
+  if (slot === "off_slot") return { posted: false, slot };
+
+  const inSlot = history.find((h) => {
+    if (!h || h.dryRun) return false;
+    const publishedOk = Boolean(h.facebook?.ok || h.instagram?.ok);
+    if (!publishedOk) return false;
+    const t = new Date(Number(h.createdAt || 0) + 330 * 60 * 1000);
+    if (t.toISOString().slice(0, 10) !== istDate) return false;
+    const hr = t.getUTCHours();
+    return slot === "morning" ? hr >= 5 && hr < 12 : hr >= 15 && hr < 22;
+  });
+
+  return {
+    posted: Boolean(inSlot),
+    slot,
+    latestAt: inSlot?.createdAt,
+  };
+}
+
 export async function runDailyReelsPipeline(
   options: {
     stage?: "prepare" | "stitch" | "publish" | "ig-finalize" | "all";
     dryRun?: boolean;
     renderVideo?: boolean;
     trigger?: "cron" | "manual";
+    ifDue?: boolean;
   } = {}
 ) {
   const stage = options.stage || "all";
@@ -1651,6 +1689,20 @@ export async function runDailyReelsPipeline(
       skipped: true,
       reason: "Daily Reels Auto-Post is paused in admin settings.",
     };
+  }
+
+  if (options.ifDue && !dryRun && (stage === "publish" || stage === "all")) {
+    const history = await listReelHistory();
+    const slotStatus = hasReelPostedInCurrentSlot(history);
+    if (slotStatus.posted) {
+      return {
+        ok: true,
+        skipped: true,
+        stage,
+        reason: `Already posted for today's ${slotStatus.slot} reel slot.`,
+        slotStatus,
+      };
+    }
   }
 
   if (stage === "ig-finalize") {
@@ -1727,6 +1779,11 @@ export async function runDailyReelsPipeline(
     .filter(Boolean);
   const socialToken = process.env.META_SOCIAL_TOKEN?.trim() || "";
 
+  const igPollOpts =
+    trigger === "cron"
+      ? { maxPollAttempts: 5, pollIntervalMs: 2500 }
+      : { maxPollAttempts: 15, pollIntervalMs: 3000 };
+
   let igAccountResults: Array<{ igUserId: string; res: MetaSocialPublishResult }> = [];
   const publishIgAccounts = async (): Promise<MetaSocialPublishResult> => {
     if (!settings.postToInstagram) {
@@ -1739,6 +1796,7 @@ export async function runDailyReelsPipeline(
         videoUrl: prepared.videoUrl,
         caption: prepared.caption,
         dryRun,
+        ...igPollOpts,
       });
       igAccountResults = [{ igUserId: "", res: r }];
       return r;
@@ -1752,6 +1810,7 @@ export async function runDailyReelsPipeline(
           videoUrl: prepared.videoUrl,
           caption: prepared.caption,
           dryRun,
+          ...igPollOpts,
         }),
       }))
     );

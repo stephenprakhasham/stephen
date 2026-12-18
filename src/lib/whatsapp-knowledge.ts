@@ -1143,7 +1143,8 @@ export function buildGroundedSiteContext(options: {
     `3. For Mobile Wholesale enquiries, call ` +
     "`search_catalog(scope='wholesale')`" +
     ` and quote verified Mobile Wholesale categories (Chargers, Cables, Neckbands, Earbuds, Keypad Phones, Speakers, Batteries, Power Banks), wholesale ₹ prices, and MOQ.\n` +
-    `4. Never repeat greetings if Recent Chat Context already has assistant replies. When user asks for a photo of an exact matched item with [photo], call send_product_image first! Keep replies natural, scannable, and under 8 lines. ` +
+    `4. Never repeat greetings if Recent Chat Context already has assistant replies. When user asks for a photo of an exact matched item with [photo], call send_product_image first! Keep replies natural, scannable, and under 8 lines.\n` +
+    `5. REAL WHATSAPP VOICE NOTES SUPPORTED: When the customer sends a voice note or asks for a voice note / audio reply / Voice-ல சொல்லுங்க, call \`send_voice_note\` with natural conversational Tamil/English spoken text so we send a REAL playable WhatsApp voice audio! NEVER say "I only support text" or "I cannot send voice notes". ` +
     (lang === "ta"
       ? `Reply in polite, natural Tamil Nadu spoken Tamil.`
       : lang === "hi"

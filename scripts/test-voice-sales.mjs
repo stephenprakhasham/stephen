@@ -50,6 +50,8 @@ async function prepareModules() {
     "cloudinary.ts",
     "meta-capi.ts",
     "meta-social.ts",
+    "video-skills.ts",
+    "social-reels.ts",
     "rtdb.ts",
     "audio-mixer.ts",
     "whatsapp-cloud.ts",
@@ -66,11 +68,11 @@ async function prepareModules() {
     const source = await fs.readFile(path.join(SRC_LIB, file), "utf8");
     const rewritten = source
       .replace(
-        /from\s+"@\/lib\/(whatsapp-[a-z]+|data|mobiles|rtdb|audio-mixer|cloudinary|meta-social|meta-capi|voice-[a-z]+|web-voice-demo)"/g,
+        /from\s+"@\/lib\/(whatsapp-[a-z]+|data|mobiles|rtdb|audio-mixer|cloudinary|meta-social|meta-capi|voice-[a-z]+|web-voice-demo|video-skills|social-reels)"/g,
         'from "./$1.ts"'
       )
       .replace(
-        /from\s+'@\/lib\/(whatsapp-[a-z]+|data|mobiles|rtdb|audio-mixer|cloudinary|meta-social|meta-capi|voice-[a-z]+|web-voice-demo)'/g,
+        /from\s+'@\/lib\/(whatsapp-[a-z]+|data|mobiles|rtdb|audio-mixer|cloudinary|meta-social|meta-capi|voice-[a-z]+|web-voice-demo|video-skills|social-reels)'/g,
         "from './$1.ts'"
       );
     await fs.writeFile(path.join(MODULE_DIR, file), rewritten, "utf8");
@@ -83,6 +85,7 @@ async function prepareModules() {
     waKnowledge: await load("whatsapp-knowledge.ts"),
     sales: await load("voice-sales.ts"),
     metaSocial: await load("meta-social.ts"),
+    socialReels: await load("social-reels.ts"),
     webVoice: await load("web-voice-demo.ts"),
     waBot: await load("whatsapp-bot.ts"),
   };
@@ -190,7 +193,7 @@ function createMemoryStore(initial = {}, opts = {}) {
 }
 
 async function runTests() {
-  const { provider, knowledge, waKnowledge, sales, metaSocial, webVoice, waBot } = await prepareModules();
+  const { provider, knowledge, waKnowledge, sales, metaSocial, socialReels, webVoice, waBot } = await prepareModules();
 
   console.log("\n[1] Phone normalisation & IST calling window");
   checkEqual("10-digit Indian mobile", sales.normalizeIndianPhone("9876543210"), "919876543210");
@@ -1614,6 +1617,13 @@ async function runTests() {
         arrayBuffer: async () => Uint8Array.from([1, 2, 3, 4]).buffer,
       };
     }
+    if (u.includes("translate.google.com/translate_tts")) {
+      return {
+        ok: true,
+        status: 200,
+        arrayBuffer: async () => Uint8Array.from([73, 68, 51, 4]).buffer,
+      };
+    }
     return { ok: false, status: 404, json: async () => null };
   };
   waKnowledge.clearKnowledgeCache();
@@ -1978,6 +1988,13 @@ async function runTests() {
         }),
       };
     }
+    if (u.includes("translate.google.com/translate_tts")) {
+      return {
+        ok: true,
+        status: 200,
+        arrayBuffer: async () => Uint8Array.from([73, 68, 51, 4]).buffer,
+      };
+    }
     return { ok: false, status: 404, json: async () => null };
   };
   waKnowledge.clearKnowledgeCache();
@@ -2065,6 +2082,84 @@ async function runTests() {
 
   if (prevGemKey21 !== undefined) process.env.GEMINI_API_KEY = prevGemKey21;
   globalThis.fetch = prevFetch21;
+
+  // [22] Customer WhatsApp Voice Note Reply Request + 6 AM / 4 PM Dual-Slot Idempotency Guard
+  console.log("\n[22] WhatsApp Voice Note Companion Reply & 6 AM / 4 PM Reel Slot Guard");
+  const prevFetch22 = globalThis.fetch;
+  const prevGem22 = process.env.GEMINI_API_KEY;
+  delete process.env.GEMINI_API_KEY;
+  globalThis.fetch = async (url) => {
+    const u = String(url);
+    if (u.includes("products.json") && !u.includes("wholesale")) {
+      return {
+        ok: true,
+        status: 200,
+        json: async () => ({
+          hd_star1: {
+            id: "hd_star1",
+            name: "LED Warm White Christmas Star",
+            category: "Chirstmas special",
+            price: 149,
+            mrp: 399,
+            hasImage: true,
+            status: "active",
+          },
+        }),
+      };
+    }
+    if (u.includes("translate.google.com/translate_tts")) {
+      return {
+        ok: true,
+        status: 200,
+        arrayBuffer: async () => Uint8Array.from([73, 68, 51, 9]).buffer,
+      };
+    }
+    return { ok: false, status: 404, json: async () => null };
+  };
+  waKnowledge.clearKnowledgeCache();
+
+  const voiceReqRes = await waBot.handleIncomingWhatsAppMessage(
+    {
+      id: "m22_voice_req",
+      from: "919876543288",
+      senderName: "prasanna",
+      text: "Christmas star price voice note anuppu",
+    },
+    { dryRun: true, logChat: false }
+  );
+  const amIst = Date.UTC(2026, 11, 18, 0, 30, 0); // 6:00 AM IST
+  const pmIst = Date.UTC(2026, 11, 18, 10, 30, 0); // 4:00 PM IST
+  const amPostedHistory = [
+    {
+      id: "r_am",
+      candidateKey: "k1",
+      title: "Morning Item",
+      kind: "product",
+      shop: "hot_deals",
+      category: "Gifts",
+      videoUrl: "https://example.com/a.mp4",
+      caption: "a",
+      dryRun: false,
+      createdAt: amIst + 60_000,
+      facebook: { ok: true, id: "fb_am" },
+      instagram: { ok: true, id: "ig_am" },
+    },
+  ];
+  const slotMorningCheck = socialReels.hasReelPostedInCurrentSlot(amPostedHistory, amIst + 30 * 60_000);
+  const slotEveningCheck = socialReels.hasReelPostedInCurrentSlot(amPostedHistory, pmIst);
+
+  check(
+    "Voice note request dispatches WhatsApp audio + morning slot does NOT block 4 PM evening reel slot",
+    voiceReqRes.sendResults.some((r) => r.data?.type === "audio") &&
+      slotMorningCheck.posted === true &&
+      slotMorningCheck.slot === "morning" &&
+      slotEveningCheck.posted === false &&
+      slotEveningCheck.slot === "evening",
+    JSON.stringify({ voiceReqRes, slotMorningCheck, slotEveningCheck })
+  );
+
+  if (prevGem22 !== undefined) process.env.GEMINI_API_KEY = prevGem22;
+  globalThis.fetch = prevFetch22;
 
   sales.setVoiceStorageForTests(null);
   await fs.rm(TMP_DIR, { recursive: true, force: true });

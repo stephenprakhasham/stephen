@@ -1,7 +1,9 @@
 import crypto from "crypto";
+import { synthesizeWhatsAppTamilMp3WithEngine } from "@/lib/audio-mixer";
 import {
   downloadWhatsAppMedia,
   markWhatsAppRead,
+  sendWhatsAppAudio,
   sendWhatsAppButtons,
   sendWhatsAppImage,
   sendWhatsAppList,
@@ -1639,6 +1641,21 @@ const GEMINI_TOOLS = [
           },
         },
       },
+      {
+        name: "send_voice_note",
+        description:
+          "Generate and send a real spoken Tamil/English audio voice note on WhatsApp whenever the customer asks for a voice note, audio message, or speaks in a voice note.",
+        parameters: {
+          type: "OBJECT",
+          properties: {
+            spoken_text: {
+              type: "STRING",
+              description: "Natural conversational Tamil or English speech script (no URLs, markdown stars, or emojis; keep under 450 characters).",
+            },
+          },
+          required: ["spoken_text"],
+        },
+      },
     ],
   },
 ];
@@ -1781,6 +1798,25 @@ async function askGeminiFallback(
     if (name === "handoff_to_human" && ctx) {
       if (ctx.shouldLog) await setBotPaused(ctx.waId, true);
       return { paused: true, staffPhone: STORE_PHONE };
+    }
+
+    if (name === "send_voice_note" && ctx) {
+      const spoken = String(args.spoken_text || "").trim().slice(0, 500);
+      if (!spoken) return { sent: false, reason: "Empty voice script" };
+      const synth = await synthesizeWhatsAppTamilMp3WithEngine(spoken, {
+        speakingRate: 1.04,
+        skipRemainingEnglish: lang === "ta",
+      });
+      if (!synth.buffer) {
+        return { sent: false, reason: "Audio synthesis unavailable" };
+      }
+      const audioRes = await sendWhatsAppAudio(ctx.waId, synth.buffer, ctx.dryRun);
+      ctx.sendResults.push(audioRes);
+      return {
+        sent: Boolean(audioRes.ok),
+        engine: synth.engine,
+        skipped: Boolean(audioRes.skipped),
+      };
     }
 
     return { error: `Unknown tool ${name}` };
@@ -2102,12 +2138,65 @@ const ENQUIRY_AUTO_VOICE_ACTIONS = new Set([
   "ai_fallback",
 ]);
 
+function wantsWhatsAppVoiceReply(rawText: string, hasInboundAudio: boolean): boolean {
+  if (hasInboundAudio) return true;
+  const t = String(rawText || "").trim();
+  if (!t) return false;
+  return (
+    /(voice\s*note|voice\s*message|voice\s*reply|audio\s*(?:note|message|reply)|send\s*voice|voice[-\s]?(?:la|lo)|speak\s*(?:in\s*)?(?:tamil|english)|வாய்ஸ்\s*நோட்|வாய்ஸ்\s*மெசேஜ்|வாய்ஸ்\s*அனுப்பு|வாய்ஸ்ல\s*சொல்லு|ஆடியோ\s*அனுப்பு|பேசி\s*அனுப்பு)/i.test(
+      t
+    )
+  );
+}
+
+function buildVoiceNoteTextFromReply(replyText: string): string {
+  return String(replyText || "")
+    .replace(/https?:\/\/\S+/gi, "")
+    .replace(/[*_`#•🔥🛍️💰🔗📦📲💬🚚💵🔄🛡️🏭🎬🌐📈📞👇📸✨🔎⚠️🎙️🙏✅📅]/gu, " ")
+    .replace(/\s*\([A-Za-z][A-Za-z0-9\s&+.\-/':,]{1,}\)/g, "")
+    .replace(/\n+/g, ". ")
+    .replace(/\s+/g, " ")
+    .trim()
+    .slice(0, 480);
+}
+
 export async function handleIncomingWhatsAppMessage(
   msg: IncomingWhatsAppMessage,
   options: { dryRun?: boolean; logChat?: boolean; forceVoiceEnquiry?: boolean } = {}
 ): Promise<BotHandleResult> {
   const result = await routeIncomingWhatsAppMessage(msg, options);
   const dryRun = Boolean(options.dryRun);
+  const alreadySentAudio = result.sendResults.some(
+    (r) => (r.data as { type?: string } | undefined)?.type === "audio"
+  );
+  const shouldSendVoiceReply =
+    !result.duplicate &&
+    !result.botPaused &&
+    result.action !== "opted_out" &&
+    result.action !== "suppressed_opted_out" &&
+    !isBotAdminPhone(msg.from) &&
+    Boolean(result.replyText) &&
+    !alreadySentAudio &&
+    wantsWhatsAppVoiceReply(msg.text || "", Boolean(msg.audio));
+
+  if (shouldSendVoiceReply) {
+    const spokenScript = buildVoiceNoteTextFromReply(result.replyText || "");
+    if (spokenScript) {
+      const replyHasTamil = /[\u0B80-\u0BFF]/.test(spokenScript);
+      const synth = await synthesizeWhatsAppTamilMp3WithEngine(spokenScript, {
+        speakingRate: 1.04,
+        skipRemainingEnglish: replyHasTamil,
+      }).catch(() => ({ buffer: null, engine: "none" as const }));
+      if (synth.buffer) {
+        const audioRes = await sendWhatsAppAudio(msg.from, synth.buffer, dryRun).catch((err) => ({
+          ok: false,
+          reason: err instanceof Error ? err.message : "Audio send failed",
+        }));
+        result.sendResults.push(audioRes);
+      }
+    }
+  }
+
   if (
     (!dryRun || options.forceVoiceEnquiry) &&
     !isBotAdminPhone(msg.from) &&

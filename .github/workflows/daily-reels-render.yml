@@ -2,8 +2,10 @@ name: YAGA Daily 6AM Reels Pro Renderer
 
 on:
   schedule:
-    # 00:10 UTC = 05:40 AM IST & 10:10 UTC = 03:40 PM IST (fallback prepare for 6 AM & 4 PM)
-    - cron: "10 0,10 * * *"
+    # 00:05 UTC = 05:35 AM IST & 10:05 UTC = 03:35 PM IST -> prepare & stitch Pro MP4 ahead of publish
+    - cron: "5 0,10 * * *"
+    # 00:30 UTC = 06:00 AM IST & 10:30 UTC = 04:00 PM IST -> self-healing backup publish (--if-due prevents duplicates)
+    - cron: "30 0,10 * * *"
   workflow_dispatch:
     inputs:
       mode:
@@ -66,8 +68,15 @@ jobs:
           WHATSAPP_PHONE_NUMBER_ID: ${{ secrets.WHATSAPP_PHONE_NUMBER_ID }}
           WHATSAPP_GRAPH_VERSION: ${{ secrets.WHATSAPP_GRAPH_VERSION }}
         run: |
-          MODE="${{ github.event.inputs.mode || 'prepare' }}"
+          MODE="${{ github.event.inputs.mode }}"
           FLAGS=""
-          if [ "$MODE" = "dry_run" ]; then FLAGS="--dry-run"; fi
-          if [ "$MODE" = "publish" ]; then FLAGS="--publish"; fi
+          if [ -z "$MODE" ]; then
+            if [ "${{ github.event.schedule }}" = "30 0,10 * * *" ]; then
+              FLAGS="--publish --if-due"
+            fi
+          elif [ "$MODE" = "dry_run" ]; then
+            FLAGS="--dry-run"
+          elif [ "$MODE" = "publish" ]; then
+            FLAGS="--publish"
+          fi
           node reel-studio/render-reel.mjs $FLAGS

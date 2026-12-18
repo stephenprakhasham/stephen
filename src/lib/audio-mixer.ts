@@ -585,8 +585,11 @@ function convertToNativeTamilSpeechText(
   return out.trim();
 }
 
-function normalizeTamilSpeechText(raw: string): string {
-  return convertToNativeTamilSpeechText(raw);
+function normalizeTamilSpeechText(
+  raw: string,
+  options: { skipRemainingEnglish?: boolean } = {}
+): string {
+  return convertToNativeTamilSpeechText(raw, options);
 }
 
 function splitBilingualSpeechSegments(
@@ -1057,7 +1060,13 @@ export async function synthesizeFastTamilSpeechDataUri(
  */
 export async function synthesizeWhatsAppTamilMp3WithEngine(
   text: string,
-  options: { voice?: TamilNeuralVoiceName; rate?: string; skipNeural?: boolean } = {}
+  options: {
+    voice?: TamilNeuralVoiceName;
+    rate?: string;
+    skipNeural?: boolean;
+    speakingRate?: number;
+    skipRemainingEnglish?: boolean;
+  } = {}
 ): Promise<{
   buffer: Buffer | null;
   engine: "google_chirp3_hd" | "edge_neural" | "translate_tts" | "none";
@@ -1072,19 +1081,24 @@ export async function synthesizeWhatsAppTamilMp3WithEngine(
         : process.env.GOOGLE_CHIRP3_TAMIL_VOICE?.trim() || "ta-IN-Chirp3-HD-Aoede";
     const chirp = await synthesizeGoogleChirp3TamilMp3(clean, {
       voiceName: chirpVoice,
-      speakingRate: 1.08,
+      speakingRate: options.speakingRate ?? 1.08,
+      skipRemainingEnglish: options.skipRemainingEnglish,
     });
     if (chirp) return { buffer: chirp, engine: "google_chirp3_hd" };
 
     const neural = await synthesizeEdgeNeuralTamilMp3(
       clean,
       options.voice || "ta-IN-PallaviNeural",
-      options.rate || "+18%"
+      options.rate || "+18%",
+      8500,
+      Boolean(options.skipRemainingEnglish)
     );
     if (neural) return { buffer: neural, engine: "edge_neural" };
   }
 
-  const normalized = normalizeTamilSpeechText(clean);
+  const normalized = normalizeTamilSpeechText(clean, {
+    skipRemainingEnglish: options.skipRemainingEnglish,
+  });
   if (!normalized) return { buffer: null, engine: "none" };
 
   try {

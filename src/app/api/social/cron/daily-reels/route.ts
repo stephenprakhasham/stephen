@@ -6,6 +6,8 @@ import { synthesizeGoogleChirp3TamilMp3 } from "@/lib/audio-mixer";
 import {
   dispatchGitHubRenderWorkflow,
   getReelsSettings,
+  hasReelPostedInCurrentSlot,
+  listReelHistory,
   runDailyReelsPipeline,
 } from "@/lib/social-reels";
 
@@ -37,6 +39,7 @@ async function handleCron(req: NextRequest) {
 
   const stageParam = req.nextUrl.searchParams.get("stage");
   const dryRun = req.nextUrl.searchParams.get("dryRun") === "1";
+  const ifDue = req.nextUrl.searchParams.get("ifDue") === "1";
 
   if (stageParam === "synthesize-voice" && req.method === "POST") {
     const body = (await req.json().catch(() => null)) as {
@@ -65,6 +68,12 @@ async function handleCron(req: NextRequest) {
 
   if (stageParam === "dispatch-worker") {
     const force = req.nextUrl.searchParams.get("force") === "1";
+    const modeParam = req.nextUrl.searchParams.get("mode");
+    const mode: "prepare" | "dry_run" | "publish" = dryRun
+      ? "dry_run"
+      : modeParam === "publish"
+        ? "publish"
+        : "prepare";
     if (!dryRun && !force) {
       const settings = await getReelsSettings();
       if (!settings.enabled) {
@@ -74,13 +83,18 @@ async function handleCron(req: NextRequest) {
           reason: "Daily Reels Auto-Post is paused in admin settings.",
         });
       }
+      if (ifDue && mode === "publish") {
+        const slotStatus = hasReelPostedInCurrentSlot(await listReelHistory());
+        if (slotStatus.posted) {
+          return NextResponse.json({
+            ok: true,
+            skipped: true,
+            reason: `Already posted for today's ${slotStatus.slot} reel slot.`,
+            slotStatus,
+          });
+        }
+      }
     }
-    const modeParam = req.nextUrl.searchParams.get("mode");
-    const mode: "prepare" | "dry_run" | "publish" = dryRun
-      ? "dry_run"
-      : modeParam === "publish"
-        ? "publish"
-        : "prepare";
     const dis = await dispatchGitHubRenderWorkflow({ mode });
     return NextResponse.json(dis, { status: dis.ok ? 200 : 500 });
   }
@@ -97,6 +111,7 @@ async function handleCron(req: NextRequest) {
     stage,
     dryRun,
     trigger: "cron",
+    ifDue,
   });
 
   return NextResponse.json(result, { status: result.ok ? 200 : 500 });
