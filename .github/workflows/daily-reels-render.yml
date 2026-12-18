@@ -2,10 +2,11 @@ name: YAGA Daily 6AM Reels Pro Renderer
 
 on:
   schedule:
-    # 00:05 UTC = 05:35 AM IST & 10:05 UTC = 03:35 PM IST -> prepare & stitch Pro MP4 ahead of publish
-    - cron: "5 0,10 * * *"
-    # 00:30 UTC = 06:00 AM IST & 10:30 UTC = 04:00 PM IST -> self-healing backup publish (--if-due prevents duplicates)
-    - cron: "30 0,10 * * *"
+    # Off-peak minutes avoid GitHub's :00/:30 queue drops:
+    # 23:17 UTC = 04:47 AM IST & 09:17 UTC = 02:47 PM IST -> render & stitch Pro MP4 ahead of 6 AM / 4 PM
+    - cron: "17 23,9 * * *"
+    # 00:37 UTC = 06:07 AM IST & 10:37 UTC = 04:07 PM IST -> self-healing backup publish (--if-due prevents duplicates)
+    - cron: "37 0,10 * * *"
   workflow_dispatch:
     inputs:
       mode:
@@ -71,7 +72,7 @@ jobs:
           MODE="${{ github.event.inputs.mode }}"
           FLAGS=""
           if [ -z "$MODE" ]; then
-            if [ "${{ github.event.schedule }}" = "30 0,10 * * *" ]; then
+            if [ "${{ github.event.schedule }}" = "37 0,10 * * *" ]; then
               FLAGS="--publish --if-due"
             fi
           elif [ "$MODE" = "dry_run" ]; then

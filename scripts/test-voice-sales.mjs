@@ -2158,6 +2158,44 @@ async function runTests() {
     JSON.stringify({ voiceReqRes, slotMorningCheck, slotEveningCheck })
   );
 
+  // [23] Hourly Reels Slot Watchdog auto-recovery verification
+  console.log("\n[23] Daily Reels Hourly Watchdog Auto-Recovery");
+  const missedEveningMs = Date.UTC(2026, 11, 18, 11, 0, 0); // 4:30 PM IST (after 4:15 PM cutoff)
+  const watchdogDryMiss = await socialReels.runReelsSlotWatchdog({
+    dryRun: true,
+    nowMs: missedEveningMs,
+  });
+  let watchdogDispatchCalls = 0;
+  const prevFetch23 = globalThis.fetch;
+  globalThis.fetch = async (url) => {
+    const u = String(url);
+    if (u.includes("marketing/reelsHistory") || u.includes("marketing/reelsConfig")) {
+      return {
+        ok: true,
+        status: 200,
+        json: async () => (u.includes("reelsConfig") ? { enabled: true } : {}),
+      };
+    }
+    return { ok: true, status: 200, json: async () => null };
+  };
+  const watchdogLiveMiss = await socialReels.runReelsSlotWatchdog({
+    dryRun: false,
+    nowMs: missedEveningMs,
+    dispatchFn: async () => {
+      watchdogDispatchCalls += 1;
+      return { ok: true, reason: "dispatched" };
+    },
+  });
+  globalThis.fetch = prevFetch23;
+  check(
+    "Reels Watchdog triggers auto-recovery dispatch after missed 4:15 PM IST cutoff",
+    watchdogDryMiss.action === "recovery_dispatched" &&
+      watchdogDryMiss.slot === "evening" &&
+      watchdogLiveMiss.action === "recovery_dispatched" &&
+      watchdogDispatchCalls === 1,
+    JSON.stringify({ watchdogDryMiss, watchdogLiveMiss, watchdogDispatchCalls })
+  );
+
   if (prevGem22 !== undefined) process.env.GEMINI_API_KEY = prevGem22;
   globalThis.fetch = prevFetch22;
 

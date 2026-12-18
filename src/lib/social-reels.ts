@@ -1668,6 +1668,91 @@ export function hasReelPostedInCurrentSlot(
   };
 }
 
+/**
+ * Hourly self-healing watchdog invoked alongside `/api/whatsapp/cron/morning` (which runs
+ * reliably every hour via cron-job.org). If a scheduled 6:00 AM or 4:00 PM IST Reel is missed
+ * (>15 mins past slot start) or has an un-finalized IG container, it auto-finalizes or
+ * dispatches the GitHub Pro recovery publish and alerts the owner on WhatsApp.
+ */
+export async function runReelsSlotWatchdog(
+  options: { dryRun?: boolean; nowMs?: number; dispatchFn?: (mode: "publish" | "prepare" | "dry_run") => Promise<{ ok: boolean; reason?: string }> } = {}
+): Promise<{
+  checked: boolean;
+  action: "already_posted" | "outside_recovery_window" | "paused" | "cooldown" | "ig_finalized" | "recovery_dispatched" | "dispatch_failed";
+  slot?: string;
+  detail?: string;
+}> {
+  const dryRun = Boolean(options.dryRun);
+  const nowMs = options.nowMs ?? Date.now();
+  const settings = await getReelsSettings();
+  if (!settings.enabled && !dryRun) {
+    return { checked: true, action: "paused" };
+  }
+
+  const istNow = new Date(nowMs + 330 * 60 * 1000);
+  const istMins = istNow.getUTCHours() * 60 + istNow.getUTCMinutes();
+  const inMorningRecovery = istMins >= 6 * 60 + 15 && istMins < 12 * 60;
+  const inEveningRecovery = istMins >= 16 * 60 + 15 && istMins < 22 * 60;
+  const slot = inMorningRecovery ? "morning" : inEveningRecovery ? "evening" : "off_slot";
+  if (slot === "off_slot") {
+    return { checked: true, action: "outside_recovery_window", slot };
+  }
+
+  // First finalize any lingering IN_PROGRESS IG container
+  const pendingIg = await getPendingInstagramReel().catch(() => null);
+  if (pendingIg && nowMs - Number(pendingIg.createdAt || 0) >= 60_000) {
+    const fin = await finalizePendingInstagramReel({ dryRun }).catch(() => null);
+    if (fin?.ok && !fin.skipped) {
+      return { checked: true, action: "ig_finalized", slot, detail: fin.containerId };
+    }
+  }
+
+  const history = await listReelHistory();
+  const slotStatus = hasReelPostedInCurrentSlot(history, nowMs);
+  if (slotStatus.posted) {
+    return { checked: true, action: "already_posted", slot };
+  }
+
+  const lastRecoveryAt = !dryRun
+    ? await rtdbGet<number>("marketing/reelsAutoRecoveryAt").catch(() => null)
+    : null;
+  if (lastRecoveryAt && nowMs - Number(lastRecoveryAt) < 20 * 60 * 1000) {
+    return { checked: true, action: "cooldown", slot };
+  }
+
+  if (dryRun) {
+    return {
+      checked: true,
+      action: "recovery_dispatched",
+      slot,
+      detail: "dryRun: would dispatch publish recovery worker",
+    };
+  }
+
+  await rtdbSet("marketing/reelsAutoRecoveryAt", nowMs).catch(() => null);
+  const dispatchImpl = options.dispatchFn || ((m: "publish" | "prepare" | "dry_run") => dispatchGitHubRenderWorkflow({ mode: m }));
+  const dis = await dispatchImpl("publish").catch((err) => ({
+    ok: false,
+    reason: err instanceof Error ? err.message : "Dispatch exception",
+  }));
+
+  const rawOwner = String(settings.ownerPhone || "917406624874").replace(/\D/g, "");
+  const ownerWa = rawOwner.length === 10 ? `91${rawOwner}` : rawOwner;
+  if (ownerWa) {
+    const alertText = dis.ok
+      ? `🛡️ *YAGA Auto-Reels Watchdog (${slot.toUpperCase()})*\nScheduled Reel was not posted by ${slot === "morning" ? "6:15 AM" : "4:15 PM"} IST, so backup Pro Renderer + Publisher was automatically triggered.`
+      : `⚠️ *YAGA Auto-Reels Alert (${slot.toUpperCase()})*\nScheduled Reel missed AND auto-recovery dispatch failed: ${dis.reason || "Check GitHub/cron-job.org tokens"}.`;
+    await sendWhatsAppText(ownerWa, alertText, dryRun).catch(() => null);
+  }
+
+  return {
+    checked: true,
+    action: dis.ok ? "recovery_dispatched" : "dispatch_failed",
+    slot,
+    detail: dis.reason,
+  };
+}
+
 export async function runDailyReelsPipeline(
   options: {
     stage?: "prepare" | "stitch" | "publish" | "ig-finalize" | "all";
