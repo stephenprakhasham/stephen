@@ -1896,7 +1896,15 @@ async function askGeminiFallback(
 }
 
 export interface VoiceUnderstandingResult {
-  intent: "add_rule" | "list_rules" | "edit_rule" | "delete_rule" | "business_report" | "test_query" | "unclear";
+  intent:
+    | "question"
+    | "add_rule"
+    | "list_rules"
+    | "edit_rule"
+    | "delete_rule"
+    | "business_report"
+    | "test_query"
+    | "unclear";
   transcript: string;
   ruleText?: string;
   reportTopic?: OwnerReportTopic;
@@ -1904,7 +1912,201 @@ export interface VoiceUnderstandingResult {
   editIndex?: number;
 }
 
-/** Uses Gemini multimodal audio input to transcribe Tamil/Hindi/English voice notes and extract owner instructions. */
+function hasExplicitRuleSaveDirective(text: string): boolean {
+  const clean = String(text || "").trim();
+  if (!clean) return false;
+  return (
+    /^(?:#rule|#add|#instruction|#train)\b/i.test(clean) ||
+    /\b(?:add\s+(?:a\s+|new\s+)?(?:bot\s+)?rule|save\s+(?:this\s+|as\s+(?:a\s+)?)?(?:rule|instruction)|create\s+(?:a\s+)?rule|new\s+bot\s+rule|remember\s+(?:this|that)\s+for\s+customers|tell\s+customers\s+to)\b/i.test(
+      clean
+    ) ||
+    /(புது\s*ரூல்|ரூல்\s*(?:சேர்|ஆட்|போடு)|ரூலா\s*(?:சேர்|சேவ்)|இன்ஸ்ட்ரக்ஷன்\s*(?:சேர்|சேவ்|ஆட்)|இனிமேல்\s*கஸ்டமர|கஸ்டமர்களுக்கு\s*(?:இப்படி\s*)?சொல்லு|ஞாபகம்\s*வச்சுக்கோ)/.test(
+      clean
+    )
+  );
+}
+
+function isLikelyQuestionOrChatForOwner(text: string): boolean {
+  const clean = String(text || "").trim();
+  if (!clean) return false;
+  if (hasExplicitRuleSaveDirective(clean)) return false;
+  if (/\?/.test(clean)) return true;
+  if (
+    /\b(?:what|why|how|where|when|which|who|explain|tell\s+me|describe|meaning|does|is\s+it|can\s+we|can\s+i|check|price|rate|stock|available|hi|hello|vanakkam)\b/i.test(
+      clean
+    )
+  ) {
+    return true;
+  }
+  if (
+    /(என்ன|எதுக்கு|ஏன்|எப்படி|எவ்வளவு|எப்ப|எங்க|யார்|இருக்கா|இருக்கு|கிடைக்குமா|முடியுமா|சொல்லுங்க|சொல்லு|விளக்கு|பத்தி|அர்த்தம்|வணக்கம்|ஹலோ|அது என்ன|இது என்ன)/.test(
+      clean
+    )
+  ) {
+    return true;
+  }
+  if (
+    /\b(?:ai\s*brain|learning\s*queue|knowledge\s*base|bulk\s*broadcast|admin\s*panel|meta\s*template|ctwa|sandbox)\b/i.test(
+      clean
+    )
+  ) {
+    return true;
+  }
+  return false;
+}
+
+function isOwnerPlatformQuestion(text: string): boolean {
+  const clean = String(text || "").trim();
+  if (!clean || hasExplicitRuleSaveDirective(clean) || clean.startsWith("#")) return false;
+  return (
+    /\b(?:ai\s*brain|ai\s*v2|learning\s*queue|knowledge\s*base|bulk\s*broadcast|broadcast\s*(?:tab|panel|bucket|feature)|ctwa\s*72|meta\s*templates?|admin\s*panel|bot\s*rules?|voice\s*instruction|feature\s*flags?|sandbox|handoff\s*tickets?|reels?\s*auto[-\s]*post|ai_admin_writes|yaga\s*ai)\b/i.test(
+      clean
+    ) ||
+    /(அட்மின்\s*பேனல்|ஏஐ\s*பிரெயின்|பிரெயின்|லெர்னிங்\s*க்யூ|பல்க்\s*பிராட்காஸ்ட்|வாய்ஸ்\s*இன்ஸ்ட்ரக்ஷன்)/.test(
+      clean
+    )
+  );
+}
+
+function isOwnerNaturalReportQuestion(text: string): OwnerReportTopic | null {
+  const clean = String(text || "").trim();
+  if (!clean || clean.startsWith("#") || isOwnerPlatformQuestion(clean)) return null;
+  const asksTodayOrSummary =
+    /\b(?:today'?s?|daily|business|sales|revenue)\s*(?:report|summary|status|stats|count)\b/i.test(clean) ||
+    /(இன்றைய|இன்னைக்கு).*(சேல்ஸ்|வியாபாரம்|ரிப்போர்ட்|ஸ்டேட்டஸ்|ஆர்டர்)/.test(clean);
+  if (asksTodayOrSummary) return "summary";
+
+  if (
+    /\b(?:how\s+many|pending|today'?s?|recent|list)\s+(?:cod\s+)?orders?\b/i.test(clean) ||
+    /(?:pending|எத்தனை|இன்னைக்கு).*(?:ஆர்டர்|cod)/.test(clean)
+  ) {
+    return "orders";
+  }
+  if (
+    /\b(?:how\s+many|hot|warm|today'?s?|recent|list)\s+leads?\b/i.test(clean) ||
+    /(?:எத்தனை|இன்னைக்கு).*லீட்ஸ்?/.test(clean)
+  ) {
+    return "leads";
+  }
+  if (/\b(?:low\s*stock|stock\s*(?:status|alert|count))\b/i.test(clean)) {
+    return "stock";
+  }
+  return null;
+}
+
+const YAGA_OWNER_PLATFORM_REFERENCE = `
+YAGA GROUP Platform & Admin Panel Modules (Exact Live Facts):
+1. 🧠 AI Brain (Admin Panel -> AI Brain tab, powered by YAGA AI v2):
+   - Live Feature Flags: AI_INTELLIGENCE_ENABLED (active), AI_LEARNING_ENABLED (active), AI_ADMIN_WRITES_ENABLED (LOCKED OFF for safety so no customer/chat write can change live product prices), AI_MEMORY_RETENTION_DAYS (30 days with automatic PII redaction).
+   - 🧪 Sandbox Tester: Test customer queries like "அது எவ்வளவு?" or "Treams charger warranty?" in dry-run mode without sending live WhatsApp messages, and inspect Intent, Language, Risk Level, Tools Used, and Validator Guards.
+   - 📥 Learning Queue: Automatically collects unanswered questions, missing manufacturer warranties, and customer corrections from chats so Admin can approve and add the verified answer once.
+   - 📚 Versioned Knowledge Base: Approved FAQs (v1, v2, etc.) with division targeting (Hot Deals / Wholesale / Mobiles / Jewellery / Digital), Tamil/Tanglish aliases, effective/expiry dates, and 1-click rollback.
+   - 🎫 Human Handoffs & Phase 4 Proposals: View escalated customer support tickets and preview audited before/after price/stock change proposals safely.
+2. 📢 Bulk Broadcast (Admin Panel -> Bulk Broadcast tab):
+   - 3 Compliance Buckets to avoid Meta #131047 error:
+     * Bucket 1 (0–24h Active Responders): Free-form text + image + Tamil MP3 voice note (1,000/mo Service free, then ₹0.115/msg + GST).
+     * Bucket 2 (24–72h CTWA Meta Ad Leads): Approved Meta Template at ₹0 inside the 72h Free Entry Point.
+     * Bucket 3 (>72h Old Orders & CSV/VCF Contacts): Approved Meta Marketing/Utility Templates (₹0.8631 Marketing / ₹0.1150 Utility + 18% GST). Shows exact pre-send Est. Cost (₹) and saves reusable Contact Lists.
+3. 💬 WhatsApp CRM & Bot Rules:
+   - #report / #orders / #leads / #stock for live Executive BI, #rule <text> / #list / #edit / #pause / #delete to manage custom instructions.
+   - Voice notes from whitelisted owner numbers now answer questions intelligently (both Text & Tamil Voice Note reply!) and ONLY save Bot Rules when explicitly asked to add/save a rule.
+4. 🤖 2x Daily Auto-Reels (6:00 AM & 4:00 PM IST): Auto-renders Cinema V5 reels with Tamil voiceover and posts to Instagram, Facebook Page, and forwards MP4 to Owner WhatsApp.
+`.trim();
+
+function buildOwnerPlatformDeterministicAnswer(text: string, lang: Lang): string {
+  const q = text.toLowerCase();
+  const isTa = lang === "ta" || /[\u0B80-\u0BFF]/.test(text);
+
+  if (/\b(?:ai\s*brain|ai\s*v2|learning\s*queue|knowledge\s*base|sandbox|feature\s*flag)\b/.test(q) || /(ஏஐ\s*பிரெயின்|பிரெயின்)/.test(text)) {
+    return isTa
+      ? `🧠 *Admin Panel-ல் உள்ள AI Brain என்றால் என்ன?*\n\nஇது நம் WhatsApp AI பாட்டின் **அறிவு மற்றும் பாதுகாப்பு கட்டுப்பாட்டு மையம் (YAGA AI v2 Control Center)** ஆகும். இதில் 5 முக்கிய வசதிகள் உள்ளன:\n\n` +
+        `1️⃣ *Live Status & Safety Flags:* AI v2 On-ஆ உள்ளதா, 30-நாள் Customer Memory & Price Protection Lock (` +
+        "`AI_ADMIN_WRITES_ENABLED=OFF`" +
+        `) நிலையைக் காட்டும்.\n` +
+        `2️⃣ *🧪 Sandbox Tester:* கஸ்டமர்களுக்கு மெசேஜ் அனுப்பாமலேயே *"அது எவ்வளவு?"*, *"Warranty இருக்கா?"* போன்ற கேள்விகளை நீங்கள் டெஸ்ட் செய்து பாட் எப்படி பதில் தருகிறது என்று பார்க்கலாம்.\n` +
+        `3️⃣ *📥 Learning Queue:* கஸ்டமர் கேட்ட கேள்விக்குத் தரவுத்தளத்தில் தகவல் இல்லையென்றால் (உதா: Warranty விவரம்), அது தானாக இங்கே சேரும் — நீங்கள் ஒருமுறை பதில் சேர்த்தால் போதும், இனி அந்தக் கேள்விக்குப் பாட் சரியாகப் பதில் சொல்லும்!\n` +
+        `4️⃣ *📚 Versioned Knowledge Base:* Delivery, COD, GST, Digital Nexus போன்ற FAQ-களை தமிழ்/English-ல் சேமித்து, பழைய Offer முடிந்தால் auto-expire செய்யலாம்.\n` +
+        `5️⃣ *🎫 Handoffs & Proposals:* Staff உதவி கேட்ட டிக்கெட்டுகள் மற்றும் Price/Stock மாற்ற Proposals இங்கே இருக்கும்.\n\n` +
+        `🔗 பார்க்க: https://yagagroup.vercel.app/yaga-hot-deals (Admin → AI Brain)`
+      : `🧠 *What is AI Brain in the Admin Panel?*\n\nIt is the **control & training center for YAGA AI v2**:\n` +
+        `1. *Live Guardrails:* Shows active flags (30-day memory, anti-hallucination guard, price-write safety lock).\n` +
+        `2. *🧪 Sandbox Tester:* Dry-test customer queries without messaging live users.\n` +
+        `3. *📥 Learning Queue:* Captures unanswered questions, missing warranties & corrections for 1-click admin approval.\n` +
+        `4. *📚 Versioned Knowledge Base:* Publish Tamil/English FAQs with version history & expiry dates.\n` +
+        `5. *🎫 Human Handoffs:* Tracks escalations needing staff follow-up.\n\n` +
+        `🔗 https://yagagroup.vercel.app/yaga-hot-deals (Admin → AI Brain)`;
+  }
+
+  if (/\b(?:bulk\s*broadcast|broadcast|ctwa|meta\s*template)\b/.test(q) || /(பல்க்\s*பிராட்காஸ்ட்)/.test(text)) {
+    return isTa
+      ? `📢 *Bulk Broadcast Tab:*\nWhatsApp கஸ்டமர்களை 3 பாதுகாப்பான பிரிவுகளாகப் பிரித்து மெசேஜ் அனுப்பும் வசதி:\n• *0–24h Active:* Free-form Text + Photo + Tamil Voice Note (1,000/mo ₹0)\n• *24–72h Ad Leads (CTWA):* Meta Template ₹0-ல் Follow-up\n• *>72h & CSV Contacts:* Approved Meta Templates (அனுப்புவதற்கு முன்பே Est. Cost ₹ காட்டும்).`
+      : `📢 *Bulk Broadcast Tab:*\nSplits contacts into 3 Meta-compliant buckets: 0–24h Free-form + Voice, 24–72h CTWA Ad Leads (₹0 Template), and >72h / CSV Contacts (Approved Meta Templates with pre-send cost preview).`;
+  }
+
+  return isTa
+    ? `🛠️ *YAGA Admin & AI System சுருக்கம்:*\n• *🧠 AI Brain:* YAGA AI v2 Sandbox, Learning Queue, Versioned Knowledge Base & Safety Guardrails.\n• *📢 Bulk Broadcast:* 0–24h Free/Voice, 24–72h CTWA (₹0) & CSV Approved Templates.\n• *💬 Bot Rules & BI:* \`#report\`, \`#orders\`, \`#leads\`, \`#stock\`, \`#rule <text>\` அல்லது சாதாரணமாக வாய்ஸ்/டெக்ஸ்ட் கேள்வி கேட்கலாம்.\n• *🎬 Reels Auto-Post:* தினமும் காலை 6:00 AM & மாலை 4:00 PM IST.\n\nஎந்தப் பகுதியைப் பற்றி விரிவாகத் தெரிய வேண்டும் என்று கேளுங்கள்!`
+    : `🛠️ *YAGA Admin & AI System Overview:*\n• *🧠 AI Brain:* YAGA AI v2 Sandbox, Learning Queue, Knowledge Base & Guardrails.\n• *📢 Bulk Broadcast:* 0–24h Free/Voice, 24–72h CTWA (₹0), and CSV Approved Templates.\n• *💬 Bot Rules & BI:* Ask questions naturally or use \`#report\`, \`#orders\`, \`#leads\`, \`#stock\`, \`#rule <text>\`.\n• *🎬 Reels Auto-Post:* Daily 6:00 AM & 4:00 PM IST.`;
+}
+
+async function answerOwnerPlatformQuestion(
+  text: string,
+  lang: Lang,
+  dryRun: boolean
+): Promise<string> {
+  const apiKey = process.env.GEMINI_API_KEY?.trim();
+  if (!apiKey || dryRun) {
+    return buildOwnerPlatformDeterministicAnswer(text, lang);
+  }
+  const prefersTamil = lang === "ta" || /[\u0B80-\u0BFF]/.test(text);
+  const prompt = [
+    "You are YAGA GROUP's intelligent Owner Technical Assistant answering the business owner on WhatsApp.",
+    prefersTamil
+      ? "Reply in clear, natural conversational Tamil (keep exact English UI tab names like 'AI Brain', 'Learning Queue', 'Bulk Broadcast', 'Sandbox' clean and easy to read — no awkward brackets repeating words)."
+      : "Reply clearly and concisely in English.",
+    "Answer ONLY the owner's actual question accurately using the verified system documentation below. Use bullet points and practical clarity (max 1100 chars).",
+    "",
+    YAGA_OWNER_PLATFORM_REFERENCE,
+    "",
+    `Owner's question: ${text}`,
+  ].join("\n");
+
+  const preferred = process.env.GEMINI_MODEL?.trim();
+  const models = preferred
+    ? [preferred, "gemini-2.5-flash-lite", "gemini-flash-lite-latest", "gemini-2.5-flash"]
+    : ["gemini-2.5-flash-lite", "gemini-flash-lite-latest", "gemini-2.5-flash"];
+
+  for (const model of models) {
+    try {
+      const res = await fetch(
+        `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent?key=${encodeURIComponent(apiKey)}`,
+        {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          signal: AbortSignal.timeout(8000),
+          body: JSON.stringify({
+            contents: [{ role: "user", parts: [{ text: prompt }] }],
+            generationConfig: { temperature: 0.25, maxOutputTokens: 520 },
+          }),
+        }
+      );
+      if (!res.ok) continue;
+      const data = (await res.json()) as {
+        candidates?: Array<{ content?: { parts?: GeminiPart[] } }>;
+      };
+      const out = (data.candidates?.[0]?.content?.parts || [])
+        .filter((p) => !p.thought && typeof p.text === "string")
+        .map((p) => p.text)
+        .join("")
+        .trim();
+      if (out) return out.slice(0, 1400);
+    } catch {
+      // try next fallback model
+    }
+  }
+  return buildOwnerPlatformDeterministicAnswer(text, lang);
+}
+
+/** Uses Gemini multimodal audio input to transcribe Tamil/Hindi/English voice notes and classify owner questions vs explicit rules. */
 export async function understandVoiceWithGemini(options: {
   base64: string;
   mimeType: string;
@@ -1916,7 +2118,7 @@ export async function understandVoiceWithGemini(options: {
 
   const cleanMime = (options.mimeType || "audio/ogg").split(";")[0].trim() || "audio/ogg";
   const domainVocabulary =
-    "YAGA GROUP, Yaga's Mart, Yaga Wholesale, YagaDigiNexus, Yaga Mobiles, Gold & Fashion, WhatsApp API Bot, Owner BI, AI Reels, Posters, Google Ads, SEO, Meta Ads, Bangles, Chargers, Neckbands, Earbuds, Cash on Delivery (COD), Sendurai, Dindigul";
+    "YAGA GROUP, Yaga's Mart, Yaga Wholesale, YagaDigiNexus, Yaga Mobiles, Gold & Fashion, Admin Panel, AI Brain, Learning Queue, Bulk Broadcast, WhatsApp API Bot, Owner BI, AI Reels, Posters, Google Ads, SEO, Meta Ads, Bangles, Chargers, Neckbands, Earbuds, Cash on Delivery (COD), Sendurai, Dindigul";
   const customerVoicePrompt =
     options.preferredLang === "en"
       ? `Listen carefully to this customer voice query about ${domainVocabulary}.
@@ -1928,29 +2130,28 @@ Listen carefully to this Tamil (ta-IN) or Tamil+English mixed voice query about 
 RULES:
 1. Write all spoken Tamil words STRICTLY in clean pure TAMIL SCRIPT (தமிழ் எழுத்து).
 2. NEVER write Tamil words in English letters (like 'vanakkam', 'evlo', 'kataikka') and NEVER use IPA/IAST diacritics or Malayalam/Hindi/Telugu scripts.
-3. Keep only genuine English product/brand/tech words (e.g., WhatsApp API Bot, Reels, Google Ads, SEO, COD, Charger, Bangles, Website, Owner BI) in clean English.
+3. Keep only genuine English product/brand/tech words (e.g., WhatsApp API Bot, AI Brain, Admin Panel, Reels, Google Ads, SEO, COD, Charger, Bangles, Website, Owner BI) in clean English.
 4. If the clip is silent or has only background noise, return { "transcript": "" }. NEVER invent words.
 Return ONLY valid JSON: { "transcript": "exact spoken query in Tamil script" }.`;
 
   const instructionPrompt = options.isOwner
     ? `You are processing a WhatsApp voice message sent by the business owner of YAGA GROUP (+91 7406624874).
-The owner may speak in Tamil, English, Hindi, or mixed Tanglish/Hinglish.
+The owner may speak in Tamil, English, Hindi, or mixed Tanglish/Hinglish. Write Tamil speech cleanly in Tamil script (keeping genuine English tech/product words like AI Brain, Admin Panel, Bulk Broadcast, Charger in English).
 Listen carefully and return ONLY valid JSON with these keys:
 {
-  "intent": "add_rule" | "list_rules" | "edit_rule" | "delete_rule" | "business_report" | "unclear",
+  "intent": "question" | "business_report" | "add_rule" | "list_rules" | "edit_rule" | "delete_rule" | "unclear",
   "transcript": "accurate word-for-word transcription in the spoken language",
-  "ruleText": "clean, concise instruction sentence that the WhatsApp customer bot must obey in future replies (translate Tamil/Hindi clearly or keep key Tamil/English terms, email, prices, timings)",
+  "ruleText": "ONLY filled when intent is add_rule or edit_rule; otherwise empty string",
   "reportTopic": "summary" | "orders" | "leads" | "stock" | null,
   "editIndex": number or null,
   "deleteIndex": number or null
 }
-Rules:
+CRITICAL RULES:
 1. If there is only silence, background noise, or no clear spoken words, return intent="unclear", transcript="", ruleText="". NEVER invent speech.
-2. If the owner asks for live business status, today's sales/revenue, pending COD orders, customer leads, or low stock/inventory, return intent="business_report" and set reportTopic to "orders", "leads", "stock", or "summary".
-3. If the owner explicitly asks to view/list saved rules, return intent="list_rules".
-4. If the owner asks to delete rule number N, return intent="delete_rule" with deleteIndex=N.
-5. If the owner asks to edit rule number N, return intent="edit_rule" with editIndex=N and ruleText set to the new rule.
-6. For any spoken business instruction, store policy, email, delivery note, holiday, discount, price note, or guidance to remember, return intent="add_rule" with ruleText cleanly summarizing what the bot should follow.`
+2. intent="question" (DEFAULT for ALL questions & enquiries): Whenever the owner asks a question ("அது என்ன?", "AI Brain என்றால் என்ன?", "Admin panel-ல ... இருக்கு அது என்ன?", "What is...?", "How does...?", "Why...?"), asks about products/prices/stock/delivery/digital services, greets, or tests the bot, you MUST return intent="question". NEVER save a question as add_rule!
+3. intent="business_report": When the owner asks for live store metrics, today's sales/revenue, pending COD orders, customer leads, or low stock/inventory, return intent="business_report" and set reportTopic ("orders"|"leads"|"stock"|"summary").
+4. intent="list_rules" / "delete_rule" / "edit_rule": Only when explicitly asking to view, delete rule N, or edit rule N.
+5. intent="add_rule": STRICTLY ONLY when the owner explicitly gives a permanent store instruction/policy to save for customer bot replies (e.g., "Add a rule...", "Save instruction...", "புது ரூல் சேர்...", "இனிமேல் கஸ்டமருக்கு இப்படி சொல்லு...", or an unambiguous declarative policy statement with NO question like "Sunday shop open 10am to 6pm and email support@yagagroup.in").`
     : customerVoicePrompt;
 
   const preferred = process.env.GEMINI_MODEL?.trim();
@@ -2003,10 +2204,20 @@ Rules:
           transcript,
         };
       }
+      let resolvedIntent: VoiceUnderstandingResult["intent"] =
+        parsed.intent || (transcript ? "question" : "unclear");
+      if (resolvedIntent === "add_rule" && isLikelyQuestionOrChatForOwner(transcript)) {
+        resolvedIntent = "question";
+      }
       return {
-        intent: parsed.intent || (transcript ? "add_rule" : "unclear"),
+        intent: resolvedIntent,
         transcript,
-        ruleText: parsed.ruleText ? String(parsed.ruleText).trim() : transcript,
+        ruleText:
+          resolvedIntent === "add_rule" || resolvedIntent === "edit_rule"
+            ? parsed.ruleText
+              ? String(parsed.ruleText).trim()
+              : transcript
+            : undefined,
         reportTopic: parsed.reportTopic || undefined,
         editIndex: typeof parsed.editIndex === "number" ? parsed.editIndex : undefined,
         deleteIndex: typeof parsed.deleteIndex === "number" ? parsed.deleteIndex : undefined,
@@ -2178,7 +2389,7 @@ export async function handleIncomingWhatsAppMessage(
     !result.botPaused &&
     result.action !== "opted_out" &&
     result.action !== "suppressed_opted_out" &&
-    !isBotAdminPhone(msg.from) &&
+    !result.action.startsWith("admin_") &&
     Boolean(result.replyText) &&
     !alreadySentAudio &&
     wantsWhatsAppVoiceReply(msg.text || "", Boolean(msg.audio));
@@ -2310,13 +2521,17 @@ async function routeIncomingWhatsAppMessage(
       }
 
       if (isOwner && !inOrderVoiceMode) {
-        await markWhatsAppRead(msg.id, dryRun).catch(() => {});
-        const heard = parsed?.transcript || "";
-        if (shouldLog) {
-          await upsertLeadAndLog(msg, "in", heard ? `[Voice Note] ${heard}` : "[Voice Note]", "customer");
+        const heard = (parsed?.transcript || "").trim();
+        let ownerVoiceIntent = parsed?.intent || (heard ? "question" : "unclear");
+        if (ownerVoiceIntent === "add_rule" && isLikelyQuestionOrChatForOwner(heard)) {
+          ownerVoiceIntent = "question";
         }
 
-        if (!parsed || parsed.intent === "unclear" || !heard) {
+        if (!parsed || ownerVoiceIntent === "unclear" || !heard) {
+          await markWhatsAppRead(msg.id, dryRun).catch(() => {});
+          if (shouldLog) {
+            await upsertLeadAndLog(msg, "in", heard ? `[Voice Note] ${heard}` : "[Voice Note]", "customer");
+          }
           const replyText =
             `🎙️ Could not clearly hear speech in that voice message. Please speak clearly or send \`#rule <your instruction>\`.`;
           sendResults.push(await sendWhatsAppText(waId, replyText, dryRun));
@@ -2324,72 +2539,87 @@ async function routeIncomingWhatsAppMessage(
           return { action: "admin_voice_unclear", replyText, sendResults };
         }
 
-        if (parsed.intent === "business_report") {
-          const topicFlag = parsed.reportTopic && ["orders", "leads", "stock"].includes(parsed.reportTopic)
-            ? `#${parsed.reportTopic}`
-            : "#report";
-          const reportCmd = await tryHandleAdminRuleCommand(waId, topicFlag, dryRun);
-          if (reportCmd.handled) {
-            if (shouldLog) await upsertLeadAndLog(msg, "out", reportCmd.replyText, "bot", reportCmd.action);
-            return { action: reportCmd.action, replyText: reportCmd.replyText, sendResults: reportCmd.sendResults };
+        // If the whitelisted owner asked a question or greeted/tested the bot, NEVER save it as a Bot Rule — answer it!
+        if (ownerVoiceIntent === "question" || ownerVoiceIntent === "test_query") {
+          text = heard;
+        } else {
+          await markWhatsAppRead(msg.id, dryRun).catch(() => {});
+          if (shouldLog) {
+            await upsertLeadAndLog(msg, "in", `[Voice Note] ${heard}`, "customer");
           }
-        }
 
-        if (parsed.intent === "list_rules") {
-          const listCmd = await tryHandleAdminRuleCommand(waId, "#list", dryRun);
-          if (listCmd.handled) {
-            if (shouldLog) await upsertLeadAndLog(msg, "out", listCmd.replyText, "bot", listCmd.action);
-            return { action: listCmd.action, replyText: listCmd.replyText, sendResults: listCmd.sendResults };
+          if (ownerVoiceIntent === "business_report") {
+            const topicFlag = parsed.reportTopic && ["orders", "leads", "stock"].includes(parsed.reportTopic)
+              ? `#${parsed.reportTopic}`
+              : "#report";
+            const reportCmd = await tryHandleAdminRuleCommand(waId, topicFlag, dryRun);
+            if (reportCmd.handled) {
+              if (shouldLog) await upsertLeadAndLog(msg, "out", reportCmd.replyText, "bot", reportCmd.action);
+              return { action: reportCmd.action, replyText: reportCmd.replyText, sendResults: reportCmd.sendResults };
+            }
           }
-        }
 
-        if (parsed.intent === "delete_rule" && parsed.deleteIndex) {
-          const delCmd = await tryHandleAdminRuleCommand(waId, `#delete ${parsed.deleteIndex}`, dryRun);
-          if (delCmd.handled) {
-            if (shouldLog) await upsertLeadAndLog(msg, "out", delCmd.replyText, "bot", delCmd.action);
-            return { action: delCmd.action, replyText: delCmd.replyText, sendResults: delCmd.sendResults };
+          if (ownerVoiceIntent === "list_rules") {
+            const listCmd = await tryHandleAdminRuleCommand(waId, "#list", dryRun);
+            if (listCmd.handled) {
+              if (shouldLog) await upsertLeadAndLog(msg, "out", listCmd.replyText, "bot", listCmd.action);
+              return { action: listCmd.action, replyText: listCmd.replyText, sendResults: listCmd.sendResults };
+            }
           }
-        }
 
-        if (parsed.intent === "edit_rule" && parsed.editIndex && parsed.ruleText) {
-          const editCmd = await tryHandleAdminRuleCommand(
-            waId,
-            `#edit ${parsed.editIndex} ${parsed.ruleText}`,
-            dryRun
-          );
-          if (editCmd.handled) {
-            if (shouldLog) await upsertLeadAndLog(msg, "out", editCmd.replyText, "bot", editCmd.action);
-            return { action: editCmd.action, replyText: editCmd.replyText, sendResults: editCmd.sendResults };
+          if (ownerVoiceIntent === "delete_rule" && parsed.deleteIndex) {
+            const delCmd = await tryHandleAdminRuleCommand(waId, `#delete ${parsed.deleteIndex}`, dryRun);
+            if (delCmd.handled) {
+              if (shouldLog) await upsertLeadAndLog(msg, "out", delCmd.replyText, "bot", delCmd.action);
+              return { action: delCmd.action, replyText: delCmd.replyText, sendResults: delCmd.sendResults };
+            }
           }
-        }
 
-        const ruleBody = (parsed.ruleText || heard).trim();
-        try {
-          const rule = await addBotRule(ruleBody, {
-            source: "whatsapp_voice",
-            createdBy: waId,
-            transcript: heard,
-          });
-          const all = await listBotRules(true);
-          const idx = all.findIndex((r) => r.id === rule.id) + 1;
-          const replyText =
-            `🎙️ *Voice Instruction Saved (#${idx})*\n` +
-            `🗣️ Heard: "${heard}"\n` +
-            `📋 Saved Rule: "${rule.text}"\n\n` +
-            `Total rules: ${all.length}. Visible in your Admin Panel & active now!`;
-          sendResults.push(await sendWhatsAppText(waId, replyText, dryRun));
-          if (shouldLog) await upsertLeadAndLog(msg, "out", replyText, "bot", "admin_voice_rule_added");
-          return { action: "admin_voice_rule_added", replyText, sendResults };
-        } catch (err) {
-          const replyText = `⚠️ ${err instanceof Error ? err.message : "Could not save voice rule."}`;
-          sendResults.push(await sendWhatsAppText(waId, replyText, dryRun));
-          if (shouldLog) await upsertLeadAndLog(msg, "out", replyText, "bot", "admin_voice_error");
-          return { action: "admin_voice_error", replyText, sendResults };
+          if (ownerVoiceIntent === "edit_rule" && parsed.editIndex && parsed.ruleText) {
+            const editCmd = await tryHandleAdminRuleCommand(
+              waId,
+              `#edit ${parsed.editIndex} ${parsed.ruleText}`,
+              dryRun
+            );
+            if (editCmd.handled) {
+              if (shouldLog) await upsertLeadAndLog(msg, "out", editCmd.replyText, "bot", editCmd.action);
+              return { action: editCmd.action, replyText: editCmd.replyText, sendResults: editCmd.sendResults };
+            }
+          }
+
+          if (ownerVoiceIntent === "add_rule") {
+            const ruleBody = (parsed.ruleText || heard).trim();
+            try {
+              const rule = await addBotRule(ruleBody, {
+                source: "whatsapp_voice",
+                createdBy: waId,
+                transcript: heard,
+              });
+              const all = await listBotRules(true);
+              const idx = all.findIndex((r) => r.id === rule.id) + 1;
+              const replyText =
+                `🎙️ *Voice Instruction Saved (#${idx})*\n` +
+                `🗣️ Heard: "${heard}"\n` +
+                `📋 Saved Rule: "${rule.text}"\n\n` +
+                `Total rules: ${all.length}. Visible in your Admin Panel & active now!`;
+              sendResults.push(await sendWhatsAppText(waId, replyText, dryRun));
+              if (shouldLog) await upsertLeadAndLog(msg, "out", replyText, "bot", "admin_voice_rule_added");
+              return { action: "admin_voice_rule_added", replyText, sendResults };
+            } catch (err) {
+              const replyText = `⚠️ ${err instanceof Error ? err.message : "Could not save voice rule."}`;
+              sendResults.push(await sendWhatsAppText(waId, replyText, dryRun));
+              if (shouldLog) await upsertLeadAndLog(msg, "out", replyText, "bot", "admin_voice_error");
+              return { action: "admin_voice_error", replyText, sendResults };
+            }
+          }
+
+          // Safe fallback: treat any unexpected owner intent as a question rather than mutating bot rules
+          text = heard;
         }
+      } else {
+        // Customer voice note -> continue normal bot flow with transcribed text
+        text = parsed?.transcript?.trim() || "menu";
       }
-
-      // Customer voice note -> continue normal bot flow with transcribed text
-      text = parsed?.transcript?.trim() || "menu";
     }
   }
 
@@ -2408,6 +2638,41 @@ async function routeIncomingWhatsAppMessage(
       replyText: adminCmd.replyText,
       sendResults: [...sendResults, ...adminCmd.sendResults],
     };
+  }
+
+  // 1.55 Whitelisted Owner Intelligent Copilot (Admin Panel / AI Brain Q&A + Natural Business Reports)
+  if (isBotAdminPhone(waId) && text && !msg.interactiveId) {
+    if (isOwnerPlatformQuestion(text)) {
+      const ownerLang = await resolveLanguage(waId, text);
+      await markWhatsAppRead(msg.id, dryRun).catch(() => {});
+      if (shouldLog) {
+        await upsertLeadAndLog(msg, "in", msg.audio ? `[Voice Note] ${text}` : text, "customer");
+      }
+      const replyText = await answerOwnerPlatformQuestion(text, ownerLang, dryRun);
+      sendResults.push(await sendWhatsAppText(waId, replyText, dryRun));
+      if (shouldLog) await upsertLeadAndLog(msg, "out", replyText, "bot", "owner_platform_answer");
+      return { action: "owner_platform_answer", replyText, sendResults };
+    }
+    const naturalTopic = isOwnerNaturalReportQuestion(text);
+    if (naturalTopic) {
+      const reportCmd = await tryHandleAdminRuleCommand(
+        waId,
+        naturalTopic === "summary" ? "#report" : `#${naturalTopic}`,
+        dryRun
+      );
+      if (reportCmd.handled) {
+        await markWhatsAppRead(msg.id, dryRun).catch(() => {});
+        if (shouldLog) {
+          await upsertLeadAndLog(msg, "in", msg.audio ? `[Voice Note] ${text}` : text, "customer");
+          await upsertLeadAndLog(msg, "out", reportCmd.replyText, "bot", reportCmd.action);
+        }
+        return {
+          action: reportCmd.action,
+          replyText: reportCmd.replyText,
+          sendResults: [...sendResults, ...reportCmd.sendResults],
+        };
+      }
+    }
   }
 
   // 1.6 Interactive Tamil Voice-Note Order Confirmation (#voicetest, checkout Order ID message, or active voice session)
@@ -3056,9 +3321,24 @@ async function routeIncomingWhatsAppMessage(
     return { action: "shop_info", replyText, sendResults };
   }
 
-  // 8.5 Return Policy, Warranty & Mobile Brands FAQ (short direct queries)
+  // 8.5 Return Policy, Warranty & Mobile Brands FAQ (generic policy queries; product-specific warranty queries go to YAGA AI v2)
+  const aiV2EnabledForPolicy = ["1", "true", "yes"].includes(
+    (process.env.AI_INTELLIGENCE_ENABLED || "").trim().toLowerCase()
+  );
+  const nonGenericPolicyTokens = tokenizeQuery(cmd).filter(
+    (t) =>
+      !/^(?:return|returns|policy|refund|replace|replacement|warranty|guarantee|mobile|brands?|available|irukka|iruku|enna|have|any|the|for|with|and|or|is|does|it)$/i.test(
+        t
+      )
+  );
+  const isProductSpecificWarrantyQuery =
+    aiV2EnabledForPolicy &&
+    /\b(warranty|guarantee|வாரண்டி)\b/i.test(cmd) &&
+    nonGenericPolicyTokens.length >= 1;
+
   if (
     !deferMultiTopicToAi &&
+    !isProductSpecificWarrantyQuery &&
     (/\b(return\s*policy|returns?|refund|replace|replacement|warranty|guarantee|mobile\s*brands?|available\s*brands?)\b/i.test(
       cmd
     ) ||

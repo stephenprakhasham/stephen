@@ -468,32 +468,57 @@ export async function processWithIntelligentAi(options: {
       },
     ];
 
+    const preferred = process.env.GEMINI_MODEL?.trim();
+    const models = Array.from(
+      new Set(
+        [preferred, "gemini-2.5-flash-lite", "gemini-flash-lite-latest", "gemini-2.5-flash"].filter(
+          (m): m is string => Boolean(m)
+        )
+      )
+    );
+
     try {
-      for (let round = 0; round < 3; round += 1) {
-        const res = await fetch(
-          `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash-lite:generateContent?key=${encodeURIComponent(apiKey)}`,
-          {
-            method: "POST",
-            headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({
-              contents,
-              tools: [{ functionDeclarations: GEMINI_CUSTOMER_FUNCTION_DECLARATIONS }],
-              generationConfig: { temperature: 0.25, maxOutputTokens: 520 },
-            }),
+      interface GeminiToolRoundResponse {
+        candidates?: Array<{
+          content?: {
+            parts?: Array<{
+              text?: string;
+              thought?: boolean;
+              functionCall?: { name: string; args?: Record<string, unknown> };
+            }>;
+          };
+        }>;
+      }
+
+      const fetchRoundWithFallback = async (): Promise<GeminiToolRoundResponse | null> => {
+        for (const model of models) {
+          try {
+            const res = await fetch(
+              `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent?key=${encodeURIComponent(apiKey)}`,
+              {
+                method: "POST",
+                headers: { "Content-Type": "application/json" },
+                signal: AbortSignal.timeout(8000),
+                body: JSON.stringify({
+                  contents,
+                  tools: [{ functionDeclarations: GEMINI_CUSTOMER_FUNCTION_DECLARATIONS }],
+                  generationConfig: { temperature: 0.25, maxOutputTokens: 520 },
+                }),
+              }
+            );
+            if (!res.ok) continue;
+            const candidateJson = (await res.json()) as GeminiToolRoundResponse;
+            if (candidateJson.candidates?.length) return candidateJson;
+          } catch {
+            // try next fallback model
           }
-        );
-        if (!res.ok) break;
-        const json = (await res.json()) as {
-          candidates?: Array<{
-            content?: {
-              parts?: Array<{
-                text?: string;
-                thought?: boolean;
-                functionCall?: { name: string; args?: Record<string, unknown> };
-              }>;
-            };
-          }>;
-        };
+        }
+        return null;
+      };
+
+      for (let round = 0; round < 3; round += 1) {
+        const json = await fetchRoundWithFallback();
+        if (!json) break;
         const parts = json.candidates?.[0]?.content?.parts || [];
         const fnCalls = parts.filter((p) => p.functionCall?.name);
         if (!fnCalls.length) {

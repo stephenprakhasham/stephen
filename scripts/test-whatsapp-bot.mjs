@@ -1162,6 +1162,58 @@ async function testVoiceInstructions(cloud, knowledgeMod, bot) {
   const rulesCountAfterCust = (await bot.listBotRules(true)).length;
   checkEqual("customer voice note does not add admin rule", rulesCountAfterCust, rulesAfter.length);
 
+  // Whitelisted owner asks a question via voice (even if Gemini mistakenly predicts add_rule) -> MUST answer, NEVER save rule!
+  geminiVoiceFixture = {
+    intent: "add_rule",
+    transcript: "அட்மின் பேனல்ல AI Brain-னு இருக்கு, அது என்ன?",
+    ruleText: "Admin panel has AI Brain.",
+  };
+  const ownerAiBrainVoice = await bot.handleIncomingWhatsAppMessage(
+    {
+      id: `voice_owner_q_${Date.now()}`,
+      from: "917406624874",
+      text: "",
+      audio: { base64: "T2dnU19zdHVi", mimeType: "audio/ogg; codecs=opus" },
+    },
+    { dryRun: true, logChat: false }
+  );
+  checkEqual("owner voice AI Brain question answers instead of saving rule", ownerAiBrainVoice.action, "owner_platform_answer");
+  check(
+    "owner voice AI Brain reply explains AI Brain & Learning Queue",
+    (ownerAiBrainVoice.replyText || "").includes("AI Brain") &&
+      (ownerAiBrainVoice.replyText || "").includes("Learning Queue")
+  );
+  check(
+    "owner voice AI Brain question sends audio voice note reply alongside text",
+    ownerAiBrainVoice.sendResults.some((r) => r?.data?.type === "audio")
+  );
+  checkEqual("owner voice question creates zero rules", (await bot.listBotRules(true)).length, rulesAfter.length);
+
+  // Whitelisted owner asks a product voice question -> routes to product/catalog answer, no rule created
+  geminiVoiceFixture = { intent: "question", transcript: "christmas" };
+  const ownerProdVoice = await bot.handleIncomingWhatsAppMessage(
+    {
+      id: `voice_owner_prod_${Date.now()}`,
+      from: "917406624874",
+      text: "",
+      audio: { base64: "T2dnU19zdHVi", mimeType: "audio/ogg; codecs=opus" },
+    },
+    { dryRun: true, logChat: false }
+  );
+  checkEqual("owner voice product question routes to christmas_special", ownerProdVoice.action, "christmas_special");
+  checkEqual("owner voice product question creates zero rules", (await bot.listBotRules(true)).length, rulesAfter.length);
+
+  // Whitelisted owner asks natural-language orders question (no # prefix) -> routes to admin_report_orders
+  const ownerNaturalOrders = await bot.handleIncomingWhatsAppMessage(
+    {
+      id: `text_owner_orders_${Date.now()}`,
+      from: "917406624874",
+      text: "How many pending orders today?",
+    },
+    { dryRun: true, logChat: false }
+  );
+  checkEqual("owner natural orders question routes to admin_report_orders", ownerNaturalOrders.action, "admin_report_orders");
+
   // Clean up test fixtures & rule
   if (voiceRule) await bot.deleteBotRule(voiceRule.id);
   mediaMetaFixture = null;
