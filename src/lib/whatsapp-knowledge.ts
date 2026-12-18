@@ -51,11 +51,12 @@ export interface WholeSiteKnowledge {
 export const DIGITAL_PACKAGES = [
   { name: "AI Reels & Posters (30s Cinema V5 + Tamil Voice)", price: "₹499 / reel" },
   { name: "Daily Auto-Posting (2× Daily IG · FB · WhatsApp)", price: "Custom / Package" },
-  { name: "Social Media Packs (5 AI Reels + 5 Posts + Management)", price: "₹2,500 · ₹4,999" },
+  { name: "Social & YouTube Packs (5 AI Reels + 5 Posts + IG/FB/YouTube)", price: "₹2,500 · ₹4,999" },
   { name: "WhatsApp API Bot (24/7 Official Cloud AI + Tamil + Orders)", price: "Starting ₹4,999" },
   { name: "AI Voice Calling (Auto Order & Lead Callback)", price: "Custom Quote" },
   { name: "Meta Ads & Auto-DM (CAPI Tracking + Catalog + Comment Bot)", price: "Custom Budget" },
-  { name: "Business Websites (Starter ₹2,999 · Company ₹6,999)", price: "₹2,999 · ₹6,999" },
+  { name: "Google Ads & SEO Setup (Search Ads + On-Page SEO + Local)", price: "₹4,499 / setup" },
+  { name: "Websites & Basic Store (Portfolio / Basic E-Commerce ₹2,999 · Company ₹6,999)", price: "₹2,999 · ₹6,999" },
   { name: "Online Store & B2B (Full E-Commerce + Wholesale + Admin)", price: "₹14,999+" },
 ] as const;
 
@@ -913,7 +914,7 @@ export function formatKnowledgeProductLine(
 /** Localized reply covering Yaga Digital Nexus services & exact INR pricing. */
 export function buildDigitalNexusReply(lang: Lang): string {
   const pkgLines = DIGITAL_PACKAGES.map((p) => `• *${p.name}* — ${p.price}`).join("\n");
-  const serviceSummary = digitalServices.slice(0, 6).join(", ");
+  const serviceSummary = digitalServices.slice(0, 9).join(", ");
   const urls = `${SITE_ORIGIN}/digital-marketing\n🌐 ${SITE_ORIGIN}/digital`;
 
   if (lang === "ta") {
@@ -1109,7 +1110,7 @@ export function buildGroundedSiteContext(options: {
     `Policies:\n${faqSummary}\n` +
     `Brands: ${MOBILES_BRANDS.join(", ")}, Apple, Samsung, boAt, Noise, OnePlus, Anker.\n` +
     `Mobile Bundle Kits: ${bundleSummary}\n` +
-    `Yaga Digital Nexus Services (${digitalServices.slice(0, 8).join(", ")}): ${digitalSummary}\n` +
+    `Yaga Digital Nexus Services (${digitalServices.slice(0, 9).join(", ")}): ${digitalSummary}\n` +
     `Hot Deals Categories (${knowledge.hotDeals.length} active total): ${catSummary}\n` +
     `YAGA MOBILES WHOLESALE Catalog (${knowledge.wholesale.length} bulk products at ${SITE_ORIGIN}/yagawholesale) Categories: ${wsCatSummary || "Chargers, Data Cables, Keypad Phones, Earbuds, Neckbands, Batteries, Bluetooth Speakers, Power Banks, Tempered Glass"}\n` +
     (preferredDivision || honorific

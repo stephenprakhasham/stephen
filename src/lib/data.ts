@@ -38,10 +38,11 @@ export const products = [
 export const digitalServices = [
   "AI Reels & Posters (₹499)",
   "Daily Auto-Posting (IG, FB & WhatsApp)",
-  "Social Media Packs (₹2,500 & ₹4,999)",
+  "Social & YouTube Packs (₹2,500 & ₹4,999)",
   "Official WhatsApp API Bot & Voice Notes",
   "AI Voice Calling & Lead Follow-Up",
   "Meta Ads, Server-Side CAPI & Comment-to-DM",
-  "Business Websites (₹2,999 & ₹6,999)",
+  "Google Ads & SEO Setup (₹4,499)",
+  "Websites & Basic E-Commerce (₹2,999 & ₹6,999)",
   "Online Store & B2B Wholesale Portal (₹14,999+)",
 ];
