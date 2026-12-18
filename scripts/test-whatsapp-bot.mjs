@@ -1214,6 +1214,31 @@ async function testVoiceInstructions(cloud, knowledgeMod, bot) {
   );
   checkEqual("owner natural orders question routes to admin_report_orders", ownerNaturalOrders.action, "admin_report_orders");
 
+  // Whitelisted owner asks YAGA Hot Deals total product & category count with AI v2 enabled -> returns exact counts
+  const prevAiV2Flag = process.env.AI_INTELLIGENCE_ENABLED;
+  process.env.AI_INTELLIGENCE_ENABLED = "true";
+  const ownerHotDealsCount = await bot.handleIncomingWhatsAppMessage(
+    {
+      id: `text_owner_hd_count_${Date.now()}`,
+      from: "917406624874",
+      text: "YAGA Hot Deals-ல மொத்தம் எத்தனை ப்ராடக்ட் இருக்கு, எத்தனை கேட்டகிரி இருக்கு?",
+    },
+    { dryRun: true, logChat: false }
+  );
+  check(
+    "Hot Deals count query routes to ai_v2_orchestrator or catalog_summary",
+    ownerHotDealsCount.action === "ai_v2_orchestrator" || ownerHotDealsCount.action === "catalog_summary",
+    `got ${ownerHotDealsCount.action}`
+  );
+  check(
+    "Hot Deals count reply includes product & category counts (never showroom address)",
+    (ownerHotDealsCount.replyText || "").includes("YAGA Hot Deals") &&
+      /(?:பொருட்கள்|products)/i.test(ownerHotDealsCount.replyText || "") &&
+      !(ownerHotDealsCount.replyText || "").includes("SMK Complex")
+  );
+  if (prevAiV2Flag === undefined) delete process.env.AI_INTELLIGENCE_ENABLED;
+  else process.env.AI_INTELLIGENCE_ENABLED = prevAiV2Flag;
+
   // Clean up test fixtures & rule
   if (voiceRule) await bot.deleteBotRule(voiceRule.id);
   mediaMetaFixture = null;

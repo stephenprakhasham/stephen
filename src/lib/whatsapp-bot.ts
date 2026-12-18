@@ -1702,9 +1702,13 @@ async function askGeminiFallback(
   });
 
   const preferred = process.env.GEMINI_MODEL?.trim();
-  const models = preferred
-    ? [preferred, "gemini-2.5-flash-lite", "gemini-flash-lite-latest", "gemini-2.5-flash"]
-    : ["gemini-2.5-flash-lite", "gemini-flash-lite-latest", "gemini-2.5-flash"];
+  const models = Array.from(
+    new Set(
+      [preferred, "gemini-3.5-flash-lite", "gemini-flash-lite-latest", "gemini-3.5-flash", "gemini-flash-latest"].filter(
+        (m): m is string => Boolean(m)
+      )
+    )
+  );
 
   const shownProducts: Array<{ id: string; category?: string }> = [];
 
@@ -2071,9 +2075,13 @@ async function answerOwnerPlatformQuestion(
   ].join("\n");
 
   const preferred = process.env.GEMINI_MODEL?.trim();
-  const models = preferred
-    ? [preferred, "gemini-2.5-flash-lite", "gemini-flash-lite-latest", "gemini-2.5-flash"]
-    : ["gemini-2.5-flash-lite", "gemini-flash-lite-latest", "gemini-2.5-flash"];
+  const models = Array.from(
+    new Set(
+      [preferred, "gemini-3.5-flash-lite", "gemini-flash-lite-latest", "gemini-3.5-flash", "gemini-flash-latest"].filter(
+        (m): m is string => Boolean(m)
+      )
+    )
+  );
 
   for (const model of models) {
     try {
@@ -2118,7 +2126,7 @@ export async function understandVoiceWithGemini(options: {
 
   const cleanMime = (options.mimeType || "audio/ogg").split(";")[0].trim() || "audio/ogg";
   const domainVocabulary =
-    "YAGA GROUP, Yaga's Mart, Yaga Wholesale, YagaDigiNexus, Yaga Mobiles, Gold & Fashion, Admin Panel, AI Brain, Learning Queue, Bulk Broadcast, WhatsApp API Bot, Owner BI, AI Reels, Posters, Google Ads, SEO, Meta Ads, Bangles, Chargers, Neckbands, Earbuds, Cash on Delivery (COD), Sendurai, Dindigul";
+    "YAGA GROUP, YAGA Hot Deals (NEVER write 'hard deals' — always write 'YAGA Hot Deals'), Yaga's Mart, Yaga Wholesale, YagaDigiNexus, Yaga Mobiles, Gold & Fashion, Admin Panel, AI Brain, Learning Queue, Bulk Broadcast, WhatsApp API Bot, Owner BI, AI Reels, Posters, Google Ads, SEO, Meta Ads, Bangles, Chargers, Neckbands, Earbuds, Cash on Delivery (COD), Sendurai, Dindigul";
   const customerVoicePrompt =
     options.preferredLang === "en"
       ? `Listen carefully to this customer voice query about ${domainVocabulary}.
@@ -2155,9 +2163,13 @@ CRITICAL RULES:
     : customerVoicePrompt;
 
   const preferred = process.env.GEMINI_MODEL?.trim();
-  const models = preferred
-    ? [preferred, "gemini-2.5-flash-lite", "gemini-flash-lite-latest", "gemini-2.5-flash"]
-    : ["gemini-2.5-flash-lite", "gemini-flash-lite-latest", "gemini-2.5-flash"];
+  const models = Array.from(
+    new Set(
+      [preferred, "gemini-3.5-flash-lite", "gemini-flash-lite-latest", "gemini-3.5-flash", "gemini-flash-latest"].filter(
+        (m): m is string => Boolean(m)
+      )
+    )
+  );
 
   for (const model of models) {
     try {
@@ -2278,9 +2290,13 @@ export async function identifyProductFromImageWithGemini(options: {
   ].join("\n");
 
   const preferred = process.env.GEMINI_MODEL?.trim();
-  const models = preferred
-    ? [preferred, "gemini-2.5-flash-lite", "gemini-flash-lite-latest", "gemini-2.5-flash"]
-    : ["gemini-2.5-flash-lite", "gemini-flash-lite-latest", "gemini-2.5-flash"];
+  const models = Array.from(
+    new Set(
+      [preferred, "gemini-3.5-flash-lite", "gemini-flash-lite-latest", "gemini-3.5-flash", "gemini-flash-latest"].filter(
+        (m): m is string => Boolean(m)
+      )
+    )
+  );
 
   for (const model of models) {
     try {
@@ -3454,8 +3470,20 @@ async function routeIncomingWhatsAppMessage(
     matchedBundles.length === 0;
   const weakPartialWithAi = hasGemini && weakPartialQuery;
 
+  const aiV2EnabledHere = ["1", "true", "yes"].includes(
+    (process.env.AI_INTELLIGENCE_ENABLED || "").trim().toLowerCase()
+  );
+  const isCatalogCountQuestion =
+    /\b(?:how\s*many|total|count|number\s*of)\s*(?:live\s*|active\s*|listed\s*)?(?:products?|items?|skus?|categories?|deals?|offers?)\b/i.test(
+      cmd
+    ) ||
+    /(?:மொத்தம்\s*எத்தனை|எத்தனை\s*(?:ப்ராடக்ட்|பொருள்|பொருட்கள்|ஐட்டம்|கேட்டகிரி|வகைகள்)|லிஸ்ட்\s*ஆயிருக்கு)/.test(
+      cmd
+    );
+
   if (
     !asksUnscriptedContact &&
+    !(aiV2EnabledHere && isCatalogCountQuestion) &&
     !(hasGemini && wantsPhoto && matchedProducts.length === 0) &&
     !weakPartialWithAi &&
     (!deferMultiTopicToAi || isBroadList) &&
@@ -3543,6 +3571,29 @@ async function routeIncomingWhatsAppMessage(
     } catch (err) {
       console.warn("[whatsapp-bot] AI v2 fallback triggered:", err instanceof Error ? err.message : err);
     }
+  }
+
+  // 11.2 Catalog product & category count summary fallback (if AI v2 module unavailable or disabled)
+  if (isCatalogCountQuestion) {
+    const hdFocus = /\b(hot\s*deals?|hard\s*deals?|heart\s*deals?|yaga'?s?\s*mart)\b/i.test(cmd);
+    const catList = knowledge.hotDealsCategories
+      .map((cat) => `• ${cat.name}: ${cat.count}`)
+      .join("\n");
+    const replyText = hdFocus
+      ? lang === "ta"
+        ? `🛍️ *YAGA Hot Deals* தளத்தில் தற்போது மொத்தம் *${knowledge.hotDeals.length} பொருட்கள்* (*${knowledge.hotDealsCategories.length} கேட்டகிரிகள்*) லைவ் ஆக உள்ளன:\n\n${catList}\n\n🔗 ${SITE_ORIGIN}/yaga-hot-deals`
+        : `🛍️ *YAGA Hot Deals* currently has *${knowledge.hotDeals.length} active products* across *${knowledge.hotDealsCategories.length} categories*:\n\n${catList}\n\n🔗 ${SITE_ORIGIN}/yaga-hot-deals`
+      : lang === "ta"
+        ? `📊 *YAGA GROUP நேரடிப் பட்டியல் எண்ணிக்கை:*\n• *YAGA Hot Deals:* ${knowledge.hotDeals.length} பொருட்கள் (${knowledge.hotDealsCategories.length} கேட்டகிரிகள்)\n• *YAGA Wholesale:* ${knowledge.wholesale.length} பொருட்கள் (${knowledge.wholesaleCategories.length} கேட்டகிரிகள்)\n• *மொத்த Active SKUs:* ${knowledge.allProducts.length}\n\n🔗 ${SITE_ORIGIN}/yaga-hot-deals`
+        : `📊 *YAGA GROUP Live Catalog Count:*\n• *YAGA Hot Deals:* ${knowledge.hotDeals.length} products (${knowledge.hotDealsCategories.length} categories)\n• *YAGA Wholesale:* ${knowledge.wholesale.length} products (${knowledge.wholesaleCategories.length} categories)\n• *Total Active SKUs:* ${knowledge.allProducts.length}\n\n🔗 ${SITE_ORIGIN}/yaga-hot-deals`;
+    sendResults.push(await sendWhatsAppText(waId, replyText, dryRun));
+    if (shouldLog) await upsertLeadAndLog(msg, "out", replyText, "bot", "catalog_summary");
+    return {
+      action: "catalog_summary",
+      matchedCount: knowledge.hotDeals.length,
+      replyText,
+      sendResults,
+    };
   }
 
   // Grounded Gemini AI with Tool Calling (Owner Rules + Full Catalog + Send Photos + Chat History)

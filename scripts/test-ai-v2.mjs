@@ -487,6 +487,47 @@ async function runTests() {
     JSON.stringify(memPronoun)
   );
 
+  // Catalog Summary & STT 'hard deals' + 'அதுல' anti-hijack checks
+  const hdCountQuery =
+    "சொல்லுங்க YAGA hard deals-ல பேங்கிள், பெர்த்டே கிப்ட், கிறிஸ்மஸ் இருக்குல, அதுல எத்தனை ப்ராடக்ட் வந்து லிஸ்ட் ஆயிருக்கு?";
+  const hdRes = await orchestrator.processWithIntelligentAi({
+    messageId: "msg_hd_count_" + now,
+    senderWaId: "919000011223",
+    text: hdCountQuery,
+    now,
+    dryRun: true,
+    disableLlm: true,
+    knowledgeOverride: fixtureKnowledge,
+  });
+  check(
+    "YAGA hard deals count query with 'அதுல' routes to catalog_summary + hot_deals (never pronoun)",
+    hdRes.classification.intent === "catalog_summary" &&
+      hdRes.classification.division === "hot_deals" &&
+      hdRes.classification.entities.pronounRef !== true &&
+      hdRes.toolsUsed.includes("getCatalogStats") &&
+      hdRes.replyText.includes(String(fixtureKnowledge.hotDeals.length)) &&
+      hdRes.replyText.includes(String(fixtureKnowledge.hotDealsCategories.length)),
+    JSON.stringify({ classification: hdRes.classification, toolsUsed: hdRes.toolsUsed, replyText: hdRes.replyText })
+  );
+
+  const allCountRes = await orchestrator.processWithIntelligentAi({
+    messageId: "msg_all_count_" + now,
+    senderWaId: "919000011224",
+    text: "YAGA GROUP-ல மொத்தம் எத்தனை ப்ராடக்ட் இருக்கு?",
+    now,
+    dryRun: true,
+    disableLlm: true,
+    knowledgeOverride: fixtureKnowledge,
+  });
+  check(
+    "YAGA GROUP overall product count query reports catalog counts (not showroom address)",
+    allCountRes.classification.intent === "catalog_summary" &&
+      allCountRes.toolsUsed.includes("getCatalogStats") &&
+      allCountRes.replyText.includes(String(fixtureKnowledge.hotDeals.length)) &&
+      allCountRes.replyText.includes(String(fixtureKnowledge.wholesale.length)),
+    allCountRes.replyText
+  );
+
   const accuracyPct = Math.round((goldenPassed / goldenDataset.length) * 100);
   check(
     `Golden Dataset 50-case grounded accuracy >= 90% (observed: ${accuracyPct}% = ${goldenPassed}/50)`,

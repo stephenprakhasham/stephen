@@ -5,6 +5,7 @@ export const SCHEMA_VERSION = 1;
 export const IntentTypeSchema = z.enum([
   "product_search",
   "product_details",
+  "catalog_summary",
   "price",
   "stock",
   "warranty",
@@ -64,6 +65,10 @@ export const SearchProductsInputSchema = z.object({
   division: DivisionSchema.default("all"),
   maxPriceInr: z.number().positive().max(1_000_000).optional(),
   limit: z.number().int().min(1).max(8).default(5),
+});
+
+export const GetCatalogStatsInputSchema = z.object({
+  division: DivisionSchema.default("all"),
 });
 
 export const GetProductInputSchema = z.object({

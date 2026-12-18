@@ -35,6 +35,20 @@ export interface IntelligentAiResult {
 
 const GEMINI_CUSTOMER_FUNCTION_DECLARATIONS = [
   {
+    name: "getCatalogStats",
+    description:
+      "Get exact live product counts, total category counts, and category breakdown for YAGA Hot Deals, Wholesale, Mobiles, Jewellery, and all YAGA GROUP divisions.",
+    parameters: {
+      type: "OBJECT",
+      properties: {
+        division: {
+          type: "STRING",
+          enum: ["hot_deals", "wholesale", "mobiles", "jewellery", "digital", "all"],
+        },
+      },
+    },
+  },
+  {
     name: "searchProducts",
     description: "Search public YAGA products across Hot Deals, Wholesale, Mobiles, Jewellery.",
     parameters: {
@@ -163,6 +177,64 @@ async function runDeterministicGroundedPipeline(options: {
       draftReply: ta
         ? `உங்கள் கோரிக்கை எங்கள் குழுவினரிடம் பதிவு செய்யப்பட்டது (Ticket: ${ticket.ticketId}). தயவுசெய்து +91 97876 08569 எண்ணிலும் தொடர்பு கொள்ளலாம்.`
         : `I've logged a support ticket (${ticket.ticketId}) for our team to review. You can also reach us directly at +91 97876 08569.`,
+      missingWarrantyFlag: false,
+      missingOrderRef: null,
+    };
+  }
+
+  // 2.5 Exact Catalog Product & Category Count (Hot Deals, Wholesale, Mobiles, Jewellery)
+  if (classification.intent === "catalog_summary") {
+    toolsUsed.push("getCatalogStats");
+    const stats = (await executeCustomerTool(
+      "getCatalogStats",
+      { division: classification.division },
+      toolCtx
+    )) as {
+      totalActiveProductsAllDivisions?: number;
+      hotDeals?: {
+        productCount: number;
+        categoryCount: number;
+        categories: Array<{ name: string; count: number }>;
+        url: string;
+      };
+      wholesale?: {
+        productCount: number;
+        categoryCount: number;
+        url: string;
+      };
+      mobilesProductCount?: number;
+      jewelleryProductCount?: number;
+    };
+    const hd = stats.hotDeals;
+    const ws = stats.wholesale;
+    const catList = (hd?.categories || [])
+      .map((c) => `• ${c.name}: ${c.count}`)
+      .join("\n");
+    if (classification.division === "hot_deals" && hd) {
+      return {
+        draftReply: ta
+          ? `🛍️ *YAGA Hot Deals* தளத்தில் தற்போது மொத்தம் *${hd.productCount} பொருட்கள்* (*${hd.categoryCount} கேட்டகிரிகள்*) லைவ் ஆக உள்ளன:\n\n${catList || "அனைத்து வகைகளும் லைவ்"}\n\n🔗 பார்க்க: ${hd.url}`
+          : `🛍️ *YAGA Hot Deals* currently has *${hd.productCount} active products* across *${hd.categoryCount} categories*:\n\n${catList || "All categories live"}\n\n🔗 Browse: ${hd.url}`,
+        missingWarrantyFlag: false,
+        missingOrderRef: null,
+      };
+    }
+    return {
+      draftReply: ta
+        ? `📊 *YAGA GROUP நேரடிப் பட்டியல் எண்ணிக்கை:*\n` +
+          `• *YAGA Hot Deals:* ${hd?.productCount ?? 0} பொருட்கள் (${hd?.categoryCount ?? 0} கேட்டகிரிகள்)\n` +
+          `• *YAGA Wholesale:* ${ws?.productCount ?? 0} பொருட்கள் (${ws?.categoryCount ?? 0} கேட்டகிரிகள்)\n` +
+          `• *Mobiles & Jewellery:* ${(stats.mobilesProductCount ?? 0) + (stats.jewelleryProductCount ?? 0)} பொருட்கள்\n` +
+          `• *மொத்த Active SKUs:* ${stats.totalActiveProductsAllDivisions ?? 0}\n\n` +
+          (catList ? `📂 *Hot Deals கேட்டகிரிகள்:*\n${catList}\n\n` : "") +
+          `🔗 ${hd?.url || "https://yagagroup.vercel.app/yaga-hot-deals"}`
+        : `📊 *YAGA GROUP Live Catalog Count:*\n` +
+          `• *YAGA Hot Deals:* ${hd?.productCount ?? 0} products (${hd?.categoryCount ?? 0} categories)\n` +
+          `• *YAGA Wholesale:* ${ws?.productCount ?? 0} products (${ws?.categoryCount ?? 0} categories)\n` +
+          `• *Mobiles & Jewellery:* ${(stats.mobilesProductCount ?? 0) + (stats.jewelleryProductCount ?? 0)} items\n` +
+          `• *Total Active Products:* ${stats.totalActiveProductsAllDivisions ?? 0}\n\n` +
+          (catList ? `📂 *Hot Deals Categories:*\n${catList}\n\n` : "") +
+          `🔗 ${hd?.url || "https://yagagroup.vercel.app/yaga-hot-deals"}`,
       missingWarrantyFlag: false,
       missingOrderRef: null,
     };
@@ -471,7 +543,7 @@ export async function processWithIntelligentAi(options: {
     const preferred = process.env.GEMINI_MODEL?.trim();
     const models = Array.from(
       new Set(
-        [preferred, "gemini-2.5-flash-lite", "gemini-flash-lite-latest", "gemini-2.5-flash"].filter(
+        [preferred, "gemini-3.5-flash-lite", "gemini-flash-lite-latest", "gemini-3.5-flash", "gemini-flash-latest"].filter(
           (m): m is string => Boolean(m)
         )
       )

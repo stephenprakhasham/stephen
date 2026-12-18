@@ -12,6 +12,7 @@ import {
 } from "@/lib/whatsapp-knowledge";
 import {
   CreateHandoffInputSchema,
+  GetCatalogStatsInputSchema,
   GetOrderStatusInputSchema,
   GetPolicyInputSchema,
   GetPriceAndStockInputSchema,
@@ -88,6 +89,33 @@ export async function executeCustomerTool(
   ctx.evidence.toolCallCount += 1;
 
   const knowledge = ctx.knowledge || (await getWholeSiteKnowledge());
+
+  if (toolName === "getCatalogStats") {
+    const parsed = GetCatalogStatsInputSchema.safeParse(rawArgs || {});
+    if (!parsed.success) return { error: "Invalid getCatalogStats inputs" };
+    const mobilesCount = knowledge.supabaseCatalog.filter((p) => p.division === "mobiles").length;
+    const jewelleryCount = knowledge.supabaseCatalog.filter((p) => p.division === "jewellery").length;
+    return {
+      divisionRequested: parsed.data.division,
+      totalActiveProductsAllDivisions: knowledge.allProducts.length,
+      hotDeals: {
+        productCount: knowledge.hotDeals.length,
+        categoryCount: knowledge.hotDealsCategories.length,
+        categories: knowledge.hotDealsCategories.map((c) => ({ name: c.name, count: c.count })),
+        url: "https://yagagroup.vercel.app/yaga-hot-deals",
+      },
+      wholesale: {
+        productCount: knowledge.wholesale.length,
+        categoryCount: knowledge.wholesaleCategories.length,
+        categories: knowledge.wholesaleCategories.slice(0, 15).map((c) => ({ name: c.name, count: c.count })),
+        url: "https://yagagroup.vercel.app/yagawholesale",
+      },
+      mobilesProductCount: mobilesCount,
+      jewelleryProductCount: jewelleryCount,
+      digitalServicesCount: 9,
+      checkedAt: Date.now(),
+    };
+  }
 
   if (toolName === "searchProducts") {
     const parsed = SearchProductsInputSchema.safeParse(rawArgs);

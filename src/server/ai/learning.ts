@@ -46,41 +46,49 @@ async function generateProposedDraftAnswer(options: {
   }
 
   try {
-    const res = await fetch(
-      `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash-lite:generateContent?key=${encodeURIComponent(apiKey)}`,
-      {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          contents: [
-            {
-              role: "user",
-              parts: [
-                {
-                  text: `Draft a concise, verified YAGA GROUP FAQ entry for admin review (NEVER invent specs/prices). Return JSON {"proposedTitle","proposedAnswer","uncertaintyNote"}.\nDivision: ${options.division}\nQuestion: ${options.question}\nVerified Context: ${options.verifiedContext}`,
-                },
-              ],
+    const models = ["gemini-3.5-flash-lite", "gemini-flash-lite-latest", "gemini-3.5-flash"];
+    let rawDraftText = "";
+    for (const model of models) {
+      const res = await fetch(
+        `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent?key=${encodeURIComponent(apiKey)}`,
+        {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          signal: AbortSignal.timeout(5000),
+          body: JSON.stringify({
+            contents: [
+              {
+                role: "user",
+                parts: [
+                  {
+                    text: `Draft a concise, verified YAGA GROUP FAQ entry for admin review (NEVER invent specs/prices). Return JSON {"proposedTitle","proposedAnswer","uncertaintyNote"}.\nDivision: ${options.division}\nQuestion: ${options.question}\nVerified Context: ${options.verifiedContext}`,
+                  },
+                ],
+              },
+            ],
+            generationConfig: {
+              temperature: 0.2,
+              maxOutputTokens: 320,
+              responseMimeType: "application/json",
             },
-          ],
-          generationConfig: {
-            temperature: 0.2,
-            maxOutputTokens: 320,
-            responseMimeType: "application/json",
-          },
-        }),
-      }
-    );
-    if (!res.ok) {
+          }),
+        }
+      ).catch(() => null);
+      if (!res || !res.ok) continue;
+      const json = (await res.json()) as {
+        candidates?: Array<{ content?: { parts?: Array<{ text?: string }> } }>;
+      };
+      rawDraftText = json.candidates?.[0]?.content?.parts?.[0]?.text || "";
+      if (rawDraftText) break;
+    }
+    if (!rawDraftText) {
       return {
         proposedTitle: fallbackTitle,
         proposedAnswer: fallbackAnswer,
         uncertaintyNote: fallbackUncertainty,
       };
     }
-    const json = (await res.json()) as {
-      candidates?: Array<{ content?: { parts?: Array<{ text?: string }> } }>;
-    };
-    const parsed = JSON.parse(json.candidates?.[0]?.content?.parts?.[0]?.text || "{}");
+    const parsed = JSON.parse(rawDraftText || "{}");
     return {
       proposedTitle: String(parsed.proposedTitle || fallbackTitle).slice(0, 160),
       proposedAnswer: String(parsed.proposedAnswer || fallbackAnswer).slice(0, 1400),

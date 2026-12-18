@@ -53,6 +53,9 @@ function inferDivisionHeuristic(text: string, fallback?: AiDivision): AiDivision
   if (/\b(wholesale|bulk|dealer|shopkeeper|moq|retailer|carton|box|b2b)\b/.test(t)) {
     return "wholesale";
   }
+  if (/\b(hot\s*deals?|hard\s*deals?|heart\s*deals?|yaga'?s?\s*mart|yaga\s*mart)\b/.test(t)) {
+    return "hot_deals";
+  }
   if (/\b(bangle|chain|necklace|earring|jewel|haram|ring|gold\s*plated)\b/.test(t)) {
     return "jewellery";
   }
@@ -63,6 +66,18 @@ function inferDivisionHeuristic(text: string, fallback?: AiDivision): AiDivision
     return "hot_deals";
   }
   return fallback || "all";
+}
+
+function isCatalogSummaryQueryText(clean: string): boolean {
+  return (
+    /\b(?:how\s*many|total|count|number\s*of|list\s*(?:all\s*)?)\s*(?:live\s*|active\s*|listed\s*)?(?:products?|items?|skus?|categories?|deals?|offers?)\b/i.test(
+      clean
+    ) ||
+    /\b(?:products?|items?|categories?)\s*(?:count|list|summary|total)\b/i.test(clean) ||
+    /(?:மொத்தம்\s*எத்தனை|எத்தனை\s*(?:ப்ராடக்ட்|பொருள்|பொருட்கள்|ஐட்டம்|கேட்டகிரி|வகைகள்)|கேட்டகிரி\s*(?:லிஸ்ட்|எத்தனை|என்னென்ன)|ப்ராடக்ட்\s*(?:எத்தனை|லிஸ்ட்)|லிஸ்ட்\s*ஆயிருக்கு)/.test(
+      clean
+    )
+  );
 }
 
 /** Deterministic zero-latency heuristic router covering Tamil, Tanglish, spelling variants & follow-ups. */
@@ -84,11 +99,14 @@ export function classifyIntentHeuristic(options: {
   const orderMatch = uuidMatch || clean.match(/\b(?:ORD|YM|WS)?[-_#]?\d{4,12}\b/i);
   const pinMatch = clean.match(/\b[1-9]\d{5}\b/);
 
+  const isCatalogSummary = isCatalogSummaryQueryText(clean);
+  const wordCount = clean.split(/\s+/).filter(Boolean).length;
   const isPronoun =
+    !isCatalogSummary &&
+    wordCount <= 7 &&
     options.hasRecentProducts === true &&
-    /(அது|இது|அந்த|இதன்|athu|ithu|that\s*one|this\s*one|second\s*one|first\s*one|2nd|1st|same)/i.test(
-      clean
-    );
+    (/(?:^|\s)(?:அது|இது|அந்த|இதன்)(?=\s|$|\?|[,.!])/.test(clean) ||
+      /\b(?:athu|ithu|that\s*one|this\s*one|second\s*one|first\s*one|2nd|1st|same)\b/i.test(clean));
 
   const isCorrection =
     /(wrong|incorrect|not\s*correct|தவறு|தப்பு|இல்ல\s*(?:சார்|ங்க)|mistake)/i.test(clean);
@@ -118,6 +136,9 @@ export function classifyIntentHeuristic(options: {
   ) {
     intent = "order_status";
     confidence = 0.9;
+  } else if (isCatalogSummary) {
+    intent = "catalog_summary";
+    confidence = 0.93;
   } else if (/(warranty|guarantee|வாரண்டி|கேரண்டி|replace|replacement|return\s*policy)/i.test(clean)) {
     intent = "warranty";
     confidence = 0.9;
@@ -199,39 +220,53 @@ export async function classifyIntentStructured(options: {
     .join("\n");
 
   const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), 2200);
+  const timer = setTimeout(() => controller.abort(), 3200);
+  const preferred = process.env.GEMINI_MODEL?.trim();
+  const models = Array.from(
+    new Set(
+      [preferred, "gemini-3.5-flash-lite", "gemini-flash-lite-latest", "gemini-3.5-flash"].filter(
+        (m): m is string => Boolean(m)
+      )
+    )
+  );
   try {
-    const res = await fetch(
-      `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash-lite:generateContent?key=${encodeURIComponent(apiKey)}`,
-      {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        signal: controller.signal,
-        body: JSON.stringify({
-          contents: [
-            {
-              role: "user",
-              parts: [{ text: `${INTENT_CLASSIFIER_SYSTEM_PROMPT}\n\n${contextHint}` }],
+    let rawText = "";
+    for (const model of models) {
+      const res = await fetch(
+        `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent?key=${encodeURIComponent(apiKey)}`,
+        {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          signal: controller.signal,
+          body: JSON.stringify({
+            contents: [
+              {
+                role: "user",
+                parts: [{ text: `${INTENT_CLASSIFIER_SYSTEM_PROMPT}\n\n${contextHint}` }],
+              },
+            ],
+            generationConfig: {
+              temperature: 0,
+              maxOutputTokens: 280,
+              responseMimeType: "application/json",
             },
-          ],
-          generationConfig: {
-            temperature: 0,
-            maxOutputTokens: 280,
-            responseMimeType: "application/json",
-          },
-        }),
-      }
-    );
-    if (!res.ok) return heuristic;
-    const json = (await res.json()) as {
-      candidates?: Array<{ content?: { parts?: Array<{ text?: string }> } }>;
-    };
-    const rawText = json.candidates?.[0]?.content?.parts?.[0]?.text || "";
+          }),
+        }
+      ).catch(() => null);
+      if (!res || !res.ok) continue;
+      const json = (await res.json()) as {
+        candidates?: Array<{ content?: { parts?: Array<{ text?: string }> } }>;
+      };
+      rawText = json.candidates?.[0]?.content?.parts?.[0]?.text || "";
+      if (rawText) break;
+    }
+    if (!rawText) return heuristic;
     const parsedJson = JSON.parse(rawText);
     const validated = IntentClassificationSchema.safeParse(parsedJson);
     if (!validated.success) return heuristic;
     return {
       ...validated.data,
+      intent: heuristic.intent === "catalog_summary" ? "catalog_summary" : validated.data.intent,
       riskLevel: validated.data.riskLevel,
       isCorrection: validated.data.isCorrection || heuristic.isCorrection,
     };

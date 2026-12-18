@@ -456,9 +456,13 @@ async function generateGroundedWebVoiceReply(options: {
   ];
 
   const preferred = process.env.GEMINI_MODEL?.trim();
-  const models = preferred
-    ? [preferred, "gemini-2.5-flash-lite", "gemini-flash-lite-latest", "gemini-2.5-flash"]
-    : ["gemini-2.5-flash-lite", "gemini-flash-lite-latest", "gemini-2.5-flash"];
+  const models = Array.from(
+    new Set(
+      [preferred, "gemini-3.5-flash-lite", "gemini-flash-lite-latest", "gemini-3.5-flash", "gemini-flash-latest"].filter(
+        (m): m is string => Boolean(m)
+      )
+    )
+  );
 
   for (const model of models) {
     try {
