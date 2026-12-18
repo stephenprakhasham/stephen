@@ -1396,6 +1396,90 @@ async function testDailyReelsAutoPost(audioMixer, cloudinary, metaSocial, skills
   const showcase5 = reels.pickShowcaseSlides(pool5[0], pool5, "hot_deals");
   checkEqual("pickShowcaseSlides selects up to 5 showcase items", showcase5.length, 5);
 
+  const mixedCategoryPool = [
+    {
+      id: "x1",
+      candidateKey: "hot_deals:product:x1",
+      kind: "product",
+      shop: "hot_deals",
+      title: "Chirstmas Kudil Set",
+      category: "Chirstmas special",
+      price: 299,
+      imageUrl: "https://yagagroup.vercel.app/api/meta/image/x1",
+      linkUrl: "https://yagagroup.vercel.app/yaga-hot-deals",
+    },
+    {
+      id: "x2",
+      candidateKey: "hot_deals:product:x2",
+      kind: "product",
+      shop: "hot_deals",
+      title: "Multi Colourful LED Christmas Star",
+      category: "Christmas special",
+      price: 149,
+      imageUrl: "https://yagagroup.vercel.app/api/meta/image/x2",
+      linkUrl: "https://yagagroup.vercel.app/yaga-hot-deals",
+    },
+    {
+      id: "b1",
+      candidateKey: "hot_deals:product:b1",
+      kind: "product",
+      shop: "hot_deals",
+      title: "Raindrops Bangles",
+      category: "Bangles",
+      price: 199,
+      imageUrl: "https://yagagroup.vercel.app/api/meta/image/b1",
+      linkUrl: "https://yagagroup.vercel.app/yaga-hot-deals",
+    },
+    {
+      id: "b2",
+      candidateKey: "hot_deals:product:b2",
+      kind: "product",
+      shop: "hot_deals",
+      title: "Traditional Bracelet Bangles",
+      category: "Bangles",
+      price: 249,
+      imageUrl: "https://yagagroup.vercel.app/api/meta/image/b2",
+      linkUrl: "https://yagagroup.vercel.app/yaga-hot-deals",
+    },
+    {
+      id: "t1",
+      candidateKey: "hot_deals:product:t1",
+      kind: "product",
+      shop: "hot_deals",
+      title: "Remote Control Helicopter",
+      category: "Toys",
+      price: 499,
+      imageUrl: "https://yagagroup.vercel.app/api/meta/image/t1",
+      linkUrl: "https://yagagroup.vercel.app/yaga-hot-deals",
+    },
+  ];
+  const xmasOnlySlides = reels.pickShowcaseSlides(
+    mixedCategoryPool[0],
+    mixedCategoryPool,
+    "hot_deals"
+  );
+  const banglesPicked = reels.pickNextReelCandidate(
+    mixedCategoryPool,
+    "hot_deals",
+    [],
+    false,
+    "Bangles"
+  );
+  const banglesOnlySlides = reels.pickShowcaseSlides(
+    banglesPicked,
+    mixedCategoryPool,
+    "hot_deals"
+  );
+  check(
+    "Christmas videos strictly include ONLY Christmas items (never Bangles/Toys) & Bangles focus includes ONLY Bangles",
+    xmasOnlySlides.length === 2 &&
+      xmasOnlySlides.every((s) => /kudil|christmas/i.test(s.title)) &&
+      !xmasOnlySlides.some((s) => /bangle|helicopter/i.test(s.title)) &&
+      banglesOnlySlides.length === 2 &&
+      banglesOnlySlides.every((s) => /bangles/i.test(s.category)),
+    JSON.stringify({ xmasOnlySlides, banglesOnlySlides })
+  );
+
   const igFinDry = await metaSocial.finalizeInstagramReelContainer({
     igUserId: "ig_1",
     accessToken: "tok",

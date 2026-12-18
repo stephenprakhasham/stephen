@@ -77,6 +77,7 @@ export interface ReelSongClip {
 export interface ReelsSettings {
   enabled: boolean;
   sourceMode: ReelSourceMode;
+  categoryFilter?: string;
   postToInstagram: boolean;
   postToFacebook: boolean;
   whatsappMode: ReelWhatsAppMode;
@@ -296,6 +297,7 @@ export async function getReelsSettings(): Promise<ReelsSettings> {
   };
   return {
     ...merged,
+    categoryFilter: typeof merged.categoryFilter === "string" ? merged.categoryFilter.trim() : "",
     durationSec: Math.min(45, Math.max(30, Number(merged.durationSec) || 31)),
     themePreset: merged.themePreset || "auto_rotate",
     skillPreset: merged.skillPreset || "auto",
@@ -328,6 +330,10 @@ export async function saveReelsSettings(
       patch.sourceMode === "all"
         ? patch.sourceMode
         : current.sourceMode,
+    categoryFilter:
+      typeof patch.categoryFilter === "string"
+        ? patch.categoryFilter.trim().slice(0, 60)
+        : current.categoryFilter || "",
     postToInstagram:
       patch.postToInstagram !== undefined
         ? Boolean(patch.postToInstagram)
@@ -711,21 +717,110 @@ export async function listReelCandidates(): Promise<ReelCandidate[]> {
 }
 
 /**
- * Selects a random unposted Reel candidate matching sourceMode, avoiding repeats
- * across the entire active catalog and avoiding the last 3 categories when others exist.
+ * Normalizes catalog category typos/aliases so closely named categories
+ * (e.g. "Chirstmas special" vs "Christmas special") map to the same canonical key.
+ */
+export function normalizeReelCategory(raw: string): string {
+  const s = String(raw || "")
+    .toLowerCase()
+    .replace(/chirstmas/g, "christmas")
+    .replace(/jewel+ery|jewel+ry/g, "jewels")
+    .replace(/[^a-z0-9\s]/g, " ")
+    .replace(/\s+/g, " ")
+    .trim();
+  if (!s) return "";
+  if (/(christmas|xmas)/.test(s)) return "christmas";
+  if (/\bbangles?\b/.test(s)) return "bangles";
+  if (/\bjewels?\b/.test(s)) return "jewels";
+  return s;
+}
+
+/**
+ * Extracts a strict semantic theme bucket from category/title so cross-category
+ * contamination (e.g. bangles in a Christmas video or toys in a bangles video) never happens.
+ */
+export function detectReelThemeBucket(item: {
+  category?: string;
+  title?: string;
+}): string | null {
+  const cat = String(item.category || "").toLowerCase().replace(/chirstmas/g, "christmas");
+  const title = String(item.title || "").toLowerCase().replace(/chirstmas/g, "christmas");
+  const combined = `${cat} ${title}`;
+
+  if (/\b(christmas|xmas|kudil|santa|christ)\b/.test(combined)) return "christmas";
+  if (/\b(bangle|bangles|kangan|valayal)\b/.test(combined)) return "bangles";
+  if (/\b(jewel|jewels|jewellery|jewelry|necklace|earring|jhumka|studs?|chain|bridal|haram)\b/.test(combined)) {
+    return "jewels";
+  }
+  if (/\b(earbud|earbuds|tws|airpod|headset|earphone)\b/.test(combined)) return "earbuds";
+  if (/\b(neckband)\b/.test(combined)) return "neckband";
+  if (/\b(charger|adapter|charging)\b/.test(combined)) return "charger";
+  if (/\b(cable|data\s*cable|type-?c|usb)\b/.test(combined)) return "cable";
+  if (/\b(speaker|soundbar)\b/.test(combined)) return "speaker";
+  if (/\b(power\s*bank|battery|batteries)\b/.test(combined)) return "power_battery";
+  if (/\b(helicopter|remote\s*control|\brc\b|toy|toys|car\s*toy|drone)\b/.test(combined)) {
+    return "toys";
+  }
+  if (/\b(keypad\s*phone|smartphone|mobile\s*phone)\b/.test(combined)) return "mobiles";
+  if (/\b(clock|watch)\b/.test(combined)) return "clocks";
+  if (/\b(photo\s*frame|frame|showpiece|lamp|decor|light)\b/.test(combined)) return "decor";
+  if (/\b(kitchen|flask|bottle|kettle|cook)\b/.test(combined)) return "kitchen";
+  return null;
+}
+
+/**
+ * Checks whether a candidate matches the target hero/category cleanly without
+ * pulling unrelated product categories into the video.
+ */
+export function matchesReelCategoryOrTheme(
+  target: { category?: string; title?: string },
+  candidate: { category?: string; title?: string }
+): boolean {
+  const targetCat = normalizeReelCategory(target.category || "");
+  const candCat = normalizeReelCategory(candidate.category || "");
+  const targetTheme = detectReelThemeBucket(target);
+  const candTheme = detectReelThemeBucket(candidate);
+
+  // Block any item whose detected semantic theme explicitly conflicts with target theme
+  if (targetTheme && candTheme && targetTheme !== candTheme) {
+    return false;
+  }
+  if (targetCat && candCat && targetCat === candCat) {
+    return true;
+  }
+  if (targetTheme && candTheme && targetTheme === candTheme) {
+    return true;
+  }
+  return false;
+}
+
+/**
+ * Selects a random unposted Reel candidate matching sourceMode (and optional strict
+ * categoryFilter), avoiding repeats and avoiding recent category streaks when broad.
  */
 export function pickNextReelCandidate(
   candidates: ReelCandidate[],
   sourceMode: ReelSourceMode,
   history: ReelHistoryEntry[],
-  random = true
+  random = true,
+  categoryFilter?: string
 ): ReelCandidate | null {
-  const filtered = candidates.filter((c) => {
+  let filtered = candidates.filter((c) => {
     if (sourceMode === "hot_deals") return c.shop === "hot_deals" && c.kind === "product";
     if (sourceMode === "banners") return c.kind === "banner";
     if (sourceMode === "wholesale") return c.shop === "wholesale";
     return true;
   });
+
+  const cleanFilter = String(categoryFilter || "").trim();
+  if (cleanFilter && cleanFilter.toLowerCase() !== "all") {
+    const byCategory = filtered.filter((c) =>
+      matchesReelCategoryOrTheme({ category: cleanFilter, title: cleanFilter }, c)
+    );
+    if (byCategory.length > 0) {
+      filtered = byCategory;
+    }
+  }
   if (filtered.length === 0) return null;
 
   const liveHistory = history.filter((h) => !h.dryRun);
@@ -803,8 +898,9 @@ export function getMetaSocialStatus() {
 }
 
 /**
- * Picks up to 5 cohesive Reel slides: the hero candidate plus up to 4 related
- * items from the same category, shop, or remaining pool for a 3-Act story.
+ * Picks up to 5 strictly cohesive Reel slides belonging ONLY to the hero's
+ * category/theme (never pulling unrelated products such as bangles into a
+ * Christmas video or vice versa).
  */
 export function pickShowcaseSlides(
   hero: ReelCandidate,
@@ -819,21 +915,28 @@ export function pickShowcaseSlides(
     return true;
   });
 
-  const heroCat = hero.category.toLowerCase();
-  const sameCategoryProducts = pool.filter(
-    (c) => c.category.toLowerCase() === heroCat && c.kind === "product"
-  );
-  const sameCategoryAny = pool.filter(
-    (c) => c.category.toLowerCase() === heroCat && c.kind !== "product"
-  );
-  const sameShop = pool.filter(
-    (c) => c.shop === hero.shop && c.category.toLowerCase() !== heroCat
-  );
-  const remaining = pool.filter((c) => c.shop !== hero.shop);
+  const heroCat = normalizeReelCategory(hero.category);
+  const heroTheme = detectReelThemeBucket(hero);
+
+  const sameCategoryProducts = pool.filter((c) => {
+    if (c.kind !== "product") return false;
+    const candTheme = detectReelThemeBucket(c);
+    if (heroTheme && candTheme && heroTheme !== candTheme) return false;
+    return heroCat !== "" && normalizeReelCategory(c.category) === heroCat;
+  });
+  const sameCategoryAny = pool.filter((c) => {
+    if (c.kind === "product") return false;
+    const candTheme = detectReelThemeBucket(c);
+    if (heroTheme && candTheme && heroTheme !== candTheme) return false;
+    return heroCat !== "" && normalizeReelCategory(c.category) === heroCat;
+  });
+  const sameThemeMatches = heroTheme
+    ? pool.filter((c) => detectReelThemeBucket(c) === heroTheme)
+    : [];
 
   const unique: ReelCandidate[] = [hero];
   const seen = new Set<string>([hero.candidateKey]);
-  for (const item of [...sameCategoryProducts, ...sameCategoryAny, ...sameShop, ...remaining]) {
+  for (const item of [...sameCategoryProducts, ...sameCategoryAny, ...sameThemeMatches]) {
     if (seen.has(item.candidateKey)) continue;
     seen.add(item.candidateKey);
     unique.push(item);
@@ -993,11 +1096,24 @@ export async function prepareDailyReel(
     const matchesSourceMode =
       filteredForMode.length === 0 ||
       filteredForMode.some((c) => c.candidateKey === existing.candidate.candidateKey);
-    if (!alreadyPublishedThisPrepared && matchesSourceMode) {
+    const matchesCatFilter =
+      !settings.categoryFilter ||
+      settings.categoryFilter.toLowerCase() === "all" ||
+      matchesReelCategoryOrTheme(
+        { category: settings.categoryFilter, title: settings.categoryFilter },
+        existing.candidate
+      );
+    if (!alreadyPublishedThisPrepared && matchesSourceMode && matchesCatFilter) {
       return { ok: true, prepared: existing, videoRendered: true };
     }
   }
-  const candidate = pickNextReelCandidate(candidates, settings.sourceMode, history);
+  const candidate = pickNextReelCandidate(
+    candidates,
+    settings.sourceMode,
+    history,
+    true,
+    settings.categoryFilter
+  );
   if (!candidate) {
     return {
       ok: false,
@@ -2053,7 +2169,7 @@ export async function buildStudioRenderJob(
     : null;
   let candidate = hasCustomMedia
     ? matchedCustomTarget || null
-    : pickNextReelCandidate(candidates, settings.sourceMode, history);
+    : pickNextReelCandidate(candidates, settings.sourceMode, history, true, settings.categoryFilter);
 
   const customVideoFrameThumbUrl =
     !customImages[0]?.url && customVideos[0]?.url?.includes("/video/upload/")

@@ -69,7 +69,13 @@ export async function GET(req: Request) {
     getPreparedReel(),
     getCustomReelQueue(),
   ]);
-  const nextCandidate = pickNextReelCandidate(candidates, settings.sourceMode, history);
+  const nextCandidate = pickNextReelCandidate(
+    candidates,
+    settings.sourceMode,
+    history,
+    true,
+    settings.categoryFilter
+  );
   const recentSkillIds = history
     .filter((h) => !h.dryRun && h.skillId)
     .slice(0, 3)
@@ -182,7 +188,13 @@ export async function POST(req: Request) {
       listReelHistory(),
       getPendingInstagramReel(),
     ]);
-    const nextCandidate = pickNextReelCandidate(candidates, saved.sourceMode, history);
+    const nextCandidate = pickNextReelCandidate(
+      candidates,
+      saved.sourceMode,
+      history,
+      true,
+      saved.categoryFilter
+    );
     return NextResponse.json({
       ok: true,
       settings: saved,

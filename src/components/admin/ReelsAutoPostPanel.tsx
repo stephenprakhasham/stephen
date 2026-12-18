@@ -37,6 +37,7 @@ interface ReelSongClip {
 interface ReelsSettings {
   enabled: boolean;
   sourceMode: "all" | "hot_deals" | "banners" | "wholesale";
+  categoryFilter?: string;
   postToInstagram: boolean;
   postToFacebook: boolean;
   whatsappMode: "owner_forward" | "active_24h" | "none";
@@ -114,6 +115,7 @@ export function ReelsAutoPostPanel() {
   const [status, setStatus] = useState<SocialStatus | null>(null);
   const [settings, setSettings] = useState<ReelsSettings | null>(null);
   const [eligibleCount, setEligibleCount] = useState(0);
+  const [catalogCandidates, setCatalogCandidates] = useState<Array<{ category?: string }>>([]);
   const [nextCandidate, setNextCandidate] = useState<ReelCandidate | null>(null);
   const [nextCaption, setNextCaption] = useState("");
   const [history, setHistory] = useState<ReelHistoryEntry[]>([]);
@@ -141,6 +143,7 @@ export function ReelsAutoPostPanel() {
         setStatus(data.status || null);
         setSettings(data.settings || null);
         setEligibleCount(data.eligibleCount || 0);
+        setCatalogCandidates(Array.isArray(data.candidates) ? data.candidates : []);
         setNextCandidate(data.nextCandidate || null);
         setNextCaption(data.nextCaptionPreview || "");
         setSongs(Array.isArray(data.songs) ? data.songs : []);
@@ -535,6 +538,35 @@ export function ReelsAutoPostPanel() {
                 <option value="hot_deals">Hot Deals Products Only</option>
                 <option value="banners">Promotional Banners Only</option>
                 <option value="wholesale">Wholesale Products Only</option>
+              </select>
+            </label>
+
+            <label style={{ display: "grid", gap: "4px", fontSize: "13px" }}>
+              <span>Category Focus (Strict Lock — Only Selected Category Appears in Video)</span>
+              <select
+                value={settings.categoryFilter || ""}
+                onChange={(e) =>
+                  setSettings({
+                    ...settings,
+                    categoryFilter: e.target.value,
+                  })
+                }
+                style={{ padding: "8px", borderRadius: "8px", border: "1px solid #d1d5db" }}
+              >
+                <option value="">All Categories (Strict Same-Category Slides Per Video)</option>
+                {Array.from(
+                  new Set(
+                    catalogCandidates
+                      .map((c) => String(c.category || "").trim())
+                      .filter(Boolean)
+                  )
+                )
+                  .sort((a, b) => a.localeCompare(b))
+                  .map((cat) => (
+                    <option key={cat} value={cat}>
+                      Only: {cat}
+                    </option>
+                  ))}
               </select>
             </label>
 
