@@ -27,7 +27,7 @@ const CARDS = [
     icon: "🎬",
     tag: "DIGITAL · GROWTH",
     title: "YagaDigiNexus",
-    hook: "Grow your business with AI reels, social media & websites from ₹499.",
+    hook: "Grow your business with AI Reels ₹499, Daily Auto-Posting, WhatsApp AI Bot, Meta Ads & Websites.",
     cta: "Grow with Us",
     grad: "linear-gradient(135deg,#7A5BD6,#5B3FC4)",
   },

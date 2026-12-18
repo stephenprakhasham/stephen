@@ -35,4 +35,13 @@ export const products = [
  {id:"jwl-2",division:"jewellery" as const,name:"Fashion Earrings",category:"Ear Jewellery",sku:"DEMO-JWL-002",price:0,description:"Specify material/finish, dimensions, care instructions and actual price.",emoji:"💎"},
  {id:"jwl-3",division:"jewellery" as const,name:"Bangle Set",category:"Bangles",sku:"DEMO-JWL-003",price:0,description:"Specify material/finish, sizes, set quantity and actual price.",emoji:"✨"}
 ];
-export const digitalServices = ["AI Promotional Video Generation","Social Media Content Creation","Instagram Management","Facebook Page Management","YouTube Channel Management","Meta Ads Management","Google Ads Management","Portfolio Website Development","Company Website Development","E-commerce Website Development","Promotional Posters and Banner Design","Chatbot Development","SEO Setup"];
+export const digitalServices = [
+  "AI Reels & Posters (₹499)",
+  "Daily Auto-Posting (IG, FB & WhatsApp)",
+  "Social Media Packs (₹2,500 & ₹4,999)",
+  "WhatsApp AI Sales Bot & Voice Notes",
+  "AI Voice Calling & Lead Follow-Up",
+  "Meta Ads, Server-Side CAPI & Comment-to-DM",
+  "Business Websites (₹2,999 & ₹6,999)",
+  "Online Store & B2B Wholesale Portal (₹14,999+)",
+];
