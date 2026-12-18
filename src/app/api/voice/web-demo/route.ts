@@ -40,6 +40,7 @@ export async function POST(req: NextRequest) {
     mimeType?: unknown;
     lang?: unknown;
     history?: unknown;
+    transcribeOnly?: unknown;
   } | null = null;
   try {
     body = (await req.json()) as {
@@ -48,6 +49,7 @@ export async function POST(req: NextRequest) {
       mimeType?: unknown;
       lang?: unknown;
       history?: unknown;
+      transcribeOnly?: unknown;
     };
   } catch {
     return NextResponse.json({ ok: false, error: "Invalid JSON payload." }, { status: 400 });
@@ -83,6 +85,7 @@ export async function POST(req: NextRequest) {
     mimeType: typeof body?.mimeType === "string" ? body.mimeType : undefined,
     lang,
     history,
+    transcribeOnly: body?.transcribeOnly === true,
   });
 
   return NextResponse.json(result, { status: result.ok ? 200 : 400 });

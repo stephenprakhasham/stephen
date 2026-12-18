@@ -270,6 +270,9 @@ footer p{color:var(--muted);font-size:.85rem}
 @keyframes vaPulse{0%,100%{box-shadow:0 0 0 0 rgba(239,68,68,.55)}50%{box-shadow:0 0 0 14px rgba(239,68,68,0)}}
 .va-input-wrap{flex:1;min-width:200px;display:flex;gap:8px}
 .va-status{font-size:.8rem;color:var(--gold-l);font-weight:600;margin-top:10px;min-height:1.2em}
+.va-clip-pill{display:none;align-items:center;gap:8px;margin-top:10px;padding:6px 12px;border-radius:999px;background:rgba(74,222,128,.14);border:1px solid rgba(74,222,128,.4);color:#bbf7d0;font-size:.78rem;font-weight:700}
+.va-clip-pill.show{display:inline-flex}
+.va-clip-x{border:0;background:rgba(255,255,255,.12);color:#fff;border-radius:50%;width:20px;height:20px;font-size:13px;line-height:1;display:grid;place-items:center}
 .va-action{margin-top:12px;padding:12px 14px;border-radius:12px;background:rgba(22,163,74,.14);border:1px solid rgba(74,222,128,.32);display:none;flex-wrap:wrap;gap:10px;align-items:center;justify-content:space-between;font-size:.84rem}
 .va-action.show{display:flex}
 .form-status{margin-top:10px;padding:10px 14px;border-radius:10px;font-size:.85rem;font-weight:700;display:none}
@@ -501,11 +504,12 @@ footer p{color:var(--muted);font-size:.85rem}
       <div class="va-controls">
         <button type="button" class="va-mic" id="vaMicBtn" aria-label="Tap to speak">🎙️</button>
         <div class="va-input-wrap">
-          <input id="vaInput" placeholder="Tap mic to speak (auto-prints here) or type a question…" autocomplete="off">
+          <input id="vaInput" placeholder="Tap mic to speak, then tap ⏹ &amp; Send → (or type)" autocomplete="off">
           <button type="button" id="vaSendBtn" class="btn btn-gold no-mag" style="padding:.7rem 1.1rem">Send →</button>
         </div>
       </div>
-      <div class="va-status" id="vaStatus">Ready · Tap the microphone and speak naturally</div>
+      <div class="va-clip-pill" id="vaClipPill"><span id="vaClipText">🎙️ Voice clip ready — tap Send →</span><button type="button" id="vaClipClear" class="va-clip-x" aria-label="Discard voice clip">×</button></div>
+      <div class="va-status" id="vaStatus">Ready · Tap 🎙️ to speak, ⏹ to stop, then tap Send →</div>
 
       <div class="va-action" id="vaAction">
         <div><strong id="vaRecLabel">Recommended Solution:</strong> <span id="vaRecService">WhatsApp API Bot (Starting ₹4,999)</span></div>
@@ -730,6 +734,9 @@ document.getElementById("enquiryForm").addEventListener("submit",async e=>{
   const sendBtn=document.getElementById("vaSendBtn");
   const msgBox=document.getElementById("vaMessages");
   const statusEl=document.getElementById("vaStatus");
+  const clipPill=document.getElementById("vaClipPill");
+  const clipText=document.getElementById("vaClipText");
+  const clipClear=document.getElementById("vaClipClear");
   const actionEl=document.getElementById("vaAction");
   const recEl=document.getElementById("vaRecService");
   const formBtn=document.getElementById("vaFormBtn");
@@ -739,7 +746,7 @@ document.getElementById("enquiryForm").addEventListener("submit",async e=>{
   if(sectionEl&&"IntersectionObserver" in window){
     const vaObs=new IntersectionObserver(es=>{
       es.forEach(e=>document.body.classList.toggle("in-voice-section",e.isIntersecting));
-    },{threshold:0.2});
+    },{threshold:0.08});
     vaObs.observe(sectionEl);
   }
   inputEl.addEventListener("focus",()=>document.body.classList.add("in-voice-section"));
@@ -751,22 +758,43 @@ document.getElementById("enquiryForm").addEventListener("submit",async e=>{
   let audioUnlocked=false;
   let busy=false;
   let recording=false;
-  let recObj=null;
-  let recSuppressSubmit=false;
   let mediaRec=null;
   let mediaStream=null;
   let audioChunks=[];
   let autoStopTimer=null;
-  let speechStallTimer=null;
+  let recTickTimer=null;
+  let recStartedAt=0;
+  let pendingAudio=null;
+  let autoSendOnStop=false;
+  let discardOnStop=false;
+  let transcribeSeq=0;
 
   function setStatus(txt){if(statusEl)statusEl.textContent=txt;}
+  function setStagedClip(clip){
+    pendingAudio=clip;
+    if(clipPill){
+      if(clip){
+        if(clipText)clipText.textContent="🎙️ Voice ready ("+(clip.durationSec||1)+"s) — tap Send →";
+        clipPill.classList.add("show");
+      }else{
+        clipPill.classList.remove("show");
+      }
+    }
+  }
+  if(clipClear){
+    clipClear.addEventListener("click",()=>{
+      transcribeSeq++;
+      setStagedClip(null);
+      setStatus("Voice clip cleared · Tap 🎙️ to record again");
+    });
+  }
   function resetMicUi(){
     recording=false;
     micBtn.classList.remove("rec");
     micBtn.textContent="🎙️";
     micBtn.setAttribute("aria-label","Tap to speak");
     if(autoStopTimer){clearTimeout(autoStopTimer);autoStopTimer=null;}
-    if(speechStallTimer){clearTimeout(speechStallTimer);speechStallTimer=null;}
+    if(recTickTimer){clearInterval(recTickTimer);recTickTimer=null;}
   }
   function primeAudio(){
     if(audioUnlocked)return;
@@ -785,7 +813,7 @@ document.getElementById("enquiryForm").addEventListener("submit",async e=>{
     stopAudio();
     if(audioUri){
       sharedAudio.src=audioUri;
-      sharedAudio.onended=()=>setStatus("Ready · Tap the microphone to ask another question");
+      sharedAudio.onended=()=>setStatus("Ready · Tap 🎙️ to speak, ⏹ to stop, then tap Send →");
       sharedAudio.onerror=()=>speakFallback(fallbackText,lang);
       setStatus("Speaking response…");
       const p=sharedAudio.play();
@@ -797,16 +825,16 @@ document.getElementById("enquiryForm").addEventListener("submit",async e=>{
     speakFallback(fallbackText,lang);
   }
   function speakFallback(text,lang){
-    if(!("speechSynthesis" in window)||!text){setStatus("Ready · Tap the microphone to speak again");return;}
+    if(!("speechSynthesis" in window)||!text){setStatus("Ready · Tap 🎙️ to speak again");return;}
     try{
       const u=new SpeechSynthesisUtterance(text);
       u.lang=lang==="ta"?"ta-IN":"en-IN";
       u.rate=1.05;
-      u.onend=()=>setStatus("Ready · Tap the microphone to ask another question");
+      u.onend=()=>setStatus("Ready · Tap 🎙️ to speak, ⏹ to stop, then tap Send →");
       setStatus("Speaking response…");
       window.speechSynthesis.speak(u);
     }catch(e){
-      setStatus("Ready · Tap the microphone to speak again");
+      setStatus("Ready · Tap 🎙️ to speak again");
     }
   }
   function addBubble(role,text,audioUri,lang){
@@ -827,33 +855,43 @@ document.getElementById("enquiryForm").addEventListener("submit",async e=>{
     return div;
   }
 
-  function forceStopRecording(suppressSubmit){
-    recSuppressSubmit=Boolean(suppressSubmit);
-    const activeMedia=mediaRec;
-    const activeRec=recObj;
-    if(activeMedia&&activeMedia.state==="recording"){
-      resetMicUi();
-      try{activeMedia.stop();}catch(e){}
-      return;
-    }
-    const captured=inputEl.value.trim();
-    resetMicUi();
-    if(activeRec){
-      recObj=null;
-      try{activeRec.stop();}catch(e){try{activeRec.abort();}catch(err){}}
-    }
-    if(mediaStream){mediaStream.getTracks().forEach(t=>t.stop());mediaStream=null;}
-    if(!recSuppressSubmit&&captured){
-      inputEl.value="";
-      askAssistant({message:captured});
-    }else if(!busy){
-      setStatus("Ready · Tap the microphone and speak naturally");
+  async function transcribeClipToInput(clip){
+    const seq=++transcribeSeq;
+    setStatus("Printing your voice into text… (or tap Send → immediately)");
+    try{
+      const res=await fetch("/api/voice/web-demo",{
+        method:"POST",
+        headers:{"Content-Type":"application/json"},
+        body:JSON.stringify({
+          audioBase64:clip.base64,
+          mimeType:clip.mimeType,
+          lang:vaLang,
+          transcribeOnly:true,
+        }),
+      });
+      if(seq!==transcribeSeq||busy)return;
+      const data=await res.json();
+      if(data&&data.ok&&data.transcript){
+        const cur=inputEl.value.trim();
+        inputEl.value=cur?(cur+" "+data.transcript):data.transcript;
+        setStagedClip(null);
+        inputEl.focus();
+        setStatus("✓ Voice printed in box! Review & tap Send →");
+      }else if(pendingAudio){
+        setStatus("🎙️ Voice clip staged ("+clip.durationSec+"s) — tap Send → now (or type)");
+      }
+    }catch(e){
+      if(seq===transcribeSeq&&pendingAudio){
+        setStatus("🎙️ Voice clip staged ("+clip.durationSec+"s) — tap Send →");
+      }
     }
   }
 
   async function askAssistant(payload){
     if(busy)return;
+    transcribeSeq++;
     busy=true;
+    setStagedClip(null);
     if(sendBtn){sendBtn.disabled=true;sendBtn.textContent="Sending…";}
     let preRenderedUser=false;
     if(payload.message){
@@ -867,7 +905,7 @@ document.getElementById("enquiryForm").addEventListener("submit",async e=>{
     thinkingEl.textContent=payload.audioBase64?"Transcribing your voice & preparing Tamil audio reply…":"Preparing answer & Tamil voice response…";
     msgBox.appendChild(thinkingEl);
     msgBox.scrollTop=msgBox.scrollHeight;
-    setStatus(payload.audioBase64?"Transcribing voice & preparing audio reply…":"Thinking & generating native voice reply…");
+    setStatus(payload.audioBase64?"Sending voice & generating Tamil audio reply…":"Thinking & generating native voice reply…");
     try{
       const res=await fetch("/api/voice/web-demo",{
         method:"POST",
@@ -908,7 +946,7 @@ document.getElementById("enquiryForm").addEventListener("submit",async e=>{
           if(sel&&pick){for(const o of sel.options){if(o.value===pick||o.text===pick){sel.value=o.value;break;}}}
         };
       }
-      if(!data.audioUri)setStatus("Ready · Tap the microphone to speak again");
+      if(!data.audioUri)setStatus("Ready · Tap 🎙️ to speak again");
     }catch(err){
       if(thinkingEl.parentNode)thinkingEl.remove();
       setStatus("Connection issue. Please try again or continue on WhatsApp.");
@@ -918,21 +956,27 @@ document.getElementById("enquiryForm").addEventListener("submit",async e=>{
     }
   }
 
-  function submitTyped(){
-    primeAudio();
-    if(recording)forceStopRecording(true);
-    const q=inputEl.value.trim();
-    if(!q||busy)return;
-    inputEl.value="";
-    askAssistant({message:q});
+  function stopRecording(options){
+    autoSendOnStop=Boolean(options&&options.autoSend);
+    discardOnStop=Boolean(options&&options.discard);
+    const active=mediaRec;
+    resetMicUi();
+    if(active&&active.state==="recording"){
+      try{active.stop();}catch(e){}
+      return;
+    }
+    if(mediaStream){mediaStream.getTracks().forEach(t=>t.stop());mediaStream=null;}
   }
 
-  async function startAudioFallback(){
+  async function startRecording(){
+    stopAudio();
     if(!navigator.mediaDevices||!navigator.mediaDevices.getUserMedia){
       resetMicUi();
       setStatus("Microphone unavailable in this browser. Type your question or tap a preset above.");
       return;
     }
+    setStagedClip(null);
+    transcribeSeq++;
     try{
       mediaStream=await navigator.mediaDevices.getUserMedia({audio:true});
       audioChunks=[];
@@ -940,124 +984,96 @@ document.getElementById("enquiryForm").addEventListener("submit",async e=>{
       mediaRec=mime?new MediaRecorder(mediaStream,{mimeType:mime}):new MediaRecorder(mediaStream);
       mediaRec.ondataavailable=e=>{if(e.data&&e.data.size>0)audioChunks.push(e.data);};
       mediaRec.onstop=()=>{
-        const suppress=recSuppressSubmit;
-        recSuppressSubmit=false;
+        const doSend=autoSendOnStop;
+        const doDiscard=discardOnStop;
+        autoSendOnStop=false;
+        discardOnStop=false;
+        const dur=Math.max(1,Math.round((Date.now()-recStartedAt)/1000));
         resetMicUi();
         if(mediaStream){mediaStream.getTracks().forEach(t=>t.stop());mediaStream=null;}
-        if(suppress)return;
+        if(doDiscard)return;
         const blob=new Blob(audioChunks,{type:(mediaRec&&mediaRec.mimeType)||"audio/webm"});
-        if(blob.size<300){setStatus("Recording too short — tap mic, speak for 2–3 seconds, then tap ⏹.");return;}
+        if(blob.size<250){setStatus("Too short — tap 🎙️, speak for 2 seconds, then tap ⏹.");return;}
         const r=new FileReader();
         r.onloadend=()=>{
           const b64=String(r.result||"").split(",")[1]||"";
-          if(b64)askAssistant({audioBase64:b64,mimeType:blob.type||"audio/webm"});
+          if(!b64){setStatus("Could not read voice clip. Try again.");return;}
+          const clip={base64:b64,mimeType:blob.type||"audio/webm",durationSec:dur};
+          if(doSend){
+            const typed=inputEl.value.trim();
+            inputEl.value="";
+            askAssistant(typed?{message:typed}:{audioBase64:clip.base64,mimeType:clip.mimeType});
+            return;
+          }
+          setStagedClip(clip);
+          transcribeClipToInput(clip);
         };
         r.readAsDataURL(blob);
       };
       recording=true;
-      recSuppressSubmit=false;
+      autoSendOnStop=false;
+      discardOnStop=false;
+      recStartedAt=Date.now();
       micBtn.classList.add("rec");
       micBtn.textContent="⏹";
-      micBtn.setAttribute("aria-label","Stop recording and send");
-      setStatus("Recording voice… Speak in Tamil or English, then tap ⏹ to send");
+      micBtn.setAttribute("aria-label","Stop recording");
+      setStatus("Recording voice (0s)… Speak now, then tap ⏹ to stop");
+      recTickTimer=setInterval(()=>{
+        if(!recording)return;
+        const s=Math.max(0,Math.round((Date.now()-recStartedAt)/1000));
+        setStatus("Recording voice ("+s+"s)… Speak in Tamil or English, then tap ⏹ to stop");
+      },1000);
       mediaRec.start();
-      autoStopTimer=setTimeout(()=>{if(mediaRec&&mediaRec.state==="recording")mediaRec.stop();},12000);
+      autoStopTimer=setTimeout(()=>{if(mediaRec&&mediaRec.state==="recording")stopRecording({autoSend:false});},15000);
     }catch(err){
       resetMicUi();
       setStatus("Microphone permission blocked or unavailable. Allow mic access or type below.");
     }
   }
 
-  function startSpeech(){
-    stopAudio();
-    const SR=window.SpeechRecognition||window.webkitSpeechRecognition;
-    if(!SR){startAudioFallback();return;}
-    let finalText="",interimText="",fallbackTriggered=false,gotResult=false;
-    try{
-      const sr=new SR();
-      recObj=sr;
-      recSuppressSubmit=false;
-      sr.lang=vaLang==="ta"?"ta-IN":"en-IN";
-      sr.interimResults=true;
-      sr.maxAlternatives=1;
-      recording=true;
-      micBtn.classList.add("rec");
-      micBtn.textContent="⏹";
-      micBtn.setAttribute("aria-label","Stop listening");
-      setStatus("Listening ("+(vaLang==="ta"?"Tamil / English":"English")+")… Speak now — tap ⏹ to stop");
-      speechStallTimer=setTimeout(()=>{
-        if(recording&&!gotResult&&recObj===sr){
-          setStatus("Listening… Speak clearly or tap ⏹ to switch to direct voice recording");
-        }
-      },4000);
-      sr.onresult=ev=>{
-        gotResult=true;
-        finalText="";interimText="";
-        for(let i=0;i<ev.results.length;i++){
-          const tr=ev.results[i][0]?.transcript||"";
-          if(ev.results[i].isFinal)finalText+=(finalText?" ":"")+tr;
-          else interimText+=tr;
-        }
-        inputEl.value=(finalText+" "+interimText).trim();
-      };
-      sr.onerror=ev=>{
-        if(recObj!==sr)return;
-        const errCode=ev&&ev.error;
-        if((errCode==="network"||errCode==="service-not-allowed"||errCode==="audio-capture")&&!fallbackTriggered){
-          fallbackTriggered=true;
-          recObj=null;
-          resetMicUi();
-          try{sr.abort();}catch(e){}
-          startAudioFallback();
-          return;
-        }
-        recObj=null;
-        resetMicUi();
-        setStatus("Mic stopped ("+(errCode||"retry")+"). Tap 🎙️ to try again or type below.");
-      };
-      sr.onend=()=>{
-        if(fallbackTriggered||recObj!==sr)return;
-        recObj=null;
-        const suppress=recSuppressSubmit;
-        recSuppressSubmit=false;
-        resetMicUi();
-        const captured=inputEl.value.trim();
-        if(!suppress&&captured){
-          inputEl.value="";
-          askAssistant({message:captured});
-        }else if(!busy){
-          setStatus("Ready · Tap the microphone and speak naturally");
-        }
-      };
-      sr.start();
-    }catch(e){
-      recObj=null;
-      resetMicUi();
-      startAudioFallback();
+  function handleSend(){
+    primeAudio();
+    if(busy)return;
+    if(recording){
+      stopRecording({autoSend:true});
+      return;
     }
+    const q=inputEl.value.trim();
+    if(q){
+      inputEl.value="";
+      setStagedClip(null);
+      askAssistant({message:q});
+      return;
+    }
+    if(pendingAudio){
+      const clip=pendingAudio;
+      askAssistant({audioBase64:clip.base64,mimeType:clip.mimeType});
+      return;
+    }
+    setStatus("Tap 🎙️ to speak or type a question first, then tap Send →");
   }
 
   micBtn.addEventListener("click",()=>{
     primeAudio();
     if(busy)return;
     if(recording){
-      forceStopRecording(false);
+      stopRecording({autoSend:false});
       return;
     }
-    startSpeech();
+    startRecording();
   });
-  if(sendBtn)sendBtn.addEventListener("click",submitTyped);
-  inputEl.addEventListener("keydown",e=>{if(e.key==="Enter"){e.preventDefault();submitTyped();}});
+  if(sendBtn)sendBtn.addEventListener("click",handleSend);
+  inputEl.addEventListener("keydown",e=>{if(e.key==="Enter"){e.preventDefault();handleSend();}});
   document.querySelectorAll(".va-lang").forEach(b=>b.addEventListener("click",()=>{
     primeAudio();
     document.querySelectorAll(".va-lang").forEach(x=>x.classList.remove("on"));
     b.classList.add("on");
     vaLang=b.dataset.valang==="en"?"en":"ta";
-    setStatus("Language set to "+(vaLang==="ta"?"தமிழ் / Tanglish":"English")+" · Tap mic to speak");
+    setStatus("Language set to "+(vaLang==="ta"?"தமிழ் / Tanglish":"English")+" · Tap 🎙️ to speak");
   }));
   document.querySelectorAll(".va-chip").forEach(c=>c.addEventListener("click",()=>{
     primeAudio();
-    if(recording)forceStopRecording(true);
+    if(recording)stopRecording({discard:true});
     const q=c.dataset.q||c.textContent||"";
     if(q&&!busy)askAssistant({message:q});
   }));

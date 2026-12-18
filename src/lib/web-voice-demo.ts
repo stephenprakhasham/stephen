@@ -11,6 +11,7 @@ export interface WebVoiceTurnInput {
   lang?: WebVoiceLang;
   history?: Array<{ role: "user" | "assistant"; text: string }>;
   skipTts?: boolean;
+  transcribeOnly?: boolean;
 }
 
 export interface WebVoiceTurnResult {
@@ -250,6 +251,21 @@ export async function handleWebVoiceDemoTurn(
       isOwner: false,
     });
     transcript = parsed?.transcript?.trim().slice(0, 400) || "";
+    if (input.transcribeOnly) {
+      return {
+        ok: true,
+        transcript,
+        replyText: "",
+        lang: transcript ? detectSpokenLanguage(transcript, preferredLang) : preferredLang,
+        audioUri: null,
+        ttsEngine: "none",
+        suggestedService: transcript ? detectSuggestedService(transcript) : "WhatsApp API Bot (Starting ₹4,999)",
+        whatsappPrefill: transcript
+          ? `Hello REF:DIGITAL I asked your Web Voice AI: "${transcript}".`
+          : "Hello REF:DIGITAL I would like to learn about YagaDigiNexus services.",
+        source: transcript ? "gemini" : "unclear_audio",
+      };
+    }
     if (!transcript) {
       const replyText =
         preferredLang === "ta"
