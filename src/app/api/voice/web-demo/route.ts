@@ -1,9 +1,21 @@
 import { NextRequest, NextResponse } from "next/server";
-import { handleWebVoiceDemoTurn, type WebVoiceLang } from "@/lib/web-voice-demo";
+import {
+  handleWebVoiceDemoTurn,
+  warmWebVoiceDemoCache,
+  type WebVoiceLang,
+} from "@/lib/web-voice-demo";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 export const maxDuration = 60;
+
+export async function GET(req: NextRequest) {
+  if (req.nextUrl.searchParams.get("warm") === "1") {
+    const warmed = await warmWebVoiceDemoCache().catch(() => ({ products: 0, rules: 0 }));
+    return NextResponse.json({ ok: true, warmed: true, ...warmed });
+  }
+  return NextResponse.json({ ok: true, endpoint: "/api/voice/web-demo" });
+}
 
 const RATE_WINDOW_MS = 5 * 60 * 1000;
 const MAX_REQUESTS_PER_WINDOW = 25;

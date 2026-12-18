@@ -910,7 +910,7 @@ export async function synthesizeEdgeNeuralTamilMp3(
  */
 export async function synthesizeFastTamilSpeechDataUri(
   text: string,
-  options: { voice?: TamilNeuralVoiceName; rate?: string } = {}
+  options: { voice?: TamilNeuralVoiceName; rate?: string; speakingRate?: number; timeoutMs?: number } = {}
 ): Promise<{
   audioUri: string | null;
   engine: "google_chirp3_hd" | "edge_neural" | "gemini_tts" | "translate_tts" | "none";
@@ -924,7 +924,8 @@ export async function synthesizeFastTamilSpeechDataUri(
       : process.env.GOOGLE_CHIRP3_TAMIL_VOICE?.trim() || "ta-IN-Chirp3-HD-Aoede";
   const chirpBuf = await synthesizeGoogleChirp3TamilMp3(clean, {
     voiceName: chirpVoice,
-    speakingRate: 1.08,
+    speakingRate: options.speakingRate ?? 1.08,
+    timeoutMs: options.timeoutMs ?? 8000,
   });
   if (chirpBuf) {
     return {

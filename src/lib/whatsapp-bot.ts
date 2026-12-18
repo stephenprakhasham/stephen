@@ -1863,11 +1863,29 @@ export async function understandVoiceWithGemini(options: {
   base64: string;
   mimeType: string;
   isOwner: boolean;
+  preferredLang?: "ta" | "en";
 }): Promise<VoiceUnderstandingResult | null> {
   const apiKey = process.env.GEMINI_API_KEY?.trim();
   if (!apiKey || !options.base64) return null;
 
   const cleanMime = (options.mimeType || "audio/ogg").split(";")[0].trim() || "audio/ogg";
+  const domainVocabulary =
+    "YAGA GROUP, Yaga's Mart, Yaga Wholesale, YagaDigiNexus, Yaga Mobiles, Gold & Fashion, WhatsApp API Bot, Owner BI, AI Reels, Posters, Google Ads, SEO, Meta Ads, Bangles, Chargers, Neckbands, Earbuds, Cash on Delivery (COD), Sendurai, Dindigul";
+  const customerVoicePrompt =
+    options.preferredLang === "en"
+      ? `Listen carefully to this customer voice query about ${domainVocabulary}.
+Transcribe the spoken English accurately (keeping any Tamil terms clearly if spoken).
+If there is only silence, breathing, or unintelligible background noise, return { "transcript": "" }. NEVER invent speech.
+Return ONLY valid JSON: { "transcript": "exact spoken text or empty string" }.`
+      : `CRITICAL LANGUAGE LOCK — TAMIL SPEAKER:
+Listen carefully to this Tamil (ta-IN) or Tamil+English mixed voice query about ${domainVocabulary}.
+RULES:
+1. Write all spoken Tamil words STRICTLY in clean pure TAMIL SCRIPT (தமிழ் எழுத்து).
+2. NEVER write Tamil words in English letters (like 'vanakkam', 'evlo', 'kataikka') and NEVER use IPA/IAST diacritics or Malayalam/Hindi/Telugu scripts.
+3. Keep only genuine English product/brand/tech words (e.g., WhatsApp API Bot, Reels, Google Ads, SEO, COD, Charger, Bangles, Website, Owner BI) in clean English.
+4. If the clip is silent or has only background noise, return { "transcript": "" }. NEVER invent words.
+Return ONLY valid JSON: { "transcript": "exact spoken query in Tamil script" }.`;
+
   const instructionPrompt = options.isOwner
     ? `You are processing a WhatsApp voice message sent by the business owner of YAGA GROUP (+91 7406624874).
 The owner may speak in Tamil, English, Hindi, or mixed Tanglish/Hinglish.
@@ -1887,14 +1905,12 @@ Rules:
 4. If the owner asks to delete rule number N, return intent="delete_rule" with deleteIndex=N.
 5. If the owner asks to edit rule number N, return intent="edit_rule" with editIndex=N and ruleText set to the new rule.
 6. For any spoken business instruction, store policy, email, delivery note, holiday, discount, price note, or guidance to remember, return intent="add_rule" with ruleText cleanly summarizing what the bot should follow.`
-    : `Listen carefully to this customer voice note (spoken Tamil, Tanglish, or English mixed — including words like COD, Cash on Delivery, Confirm, OK, Price, Delivery, Cancel, Human).
-Transcribe the EXACT spoken words accurately in Tamil script or English as spoken.
-Return ONLY JSON: { "transcript": "exact spoken text or empty string if silent/noise" }. Never invent words.`;
+    : customerVoicePrompt;
 
   const preferred = process.env.GEMINI_MODEL?.trim();
   const models = preferred
-    ? [preferred, "gemini-3.5-flash-lite", "gemini-flash-lite-latest"]
-    : ["gemini-3.5-flash-lite", "gemini-flash-lite-latest", "gemini-3.5-flash"];
+    ? [preferred, "gemini-2.5-flash-lite", "gemini-flash-lite-latest", "gemini-2.5-flash"]
+    : ["gemini-2.5-flash-lite", "gemini-flash-lite-latest", "gemini-2.5-flash"];
 
   for (const model of models) {
     try {
@@ -1903,7 +1919,7 @@ Return ONLY JSON: { "transcript": "exact spoken text or empty string if silent/n
         {
           method: "POST",
           headers: { "Content-Type": "application/json" },
-          signal: AbortSignal.timeout(9000),
+          signal: AbortSignal.timeout(7000),
           body: JSON.stringify({
             contents: [
               {
@@ -1915,8 +1931,8 @@ Return ONLY JSON: { "transcript": "exact spoken text or empty string if silent/n
               },
             ],
             generationConfig: {
-              temperature: 0.1,
-              maxOutputTokens: 700,
+              temperature: 0.05,
+              maxOutputTokens: 320,
               responseMimeType: "application/json",
             },
           }),

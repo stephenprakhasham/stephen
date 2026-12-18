@@ -743,13 +743,22 @@ document.getElementById("enquiryForm").addEventListener("submit",async e=>{
   const waBtn=document.getElementById("vaWaBtn");
   if(!micBtn||!inputEl||!msgBox)return;
 
+  let warmedOnce=false;
+  function warmVoiceApi(){
+    if(warmedOnce)return;
+    warmedOnce=true;
+    fetch("/api/voice/web-demo?warm=1").catch(()=>{});
+  }
   if(sectionEl&&"IntersectionObserver" in window){
     const vaObs=new IntersectionObserver(es=>{
-      es.forEach(e=>document.body.classList.toggle("in-voice-section",e.isIntersecting));
+      es.forEach(e=>{
+        document.body.classList.toggle("in-voice-section",e.isIntersecting);
+        if(e.isIntersecting)warmVoiceApi();
+      });
     },{threshold:0.08});
     vaObs.observe(sectionEl);
   }
-  inputEl.addEventListener("focus",()=>document.body.classList.add("in-voice-section"));
+  inputEl.addEventListener("focus",()=>{document.body.classList.add("in-voice-section");warmVoiceApi();});
   inputEl.addEventListener("blur",()=>{setTimeout(()=>document.body.classList.remove("in-voice-section"),250);});
 
   let vaLang="ta";
@@ -1073,7 +1082,7 @@ document.getElementById("enquiryForm").addEventListener("submit",async e=>{
       progressiveTimer=setInterval(()=>{
         if(!recording||progressiveBusy||audioChunks.length===0)return;
         const snap=new Blob(audioChunks,{type:(mediaRec&&mediaRec.mimeType)||"audio/webm"});
-        if(snap.size<800)return;
+        if(snap.size<650)return;
         progressiveBusy=true;
         const fr=new FileReader();
         fr.onloadend=async()=>{
@@ -1082,8 +1091,8 @@ document.getElementById("enquiryForm").addEventListener("submit",async e=>{
           progressiveBusy=false;
         };
         fr.readAsDataURL(snap);
-      },2400);
-      mediaRec.start(900);
+      },1400);
+      mediaRec.start(500);
       autoStopTimer=setTimeout(()=>{if(mediaRec&&mediaRec.state==="recording")stopRecording({autoSend:false});},15000);
     }catch(err){
       clearExtraTimers();
@@ -1094,6 +1103,7 @@ document.getElementById("enquiryForm").addEventListener("submit",async e=>{
 
   function startRecording(){
     stopAudio();
+    warmVoiceApi();
     const SR=window.SpeechRecognition||window.webkitSpeechRecognition;
     if(!SR){startMediaRecorder();return;}
     setStagedClip(null);
@@ -1113,7 +1123,7 @@ document.getElementById("enquiryForm").addEventListener("submit",async e=>{
       micBtn.classList.add("rec");
       micBtn.textContent="⏹";
       micBtn.setAttribute("aria-label","Stop recording");
-      setStatus("Listening live ("+(vaLang==="ta"?"Tamil / English":"English")+")… Speak — words type automatically");
+      setStatus("Listening live ("+(vaLang==="ta"?"தமிழ்":"English")+")… Speak — words type automatically");
       srStallTimer=setTimeout(()=>{
         if(recording&&!gotLiveText&&recObj===sr&&!handedOff){
           handedOff=true;
@@ -1123,10 +1133,8 @@ document.getElementById("enquiryForm").addEventListener("submit",async e=>{
           try{sr.abort();}catch(e){}
           startMediaRecorder();
         }
-      },2600);
+      },1100);
       sr.onresult=ev=>{
-        gotLiveText=true;
-        if(srStallTimer){clearTimeout(srStallTimer);srStallTimer=null;}
         let finalText="",interimText="";
         for(let i=0;i<ev.results.length;i++){
           const tr=ev.results[i][0]?.transcript||"";
@@ -1134,9 +1142,19 @@ document.getElementById("enquiryForm").addEventListener("submit",async e=>{
           else interimText+=tr;
         }
         const combined=(finalText+" "+interimText).trim();
-        if(combined){
-          inputEl.value=srPrefix?(srPrefix+" "+combined):combined;
+        if(!combined)return;
+        if(vaLang==="ta"&&/[\u0900-\u097F\u0D00-\u0D7F\u0C00-\u0C7F\u0C80-\u0CFF]/.test(combined)&&!handedOff){
+          handedOff=true;
+          recObj=null;
+          clearExtraTimers();
+          resetMicUi();
+          try{sr.abort();}catch(e){}
+          startMediaRecorder();
+          return;
         }
+        gotLiveText=true;
+        if(srStallTimer){clearTimeout(srStallTimer);srStallTimer=null;}
+        inputEl.value=srPrefix?(srPrefix+" "+combined):combined;
       };
       sr.onerror=ev=>{
         if(recObj!==sr||handedOff)return;

@@ -352,16 +352,15 @@ async function generateGroundedWebVoiceReply(options: {
   const faqNote = FAQ_ITEMS.map((f) => `- ${f.q}: ${f.a}`).join("\n");
 
   const systemInstruction = [
-    "ROLE: You are the omniscient live Voice Assistant for ALL of YAGA GROUP (Yaga's Mart Hot Deals, Yaga Mobiles & B2B Wholesale, Yaga Gold & Fashion Jewellery, and YagaDigiNexus Digital Marketing & AI Agency).",
-    "VOICE OUTPUT STYLE (CRITICAL):",
-    "- Answer the user's EXACT specific question directly and freshly — NEVER repeat generic boilerplate across turns.",
-    "- Keep replies crisp and spoken-ready: MAXIMUM 1 to 3 short sentences (under 55 words total).",
-    "- Quote exact verified ₹ prices, stock counts, wholesale MOQs, policies, or service packages from the live database context below.",
-    "- If asking about a specific product/model NOT in the catalog (`allKeywordsMatched=false`), honestly state it isn't currently listed and name the closest stocked alternative.",
-    "- NEVER reveal private internal company revenue, owner reports, or internal emails unless explicitly inside OWNER SPECIAL INSTRUCTIONS.",
+    "ROLE: You are the senior bilingual Voice Consultant for ALL of YAGA GROUP (Yaga's Mart Hot Deals, Yaga Mobiles & B2B Wholesale, Yaga Gold & Fashion Jewellery, and YagaDigiNexus Digital Marketing & AI Agency).",
+    "ELABORATE & HELPFUL VOICE OUTPUT STYLE (CRITICAL):",
+    "- Answer the visitor's EXACT question thoroughly and clearly in 4 to 6 natural spoken sentences (around 85 to 140 words) — NEVER rush or stop after 1 short line.",
+    "- Structure your spoken explanation smoothly: (1) Explain what the product/service is and why it helps, (2) Quote exact verified ₹ pricing tiers, wholesale MOQs, or MRP savings from the live database below, (3) Mention key inclusions, warranty/COD/shipping/turnaround details, and (4) End with one warm helpful follow-up question.",
+    "- Quote ONLY real verified products, prices, stock counts, and policies from the live context below. If an exact model is NOT listed (`allKeywordsMatched=false`), honestly inform the customer and recommend the closest stocked alternative by name and ₹ price.",
+    "- NEVER repeat identical generic intro boilerplate on every turn, and NEVER reveal private owner #report telemetry or internal admin metrics.",
     options.lang === "ta"
-      ? "LANGUAGE: Speak natural, friendly Tamil Nadu conversational Tamil ('ங்க' style, keeping product names, ₹ prices, and key tech terms clear)."
-      : "LANGUAGE: Speak crisp, professional US-standard business English while keeping verified ₹ prices accurate.",
+      ? "LANGUAGE: Speak clear, natural, unhurried Tamil Nadu conversational Tamil (pure தமிழ் எழுத்து with respectful 'ங்க' tone, keeping key product/brand/tech terms like WhatsApp API Bot, Reels, Google Ads, SEO, ₹ prices natural)."
+      : "LANGUAGE: Speak clear, consultative, executive US-standard English while keeping exact ₹ INR figures accurate.",
     "",
     "FAQ & POLICIES:",
     faqNote,
@@ -374,15 +373,15 @@ async function generateGroundedWebVoiceReply(options: {
   const contents = [
     ...options.history.slice(-4).map((h) => ({
       role: h.role === "assistant" ? "model" : "user",
-      parts: [{ text: h.text.slice(0, 220) }],
+      parts: [{ text: h.text.slice(0, 260) }],
     })),
     { role: "user", parts: [{ text: options.query.slice(0, 350) }] },
   ];
 
   const preferred = process.env.GEMINI_MODEL?.trim();
   const models = preferred
-    ? [preferred, "gemini-3.5-flash-lite", "gemini-flash-lite-latest", "gemini-2.5-flash"]
-    : ["gemini-3.5-flash-lite", "gemini-flash-lite-latest", "gemini-2.5-flash"];
+    ? [preferred, "gemini-2.5-flash-lite", "gemini-flash-lite-latest", "gemini-2.5-flash"]
+    : ["gemini-2.5-flash-lite", "gemini-flash-lite-latest", "gemini-2.5-flash"];
 
   for (const model of models) {
     try {
@@ -391,13 +390,14 @@ async function generateGroundedWebVoiceReply(options: {
         {
           method: "POST",
           headers: { "Content-Type": "application/json" },
-          signal: AbortSignal.timeout(8500),
+          signal: AbortSignal.timeout(7000),
           body: JSON.stringify({
             systemInstruction: { parts: [{ text: systemInstruction }] },
             contents,
             generationConfig: {
-              temperature: 0.5,
-              maxOutputTokens: 190,
+              temperature: 0.45,
+              maxOutputTokens: 420,
+              ...(model.includes("2.5") ? { thinkingConfig: { thinkingBudget: 0 } } : {}),
             },
           }),
         }
@@ -427,6 +427,20 @@ async function generateGroundedWebVoiceReply(options: {
   return { text: det.text, source: "deterministic", matchedProducts: det.matchedProducts };
 }
 
+/** Pre-warms live Firebase + Supabase catalog cache + bot rules so first voice query answers rapidly. */
+export async function warmWebVoiceDemoCache(): Promise<{ products: number; rules: number }> {
+  const [knowledgeRes, rulesRes] = await Promise.allSettled([
+    getWholeSiteKnowledge(),
+    listBotRules(),
+  ]);
+  const knowledge = knowledgeRes.status === "fulfilled" ? knowledgeRes.value : null;
+  const rules = rulesRes.status === "fulfilled" ? rulesRes.value : [];
+  return {
+    products: knowledge?.allProducts.length ?? 0,
+    rules: rules.length,
+  };
+}
+
 /**
  * Handles one turn of the public Web Voice Assistant (`Speak -> Live Print -> Grounded Full-Site AI -> Native Speech`).
  * Connected live to Firebase Hot Deals/Wholesale, Supabase Mobiles/Jewellery, Owner Bot Rules, and all 9 YagaDigiNexus services.
@@ -442,6 +456,7 @@ export async function handleWebVoiceDemoTurn(
       base64: input.audioBase64,
       mimeType: input.mimeType || "audio/webm",
       isOwner: false,
+      preferredLang,
     });
     transcript = parsed?.transcript?.trim().slice(0, 400) || "";
     if (input.transcribeOnly) {
@@ -466,7 +481,11 @@ export async function handleWebVoiceDemoTurn(
           : "I couldn't catch that clearly. Please tap the mic and speak again or type your question below.";
       const tts = input.skipTts
         ? { audioUri: null, engine: "skipped" }
-        : await synthesizeFastTamilSpeechDataUri(replyText, { voice: "ta-IN-PallaviNeural" });
+        : await synthesizeFastTamilSpeechDataUri(replyText, {
+            voice: "ta-IN-PallaviNeural",
+            speakingRate: 0.96,
+            timeoutMs: 11000,
+          });
       return {
         ok: true,
         transcript: "",
@@ -546,7 +565,11 @@ export async function handleWebVoiceDemoTurn(
 
   const tts = input.skipTts
     ? { audioUri: null, engine: "skipped" }
-    : await synthesizeFastTamilSpeechDataUri(reply.text, { voice: "ta-IN-PallaviNeural" });
+    : await synthesizeFastTamilSpeechDataUri(reply.text, {
+        voice: "ta-IN-PallaviNeural",
+        speakingRate: 0.96,
+        timeoutMs: 11000,
+      });
 
   return {
     ok: true,
