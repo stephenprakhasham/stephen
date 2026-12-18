@@ -3,17 +3,17 @@
 <head>
 <meta charset="utf-8" />
 <meta name="viewport" content="width=1080,height=1920,initial-scale=1" />
-<title>YAGA Cinema V4 Hollywood Motion Studio</title>
+<title>YAGA Cinema V5 — Google Flow Studio Engine</title>
 <link rel="preconnect" href="https://fonts.googleapis.com" />
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-<link href="https://fonts.googleapis.com/css2?family=Anton&family=Bebas+Neue&family=Cinzel:wght@700;900&family=Montserrat:wght@700;800;900&family=Noto+Sans+Tamil:wght@700;900&family=Oswald:wght@700&family=Playfair+Display:ital,wght@0,700;0,900;1,900&family=Space+Grotesk:wght@700&display=swap" rel="stylesheet" />
+<link href="https://fonts.googleapis.com/css2?family=Cinzel:wght@700;900&family=Montserrat:wght@600;700;800;900&family=Noto+Sans+Tamil:wght@700;900&family=Playfair+Display:ital,wght@0,700;0,900;1,700&family=Space+Grotesk:wght@600;700&display=swap" rel="stylesheet" />
 <style>
   * { box-sizing: border-box; margin: 0; padding: 0; }
   html, body {
     width: 1080px;
     height: 1920px;
     overflow: hidden;
-    background: #050309;
+    background: #040308;
     color: #fff;
     font-family: 'Montserrat', 'Noto Sans Tamil', sans-serif;
     -webkit-font-smoothing: antialiased;
@@ -23,343 +23,95 @@
     width: 1080px;
     height: 1920px;
     overflow: hidden;
-    background: #050309;
+    background: #040308;
   }
-  #bgBlurWrap {
-    position: absolute;
-    inset: -120px;
-    overflow: hidden;
-    transform-origin: center center;
-    will-change: transform;
-  }
-  #bgBlurCanvas { width: 100%; height: 100%; display: block; object-fit: cover; }
-  #bgShade {
-    position: absolute;
-    inset: 0;
-    z-index: 1;
-    background:
-      radial-gradient(circle at 50% 44%, transparent 15%, rgba(5, 3, 10, 0.72) 86%),
-      linear-gradient(180deg, rgba(5,3,10,0.90) 0%, rgba(5,3,10,0.16) 26%, rgba(5,3,10,0.14) 68%, rgba(5,3,10,0.95) 100%);
-  }
-  #fxCanvas {
+  canvas.fullLayer {
     position: absolute;
     inset: 0;
     width: 1080px;
     height: 1920px;
+    display: block;
     pointer-events: none;
-    z-index: 5;
   }
-  #camRig {
-    position: absolute;
-    inset: 0;
-    perspective: 1500px;
-    transform-style: preserve-3d;
-    z-index: 2;
-  }
+  #studioStageCanvas { z-index: 1; }
   #depthBgText {
     position: absolute;
-    left: -120px;
-    right: -120px;
-    top: 380px;
-    height: 980px;
-    display: none;
+    left: -160px;
+    right: -160px;
+    top: 490px;
+    height: 700px;
+    display: flex;
     flex-direction: column;
     justify-content: space-between;
     pointer-events: none;
-    z-index: 1;
+    z-index: 2;
     overflow: hidden;
-    font-family: 'Anton', 'Bebas Neue', 'Oswald', sans-serif;
-    font-size: 156px;
-    line-height: 0.92;
+    font-family: 'Cinzel', 'Playfair Display', serif;
+    font-size: 118px;
+    line-height: 0.96;
     font-weight: 900;
-    letter-spacing: 6px;
+    letter-spacing: 14px;
     text-transform: uppercase;
     white-space: nowrap;
-    color: rgba(255, 255, 255, 0.14);
-    -webkit-text-stroke: 2px rgba(255, 255, 255, 0.24);
-    text-shadow: 0 0 42px var(--accentGlow);
+    color: rgba(255, 255, 255, 0.038);
+    -webkit-text-stroke: 1px rgba(255, 255, 255, 0.085);
+    mask-image: radial-gradient(ellipse 68% 72% at 50% 50%, #000 35%, transparent 100%);
+    -webkit-mask-image: radial-gradient(ellipse 68% 72% at 50% 50%, #000 35%, transparent 100%);
   }
-  #halationGlow {
+  #heroGlCanvas, #heroFallbackCanvas { z-index: 3; }
+  #videoStageWrap {
     position: absolute;
     inset: 0;
-    pointer-events: none;
-    z-index: 4;
-    display: none;
-    background:
-      radial-gradient(circle at 26% 30%, rgba(255, 168, 76, 0.38), transparent 46%),
-      radial-gradient(circle at 76% 68%, rgba(255, 110, 64, 0.30), transparent 50%),
-      radial-gradient(circle at 50% 50%, transparent 56%, rgba(28, 10, 6, 0.45) 100%);
-    mix-blend-mode: screen;
-  }
-  #laserScanBeam {
-    position: absolute;
-    left: 64px;
-    width: 952px;
-    height: 10px;
-    top: 460px;
-    display: none;
-    pointer-events: none;
-    z-index: 6;
-    background: linear-gradient(90deg, transparent, #22d3ee, #ffffff, #38bdf8, transparent);
-    box-shadow: 0 0 28px 6px rgba(56, 189, 248, 0.85);
-    border-radius: 999px;
-  }
-  .glassPill {
-    position: absolute;
-    z-index: 6;
-    display: none;
-    align-items: center;
-    gap: 10px;
-    padding: 12px 22px;
-    border-radius: 999px;
-    background: rgba(15, 23, 42, 0.44);
-    backdrop-filter: blur(18px);
-    -webkit-backdrop-filter: blur(18px);
-    border: 1.5px solid rgba(255, 255, 255, 0.38);
-    box-shadow: 0 14px 36px rgba(0, 0, 0, 0.42), inset 0 1px 0 rgba(255, 255, 255, 0.35);
-    color: #f8fafc;
-    font-family: 'Montserrat', 'Noto Sans Tamil', sans-serif;
-    font-size: 23px;
-    font-weight: 800;
-    letter-spacing: 1px;
-    text-transform: uppercase;
-    pointer-events: none;
-  }
-
-  /* Dual-layer transition cards + 3D levitating pedestal feel */
-  .cinemaCard {
-    position: absolute;
-    left: 64px;
-    top: 460px;
-    width: 952px;
-    height: 890px;
-    border-radius: 44px;
-    overflow: hidden;
-    background: radial-gradient(circle at 50% 42%, rgba(42,24,62,0.92), #0a0612 88%);
-    border: 3px solid rgba(255, 255, 255, 0.30);
-    box-shadow: 0 48px 120px rgba(0,0,0,0.90), 0 0 80px var(--accentGlow, rgba(255,140,0,0.36));
-    transform-origin: center center;
-    will-change: transform, filter, opacity, clip-path;
-  }
-  .cinemaCard.fullBleed {
-    left: 0 !important;
-    top: 0 !important;
-    width: 1080px !important;
-    height: 1920px !important;
-    border-radius: 0 !important;
-    border: none !important;
-    box-shadow: none !important;
-  }
-  .cinemaCard img.mainPic {
-    width: 100%;
-    height: 100%;
-    object-fit: contain;
-    display: block;
-    will-change: transform, filter;
-  }
-  .cinemaCard.fullBleed img.mainPic {
-    object-fit: cover !important;
-  }
-  .fullBleedMask {
-    display: none;
-    position: absolute;
-    inset: 0;
-    background: linear-gradient(180deg, rgba(5,3,10,0.84) 0%, rgba(5,3,10,0.12) 30%, rgba(5,3,10,0.12) 64%, rgba(5,3,10,0.93) 100%);
-    pointer-events: none;
-  }
-  .cinemaCard.fullBleed .fullBleedMask { display: block; }
-  .cardSheen {
-    position: absolute;
-    inset: -35%;
-    background: linear-gradient(112deg, transparent 36%, rgba(255,255,255,0.28) 50%, transparent 64%);
-    pointer-events: none;
-    mix-blend-mode: screen;
-  }
-
-  /* Animated Spec Callout Pointers (Act 1 / Tech Macro) */
-  .calloutPin {
-    position: absolute;
-    z-index: 9;
-    display: none;
-    align-items: center;
-    gap: 12px;
-    padding: 10px 20px;
-    border-radius: 99px;
-    background: rgba(8, 6, 18, 0.86);
-    border: 2px solid var(--highlight, #fde047);
-    box-shadow: 0 12px 30px rgba(0,0,0,0.75), 0 0 24px var(--accentGlow, rgba(255,140,0,0.35));
-    font-size: 20px;
-    font-weight: 900;
-    letter-spacing: 1.5px;
-    color: #fff;
-    text-transform: uppercase;
-  }
-  .calloutDot {
-    width: 14px;
-    height: 14px;
-    border-radius: 50%;
-    background: var(--highlight, #fde047);
-    box-shadow: 0 0 16px var(--highlight, #fde047);
-  }
-  #calloutLeft { left: 56px; top: 510px; }
-  #calloutRight { right: 56px; top: 1240px; }
-
-  /* RGB Chromatic Split Glitch overlay during beat cuts */
-  #rgbSplitWrap {
-    position: absolute;
-    left: 64px;
-    top: 460px;
-    width: 952px;
-    height: 890px;
-    border-radius: 44px;
-    overflow: hidden;
-    display: none;
-    pointer-events: none;
-    z-index: 4;
-    mix-blend-mode: screen;
-  }
-  #rgbRed, #rgbCyan {
-    position: absolute;
-    inset: 0;
-    width: 100%;
-    height: 100%;
-    object-fit: contain;
-    opacity: 0.65;
-  }
-  #rgbRed { filter: sepia(1) hue-rotate(310deg) saturate(5.5); }
-  #rgbCyan { filter: sepia(1) hue-rotate(140deg) saturate(5.5); }
-
-  /* Layout B: Trending 2x2 Bento Showcase Grid (8.5s -> 13.5s) */
-  #bentoWrap {
-    position: absolute;
-    left: 44px;
-    top: 455px;
-    width: 992px;
-    height: 895px;
-    display: none;
-    grid-template-columns: 1fr 1fr;
-    grid-template-rows: 1fr 1fr;
-    gap: 20px;
     z-index: 3;
-  }
-  .bentoTile {
-    position: relative;
-    border-radius: 32px;
-    overflow: hidden;
-    background: #0d0816;
-    border: 3px solid rgba(255,255,255,0.24);
-    box-shadow: 0 24px 60px rgba(0,0,0,0.82);
-    will-change: transform, opacity;
-  }
-  .bentoTile.activeTile {
-    border-color: var(--highlight, #fde047);
-    box-shadow: 0 26px 70px rgba(0,0,0,0.88), 0 0 38px var(--accentGlow, rgba(255,140,0,0.5));
-  }
-  .bentoTile img { width: 100%; height: 100%; object-fit: contain; padding: 6px; }
-  .bentoMeta {
-    position: absolute;
-    left: 14px;
-    right: 14px;
-    bottom: 14px;
-    padding: 12px 16px;
-    border-radius: 18px;
-    background: rgba(6, 4, 14, 0.88);
-    border: 1.5px solid rgba(255,255,255,0.22);
-    display: flex;
-    justify-content: space-between;
-    align-items: center;
-    gap: 10px;
-  }
-  .bentoTitle { font-size: 21px; font-weight: 800; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-  .bentoPrice { font-size: 28px; font-weight: 900; color: var(--highlight, #fde047); flex-shrink: 0; }
-
-  /* Layout C: Plasma Angled Diagonal Split-Screen (13.5s -> 18.5s) */
-  #diagSplitWrap {
-    position: absolute;
-    left: 44px;
-    top: 460px;
-    width: 992px;
-    height: 890px;
-    border-radius: 40px;
-    overflow: hidden;
-    display: none;
-    z-index: 3;
-    border: 3px solid var(--highlight, #fde047);
-    box-shadow: 0 36px 90px rgba(0,0,0,0.85);
-    background: #090610;
-  }
-  .diagHalf {
-    position: absolute;
-    inset: 0;
-    overflow: hidden;
-  }
-  .diagHalf img { width: 100%; height: 100%; object-fit: cover; }
-  #diagTop { clip-path: polygon(0 0, 100% 0, 100% 42%, 0 58%); }
-  #diagBot { clip-path: polygon(0 58%, 100% 42%, 100% 100%, 0 100%); }
-  #diagDivider {
-    position: absolute;
-    left: -10%;
-    top: 49.4%;
-    width: 120%;
-    height: 12px;
-    background: linear-gradient(90deg, #ffffff, var(--accent, #ff7900), var(--highlight, #fde047), #ffffff);
-    transform: rotate(-8.9deg);
-    box-shadow: 0 0 34px var(--highlight, #fde047), 0 0 16px #fff;
-    z-index: 5;
-  }
-  .diagBadge {
-    position: absolute;
-    padding: 13px 24px;
-    border-radius: 18px;
-    background: rgba(8, 5, 16, 0.90);
-    border: 2px solid var(--highlight, #fde047);
-    font-size: 26px;
-    font-weight: 900;
-    color: #fff;
-    z-index: 6;
-    box-shadow: 0 10px 24px rgba(0,0,0,0.7);
-  }
-
-  /* Layout D: True 3D Rotating Coverflow Carousel (18.5s -> 24.0s) */
-  #cascadeWrap {
-    position: absolute;
-    left: 0;
-    top: 460px;
-    width: 1080px;
-    height: 890px;
     display: none;
     align-items: center;
     justify-content: center;
-    z-index: 3;
-    perspective: 1400px;
-    transform-style: preserve-3d;
+    pointer-events: none;
   }
-  .deckCard {
+  #videoStageImg {
+    width: 1080px;
+    height: 1920px;
+    object-fit: cover;
+    display: block;
+    mask-image: linear-gradient(180deg, transparent 0%, #000 18%, #000 76%, transparent 100%);
+    -webkit-mask-image: linear-gradient(180deg, transparent 0%, #000 18%, #000 76%, transparent 100%);
+  }
+  #fgBokehCanvas { z-index: 5; mix-blend-mode: screen; }
+  #anamorphicFlare {
     position: absolute;
-    width: 550px;
-    height: 760px;
-    border-radius: 36px;
-    overflow: hidden;
-    background: #0f0a1a;
-    border: 3px solid var(--highlight, #fde047);
-    box-shadow: 0 36px 90px rgba(0,0,0,0.9);
-    will-change: transform, opacity;
+    left: -20%;
+    width: 140%;
+    height: 18px;
+    top: 720px;
+    background: linear-gradient(90deg, transparent 6%, rgba(125,211,252,0.75) 36%, #ffffff 50%, rgba(253,224,71,0.75) 64%, transparent 94%);
+    filter: blur(8px);
+    opacity: 0;
+    z-index: 6;
+    pointer-events: none;
+    mix-blend-mode: screen;
   }
-  .deckCard img { width: 100%; height: 100%; object-fit: contain; padding: 8px; padding-bottom: 84px; }
-  .deckFooter {
+  #filmVignette {
     position: absolute;
-    left: 16px;
-    right: 16px;
-    bottom: 16px;
-    padding: 14px 18px;
-    border-radius: 20px;
-    background: rgba(8, 6, 15, 0.92);
-    border: 2px solid rgba(255,255,255,0.22);
+    inset: 0;
+    z-index: 6;
+    pointer-events: none;
+    background:
+      radial-gradient(circle at 50% 47%, transparent 46%, rgba(2, 2, 7, 0.78) 100%),
+      linear-gradient(180deg, rgba(4,3,9,0.78) 0%, transparent 24%, transparent 66%, rgba(4,3,9,0.92) 100%);
   }
-  .deckTitle { font-size: 24px; font-weight: 800; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-  .deckPrice { font-size: 32px; font-weight: 900; color: var(--highlight, #fde047); }
+  .cineBar {
+    position: absolute;
+    left: 0;
+    right: 0;
+    height: 0px;
+    background: #020205;
+    z-index: 12;
+    pointer-events: none;
+  }
+  #cineBarTop { top: 0; }
+  #cineBarBot { bottom: 0; }
 
-  /* HUD Layer */
+  /* Minimal Editorial Commercial HUD */
   #hudLayer {
     position: absolute;
     inset: 0;
@@ -368,134 +120,114 @@
   }
   #topProgressTrack {
     position: absolute;
-    top: 26px;
-    left: 44px;
-    right: 44px;
-    height: 8px;
+    left: 48px;
+    right: 48px;
+    top: 34px;
+    height: 4px;
     border-radius: 99px;
-    background: rgba(255,255,255,0.18);
+    background: rgba(255, 255, 255, 0.14);
     overflow: hidden;
   }
   #topProgressFill {
     width: 0%;
     height: 100%;
-    background: linear-gradient(90deg, var(--accent, #ff7900), var(--highlight, #fde047));
-    box-shadow: 0 0 22px var(--accent, #ff7900);
+    background: linear-gradient(90deg, var(--highlight, #fde047), var(--accent, #ff7900));
+    box-shadow: 0 0 12px var(--accentGlow, rgba(255,140,0,0.65));
   }
-  #cornerBrand {
+  #topHeaderRow {
     position: absolute;
-    top: 50px;
-    left: 44px;
+    left: 48px;
+    right: 48px;
+    top: 56px;
     display: flex;
     align-items: center;
-    gap: 14px;
-    padding: 10px 22px 10px 12px;
-    border-radius: 99px;
-    background: rgba(8, 6, 18, 0.88);
-    border: 2.5px solid var(--highlight, #fde047);
-    box-shadow: 0 14px 36px rgba(0,0,0,0.75), 0 0 28px var(--accentGlow, rgba(255,140,0,0.35));
+    justify-content: space-between;
+    gap: 16px;
+  }
+  #cornerBrand {
+    position: relative;
     overflow: hidden;
-    transform-origin: left center;
-    will-change: transform;
+    display: inline-flex;
+    align-items: center;
+    gap: 14px;
+    padding: 10px 22px 10px 14px;
+    border-radius: 999px;
+    background: rgba(12, 10, 22, 0.84);
+    border: 1px solid rgba(255, 255, 255, 0.22);
+    box-shadow: 0 12px 30px rgba(0, 0, 0, 0.45);
   }
   #cornerBrandSheen {
     position: absolute;
-    inset: -30% auto -30% -40%;
+    top: -10px;
+    bottom: -10px;
     width: 70px;
-    background: linear-gradient(90deg, transparent, rgba(255,255,255,0.45), transparent);
-    transform: rotate(22deg);
+    left: -90px;
+    background: linear-gradient(105deg, transparent, rgba(255,255,255,0.28), transparent);
     pointer-events: none;
   }
   #cornerBrandWord {
-    font-family: 'Cinzel', 'Montserrat', serif;
-    font-size: 25px;
+    font-size: 21px;
     font-weight: 900;
-    letter-spacing: 2.8px;
-    white-space: nowrap;
-    background: linear-gradient(135deg, #fffbeb 0%, var(--highlight, #fde047) 48%, var(--accent, #ff7900) 100%);
-    -webkit-background-clip: text;
-    -webkit-text-fill-color: transparent;
-    filter: drop-shadow(0 2px 6px rgba(0,0,0,0.8));
+    letter-spacing: 2.2px;
+    color: #fff;
   }
   #cornerBrandSub {
-    font-size: 12px;
-    font-weight: 800;
-    letter-spacing: 2.4px;
-    color: #e5e7eb;
-    text-transform: uppercase;
+    font-size: 13px;
+    font-weight: 700;
+    letter-spacing: 1.6px;
+    color: rgba(255, 255, 255, 0.72);
+    margin-top: 2px;
   }
   #eqBars {
-    display: flex;
+    display: inline-flex;
     align-items: flex-end;
-    gap: 4px;
-    height: 28px;
+    gap: 3px;
+    height: 20px;
     margin-left: 6px;
   }
   .eqBar {
-    width: 5px;
-    height: 10px;
+    width: 3px;
+    height: 8px;
     border-radius: 3px;
     background: var(--highlight, #fde047);
   }
   #actPill {
-    position: absolute;
-    top: 60px;
-    right: 44px;
-    padding: 12px 24px;
-    border-radius: 99px;
-    background: linear-gradient(135deg, var(--accent, #ff7900), var(--secondary, #ffd000));
-    color: #120904;
-    font-size: 20px;
-    font-weight: 900;
-    letter-spacing: 2.5px;
+    padding: 10px 22px;
+    border-radius: 999px;
+    background: rgba(18, 15, 30, 0.82);
+    border: 1px solid rgba(255, 255, 255, 0.24);
+    font-size: 16px;
+    font-weight: 800;
+    letter-spacing: 2.4px;
+    color: var(--highlight, #fde047);
     text-transform: uppercase;
-    box-shadow: 0 12px 28px rgba(0,0,0,0.55);
   }
+
   #headlineWrap {
     position: absolute;
-    top: 142px;
-    left: 40px;
-    right: 40px;
-    padding: 12px 24px 16px;
-    border-radius: 28px;
-    background: linear-gradient(180deg, rgba(6,4,16,0.72), rgba(6,4,16,0.34));
-    border: 1.5px solid rgba(255,255,255,0.14);
-    box-shadow: 0 18px 44px rgba(0,0,0,0.55);
+    left: 56px;
+    right: 56px;
+    top: 150px;
     text-align: center;
-  }
-  #titleAccentRule {
-    margin: 10px auto 0;
-    width: 68%;
-    height: 5px;
-    border-radius: 99px;
-    background: linear-gradient(90deg, transparent, var(--highlight, #fde047), var(--accent, #ff7900), transparent);
-    box-shadow: 0 0 18px var(--accentGlow, rgba(255,140,0,0.65));
   }
   #kickerBadge {
     display: inline-block;
-    padding: 8px 26px;
-    border-radius: 12px;
-    background: linear-gradient(90deg, var(--accent, #ff7900), var(--secondary, #ffd000));
-    border: 2px solid rgba(255,255,255,0.82);
-    font-family: 'Bebas Neue', 'Oswald', 'Montserrat', sans-serif;
-    font-size: 25px;
-    font-weight: 900;
-    letter-spacing: 4.5px;
-    color: #090510;
+    font-size: 17px;
+    font-weight: 800;
+    letter-spacing: 4px;
     text-transform: uppercase;
-    transform: skewX(-8deg);
-    box-shadow: 0 12px 28px rgba(0,0,0,0.78), 0 0 28px var(--accentGlow, rgba(255,140,0,0.5));
-    margin-bottom: 10px;
+    color: var(--highlight, #fde047);
+    margin-bottom: 8px;
+    text-shadow: 0 2px 14px rgba(0, 0, 0, 0.85);
   }
   #mainTitle {
-    font-family: 'Montserrat', 'Noto Sans Tamil', sans-serif;
-    font-size: 62px;
+    font-family: 'Playfair Display', 'Montserrat', 'Noto Sans Tamil', serif;
+    font-size: 56px;
+    line-height: 1.12;
     font-weight: 900;
-    line-height: 1.06;
-    letter-spacing: 0.8px;
+    letter-spacing: 0.5px;
     color: #ffffff;
-    -webkit-text-stroke: 2.5px rgba(0,0,0,0.78);
-    text-shadow: 0 5px 0 #000, 0 14px 30px rgba(0,0,0,0.98), 0 0 46px var(--accentGlow, rgba(255,140,0,0.62));
+    text-shadow: 0 10px 36px rgba(0, 0, 0, 0.92), 0 2px 10px rgba(0, 0, 0, 0.8);
     display: -webkit-box;
     -webkit-line-clamp: 2;
     -webkit-box-orient: vertical;
@@ -503,345 +235,207 @@
   }
   #subTitle {
     margin-top: 10px;
-    font-size: 23px;
-    font-weight: 800;
-    color: #fef3c7;
-    letter-spacing: 1.8px;
-    text-transform: uppercase;
-    text-shadow: 0 3px 12px rgba(0,0,0,0.95);
+    font-size: 21px;
+    font-weight: 600;
+    letter-spacing: 1px;
+    color: rgba(255, 255, 255, 0.82);
+    text-shadow: 0 4px 18px rgba(0, 0, 0, 0.9);
   }
-  #discountRing {
-    position: absolute;
-    top: 416px;
-    right: 38px;
-    width: 196px;
-    height: 78px;
-    border-radius: 16px;
-    border: 3px solid var(--highlight, #fde047);
-    opacity: 0;
-    pointer-events: none;
-    z-index: 9;
-  }
-  #discountBurst {
-    position: absolute;
-    top: 416px;
-    right: 38px;
-    padding: 13px 28px;
-    border-radius: 16px;
-    background: linear-gradient(135deg, #ef4444, #991b1b);
-    border: 3.5px solid var(--highlight, #fde047);
-    font-family: 'Anton', 'Oswald', 'Montserrat', sans-serif;
-    font-size: 34px;
-    font-weight: 900;
-    letter-spacing: 2px;
-    color: #fff;
-    text-shadow: 0 3px 0 rgba(0,0,0,0.85);
-    box-shadow: 0 18px 42px rgba(0,0,0,0.85), 0 0 28px rgba(239,68,68,0.55);
-    z-index: 10;
+  #titleAccentRule {
+    margin: 14px auto 0;
+    width: 140px;
+    height: 3px;
+    border-radius: 99px;
+    background: linear-gradient(90deg, transparent, var(--highlight, #fde047), var(--accent, #ff7900), transparent);
   }
 
-  /* Word-by-Word Beat-Synced Hollywood Trailer Kinetic Captions */
+  /* Bottom Safe Zone (1400 -> 1820) */
   #kineticPop {
     position: absolute;
-    left: 44px;
-    right: 44px;
-    bottom: 422px;
+    left: 60px;
+    right: 60px;
+    bottom: 404px;
     text-align: center;
-    z-index: 11;
-    pointer-events: none;
   }
   #kineticPopSpan {
     display: inline-flex;
     flex-wrap: wrap;
     justify-content: center;
-    align-items: center;
-    gap: 12px;
-    padding: 8px 18px;
-    font-family: 'Anton', 'Oswald', 'Montserrat', 'Noto Sans Tamil', sans-serif;
-    font-size: 62px;
-    font-weight: 700;
-    letter-spacing: 2.2px;
-    color: #ffffff;
-    text-transform: uppercase;
-    -webkit-text-stroke: 2.5px rgba(0,0,0,0.85);
-    text-shadow: 0 5px 0 #000000, 0 14px 34px rgba(0,0,0,0.95);
+    gap: 10px;
+    padding: 10px 24px;
+    border-radius: 999px;
+    background: rgba(10, 8, 18, 0.84);
+    border: 1px solid rgba(255, 255, 255, 0.18);
+    font-size: 28px;
+    font-weight: 800;
+    letter-spacing: 1px;
+    color: rgba(255, 255, 255, 0.90);
+    text-shadow: 0 2px 12px rgba(0, 0, 0, 0.8);
   }
-  .kWord { display: inline-block; padding: 2px 10px; border-radius: 14px; transition: none; }
   .kWord.hot {
-    background: linear-gradient(135deg, var(--highlight, #fde047), var(--accent, #ff7900));
-    color: #0b0610;
-    -webkit-text-stroke: 0px transparent;
-    text-shadow: none;
-    padding: 2px 18px;
-    box-shadow: 0 10px 28px rgba(0,0,0,0.85), 0 0 34px var(--accentGlow, rgba(255,140,0,0.75));
-    transform: scale(1.16) rotate(-2deg);
+    color: var(--highlight, #fde047);
+    text-shadow: 0 0 18px var(--accentGlow, rgba(255,140,0,0.65));
   }
 
-  /* Bottom Pricing & CTA Card */
   #bottomPanel {
     position: absolute;
-    left: 52px;
-    right: 52px;
-    bottom: 72px;
+    left: 56px;
+    right: 56px;
+    bottom: 92px;
     display: flex;
     flex-direction: column;
     gap: 14px;
-    align-items: center;
   }
   #priceCard {
-    width: 100%;
-    padding: 18px 34px;
-    border-radius: 32px;
-    background: linear-gradient(145deg, rgba(10,6,20,0.96), rgba(28,14,38,0.95));
-    border: 3px solid var(--highlight, #fde047);
-    box-shadow: 0 24px 64px rgba(0,0,0,0.90), 0 0 38px var(--accentGlow, rgba(255,140,0,0.38));
     display: flex;
     align-items: center;
     justify-content: space-between;
-    gap: 20px;
+    gap: 18px;
+    padding: 20px 30px;
+    border-radius: 26px;
+    background: linear-gradient(135deg, rgba(16, 13, 28, 0.92), rgba(8, 6, 16, 0.96));
+    border: 1.5px solid rgba(255, 255, 255, 0.22);
+    box-shadow: 0 24px 60px rgba(0, 0, 0, 0.72), inset 0 1px 0 rgba(255, 255, 255, 0.22);
   }
-  #mrpWrap { position: relative; display: inline-block; font-size: 36px; font-weight: 800; color: #9ca3af; }
-  #mrpSlash {
-    position: absolute;
-    left: -6%;
-    top: 50%;
-    height: 6px;
-    width: 0%;
-    background: #ef4444;
-    border-radius: 4px;
-    transform: rotate(-10deg);
-    box-shadow: 0 0 12px #ef4444;
+  #offerEyebrow {
+    font-size: 16px;
+    font-weight: 800;
+    letter-spacing: 3px;
+    color: var(--highlight, #fde047);
+    text-transform: uppercase;
+  }
+  #mrpText {
+    margin-top: 4px;
+    font-size: 20px;
+    font-weight: 600;
+    color: rgba(255, 255, 255, 0.74);
   }
   #offerPriceText {
-    font-family: 'Anton', 'Oswald', 'Montserrat', sans-serif;
-    font-size: 92px;
-    font-weight: 700;
-    letter-spacing: 1px;
-    line-height: 0.96;
-    background: linear-gradient(180deg, #ffffff 12%, var(--highlight, #fde047) 58%, var(--accent, #ff7900) 100%);
-    -webkit-background-clip: text;
-    -webkit-text-fill-color: transparent;
-    filter: drop-shadow(0 6px 0 rgba(0,0,0,0.95)) drop-shadow(0 0 24px var(--accentGlow, rgba(255,140,0,0.45)));
-  }
-  #trustRow { display: flex; gap: 14px; flex-wrap: wrap; justify-content: center; }
-  .trustPill {
-    padding: 9px 20px;
-    border-radius: 99px;
-    background: rgba(255,255,255,0.12);
-    border: 1.5px solid rgba(255,255,255,0.24);
-    font-size: 20px;
+    font-family: 'Space Grotesk', 'Montserrat', sans-serif;
+    font-size: 62px;
     font-weight: 800;
-    color: #f3f4f6;
+    letter-spacing: -1px;
+    color: #fff;
+    text-shadow: 0 0 28px var(--accentGlow, rgba(255,140,0,0.55));
+    white-space: nowrap;
   }
   #waBar {
-    width: 100%;
-    padding: 20px 30px;
-    border-radius: 99px;
-    background: linear-gradient(90deg, #16a34a, #059669);
-    border: 3px solid #a7f3d0;
     display: flex;
     align-items: center;
     justify-content: center;
-    gap: 16px;
-    font-size: 33px;
-    font-weight: 900;
+    gap: 14px;
+    padding: 15px 24px;
+    border-radius: 999px;
+    background: linear-gradient(105deg, rgba(22, 163, 74, 0.94), rgba(21, 128, 61, 0.96));
+    border: 1px solid rgba(187, 247, 208, 0.45);
+    box-shadow: 0 14px 36px rgba(22, 163, 74, 0.36);
+    font-size: 24px;
+    font-weight: 800;
+    letter-spacing: 0.5px;
     color: #fff;
-    box-shadow: 0 18px 44px rgba(16, 185, 129, 0.52);
   }
-  #footerLine { font-size: 22px; font-weight: 700; color: var(--highlight, #fde047); letter-spacing: 1.5px; }
+  #footerLine {
+    text-align: center;
+    font-size: 17px;
+    font-weight: 700;
+    letter-spacing: 1.8px;
+    color: rgba(255, 255, 255, 0.65);
+    text-transform: uppercase;
+  }
 
-  /* 1.65s Solid Opaque Brand Logo-First Intro (shows animated YAGA'S MART crest BEFORE product!) */
+  /* 0.00s -> 1.65s Luxury Crest Reveal */
   #introLayer {
     position: absolute;
     inset: 0;
-    z-index: 16;
+    z-index: 20;
     display: flex;
     flex-direction: column;
     align-items: center;
     justify-content: center;
-    background: radial-gradient(circle at 50% 45%, #23113c 0%, #0d0618 55%, #05020b 100%);
+    background: radial-gradient(circle at 50% 45%, #161026 0%, #05030a 72%);
   }
   #introLogoTitle {
-    margin-top: 22px;
-    font-family: 'Cinzel', 'Montserrat', serif;
-    font-size: 86px;
+    margin-top: 32px;
+    font-family: 'Cinzel', 'Playfair Display', serif;
+    font-size: 64px;
     font-weight: 900;
-    text-align: center;
-    white-space: nowrap;
-    background: linear-gradient(135deg, #fffbeb 0%, var(--highlight, #fde047) 45%, var(--accent, #ff7900) 100%);
-    -webkit-background-clip: text;
-    -webkit-text-fill-color: transparent;
-    filter: drop-shadow(0 14px 36px rgba(0,0,0,0.88)) drop-shadow(0 0 28px var(--accentGlow, rgba(255,140,0,0.55)));
+    letter-spacing: 10px;
+    color: #fff8e1;
+    text-shadow: 0 0 42px rgba(253, 224, 71, 0.45);
   }
   #introTagline {
     margin-top: 14px;
-    padding: 12px 34px;
-    border-radius: 99px;
-    border: 2px solid var(--highlight, #fde047);
-    background: rgba(8,6,16,0.76);
-    font-size: 26px;
-    font-weight: 800;
-    letter-spacing: 5px;
-    color: #fef3c7;
+    font-size: 21px;
+    font-weight: 700;
+    letter-spacing: 6px;
+    color: rgba(253, 224, 71, 0.85);
+    text-transform: uppercase;
   }
   #flashOverlay {
     position: absolute;
     inset: 0;
-    z-index: 20;
-    background: #fff;
+    z-index: 25;
+    background: radial-gradient(circle at 50% 46%, #ffffff, rgba(255,255,255,0.2) 60%, transparent 100%);
     opacity: 0;
-    pointer-events: none;
-    mix-blend-mode: overlay;
-  }
-  #filmVignette {
-    position: absolute;
-    inset: 0;
-    z-index: 7;
-    pointer-events: none;
-    background: radial-gradient(circle at 50% 47%, transparent 48%, rgba(0,0,0,0.70) 100%);
-  }
-  #anamorphicFlare {
-    position: absolute;
-    left: -10%;
-    top: 44%;
-    width: 120%;
-    height: 14px;
-    border-radius: 99px;
-    background: linear-gradient(90deg, transparent 5%, rgba(56,189,248,0.85) 35%, #ffffff 50%, rgba(253,224,71,0.85) 65%, transparent 95%);
-    filter: blur(5px);
-    opacity: 0;
-    z-index: 15;
     pointer-events: none;
     mix-blend-mode: screen;
   }
-  .cineBar {
-    position: absolute;
-    left: 0;
-    right: 0;
-    height: 0px;
-    background: #000000;
-    z-index: 14;
-    pointer-events: none;
-  }
-  #cineBarTop { top: 0; }
-  #cineBarBot { bottom: 0; }
 </style>
 </head>
 <body>
 <div id="stage">
-  <div id="bgBlurWrap"><canvas id="bgBlurCanvas" width="270" height="480"></canvas></div>
-  <div id="bgShade"></div>
-  <canvas id="fxCanvas" width="1080" height="1920"></canvas>
+  <canvas id="studioStageCanvas" class="fullLayer" width="1080" height="1920"></canvas>
+  <div id="depthBgText"></div>
+  <canvas id="heroGlCanvas" class="fullLayer" width="540" height="960"></canvas>
+  <canvas id="heroFallbackCanvas" class="fullLayer" width="1080" height="1920" style="display:none"></canvas>
+  <div id="videoStageWrap"><img id="videoStageImg" alt="" /></div>
+  <canvas id="fgBokehCanvas" class="fullLayer" width="1080" height="1920"></canvas>
   <div id="filmVignette"></div>
   <div id="anamorphicFlare"></div>
   <div id="cineBarTop" class="cineBar"></div>
   <div id="cineBarBot" class="cineBar"></div>
-  <div id="depthBgText"></div>
-
-  <div id="camRig">
-    <div id="outgoingCard" class="cinemaCard" style="display:none">
-      <img id="outImg" class="mainPic" alt="" />
-      <div class="fullBleedMask"></div>
-      <div class="cardSheen"></div>
-    </div>
-    <div id="incomingCard" class="cinemaCard">
-      <img id="inImg" class="mainPic" alt="" />
-      <div class="fullBleedMask"></div>
-      <div class="cardSheen"></div>
-    </div>
-    <div id="rgbSplitWrap">
-      <img id="rgbRed" alt="" />
-      <img id="rgbCyan" alt="" />
-    </div>
-
-    <!-- Layout B: Trending 2x2 Bento Collage -->
-    <div id="bentoWrap">
-      <div class="bentoTile" id="bento0"><img id="bentoImg0" alt="" /><div class="bentoMeta"><span class="bentoTitle" id="bentoT0"></span><span class="bentoPrice" id="bentoP0"></span></div></div>
-      <div class="bentoTile" id="bento1"><img id="bentoImg1" alt="" /><div class="bentoMeta"><span class="bentoTitle" id="bentoT1"></span><span class="bentoPrice" id="bentoP1"></span></div></div>
-      <div class="bentoTile" id="bento2"><img id="bentoImg2" alt="" /><div class="bentoMeta"><span class="bentoTitle" id="bentoT2"></span><span class="bentoPrice" id="bentoP2"></span></div></div>
-      <div class="bentoTile" id="bento3"><img id="bentoImg3" alt="" /><div class="bentoMeta"><span class="bentoTitle" id="bentoT3"></span><span class="bentoPrice" id="bentoP3"></span></div></div>
-    </div>
-
-    <!-- Layout C: Plasma Diagonal Split -->
-    <div id="diagSplitWrap">
-      <div id="diagTop" class="diagHalf"><img id="diagImgA" alt="" /></div>
-      <div id="diagBot" class="diagHalf"><img id="diagImgB" alt="" /></div>
-      <div id="diagDivider"></div>
-      <div class="diagBadge" id="diagTagA" style="top:24px;left:24px"></div>
-      <div class="diagBadge" id="diagTagB" style="bottom:24px;right:24px"></div>
-    </div>
-
-    <!-- Layout D: 3D Coverflow Carousel -->
-    <div id="cascadeWrap">
-      <div class="deckCard" id="deck0">
-        <img id="deckImg0" alt="" />
-        <div class="deckFooter"><div class="deckTitle" id="deckT0"></div><div class="deckPrice" id="deckP0"></div></div>
-      </div>
-      <div class="deckCard" id="deck1">
-        <img id="deckImg1" alt="" />
-        <div class="deckFooter"><div class="deckTitle" id="deckT1"></div><div class="deckPrice" id="deckP1"></div></div>
-      </div>
-      <div class="deckCard" id="deck2">
-        <img id="deckImg2" alt="" />
-        <div class="deckFooter"><div class="deckTitle" id="deckT2"></div><div class="deckPrice" id="deckP2"></div></div>
-      </div>
-    </div>
-  </div>
-
-  <div id="calloutLeft" class="calloutPin"><span class="calloutDot"></span><span id="calloutLeftTxt">READY STOCK</span></div>
-  <div id="calloutRight" class="calloutPin"><span class="calloutDot"></span><span id="calloutRightTxt">COD AVAILABLE</span></div>
-  <div id="halationGlow"></div>
-  <div id="laserScanBeam"></div>
-  <div id="glassOrbitLeft" class="glassPill">✨ <span id="glassLeftTxt">STUDIO GRADE</span></div>
-  <div id="glassOrbitRight" class="glassPill">⚡ <span id="glassRightTxt">FAST DISPATCH</span></div>
 
   <div id="hudLayer">
     <div id="topProgressTrack"><div id="topProgressFill"></div></div>
-    <div id="cornerBrand">
-      <div id="cornerBrandSheen"></div>
-      <svg id="cornerBrandSvg" width="54" height="54" viewBox="0 0 96 96" style="transform-origin:center center;flex-shrink:0">
-        <polygon id="cornerHex" points="48,4 88,26 88,70 48,92 8,70 8,26" fill="#120a18" stroke="#fde047" stroke-width="5" />
-        <path d="M 27 25 L 48 53 L 69 25 L 58 25 L 48 39 L 38 25 Z" fill="#fde047" />
-        <rect x="43" y="49" width="10" height="27" rx="3" fill="#fde047" />
-      </svg>
-      <div>
-        <div id="cornerBrandWord">YAGA'S MART</div>
-        <div id="cornerBrandSub">DINDIGUL · COD AVAILABLE</div>
+    <div id="topHeaderRow">
+      <div id="cornerBrand">
+        <div id="cornerBrandSheen"></div>
+        <svg id="cornerBrandSvg" width="46" height="46" viewBox="0 0 96 96" style="transform-origin:center center;flex-shrink:0">
+          <polygon id="cornerHex" points="48,4 88,26 88,70 48,92 8,70 8,26" fill="#120a18" stroke="#fde047" stroke-width="5" />
+          <path d="M 27 25 L 48 53 L 69 25 L 58 25 L 48 39 L 38 25 Z" fill="#fde047" />
+          <rect x="43" y="49" width="10" height="27" rx="3" fill="#fde047" />
+        </svg>
+        <div>
+          <div id="cornerBrandWord">YAGA'S MART</div>
+          <div id="cornerBrandSub">100% CASH ON DELIVERY</div>
+        </div>
+        <div id="eqBars">
+          <span class="eqBar"></span><span class="eqBar"></span><span class="eqBar"></span>
+          <span class="eqBar"></span><span class="eqBar"></span>
+        </div>
       </div>
-      <div id="eqBars">
-        <span class="eqBar"></span><span class="eqBar"></span><span class="eqBar"></span>
-        <span class="eqBar"></span><span class="eqBar"></span><span class="eqBar"></span>
-      </div>
+      <div id="actPill">FEATURED</div>
     </div>
-    <div id="actPill">TODAY ONLY</div>
 
     <div id="headlineWrap">
-      <div id="kickerBadge">FLASH OFFER</div>
+      <div id="kickerBadge">CURATED OFFER</div>
       <div id="mainTitle">YAGA SPECIAL DEAL</div>
-      <div id="subTitle">Flash Delivery · Cash on Delivery</div>
+      <div id="subTitle">Express Dispatch · 100% Cash on Delivery</div>
       <div id="titleAccentRule"></div>
     </div>
-
-    <div id="discountRing"></div>
-    <div id="discountBurst">HOT DEAL</div>
 
     <div id="kineticPop"><span id="kineticPopSpan"></span></div>
 
     <div id="bottomPanel">
       <div id="priceCard">
         <div>
-          <div style="font-size:19px;font-weight:800;letter-spacing:3px;color:var(--highlight,#fde047)">SPECIAL OFFER PRICE</div>
-          <div id="mrpWrap" style="margin-top:6px"><span id="mrpText"></span><div id="mrpSlash"></div></div>
+          <div id="offerEyebrow">SPECIAL OFFER PRICE</div>
+          <div id="mrpText">Direct Offer · Limited Stock</div>
         </div>
         <div id="offerPriceText"></div>
       </div>
-      <div id="trustRow">
-        <span class="trustPill">✓ Cash on Delivery</span>
-        <span class="trustPill">✓ Same-Day Dispatch</span>
-        <span class="trustPill">✓ Best Quality</span>
-      </div>
       <div id="waBar">
-        <svg width="44" height="44" viewBox="0 0 64 64">
+        <svg width="36" height="36" viewBox="0 0 64 64">
           <circle cx="32" cy="32" r="30" fill="#fff"/>
           <path d="M21 19c-1 7 5 18 16 24l6-5c1-1 2-1 4 0l3 4c1 1 1 3-1 5-5 4-14 2-23-7s-11-18-7-23c2-2 4-2 5-1l4 3z" fill="#16a34a"/>
         </svg>
@@ -852,10 +446,10 @@
   </div>
 
   <div id="introLayer">
-    <svg id="introCrestSvg" width="260" height="260" viewBox="0 0 120 120" style="overflow:visible">
+    <svg id="introCrestSvg" width="240" height="240" viewBox="0 0 120 120" style="overflow:visible">
       <defs>
         <linearGradient id="crestGrad" x1="0" y1="0" x2="1" y2="1">
-          <stop offset="0%" stop-color="#fff8d6"/>
+          <stop offset="0%" stop-color="#fffbeb"/>
           <stop offset="45%" stop-color="#fde047"/>
           <stop offset="100%" stop-color="#ff7900"/>
         </linearGradient>
@@ -869,7 +463,7 @@
       </g>
     </svg>
     <div id="introLogoTitle">YAGA'S MART</div>
-    <div id="introTagline">WAIT FOR THIS DEAL</div>
+    <div id="introTagline">STUDIO EDITION</div>
   </div>
 
   <div id="flashOverlay"></div>
@@ -877,9 +471,13 @@
 
 <script>
 (function(){
+  const W = 1080, H = 1920, FLOOR_Y = 1355;
+  const W_GL = 540, H_GL = 960;
+  const REFLECTION_CACHE = new Map();
   const clamp = (v, min=0, max=1) => Math.max(min, Math.min(max, v));
   const lerp = (a, b, t) => a + (b - a) * clamp(t);
   const easeOutExpo = t => t >= 1 ? 1 : 1 - Math.pow(2, -10 * clamp(t));
+  const easeOutQuart = t => 1 - Math.pow(1 - clamp(t), 4);
   const easeOutBack = t => {
     const c1 = 1.70158, c3 = c1 + 1, x = clamp(t);
     return 1 + c3 * Math.pow(x - 1, 3) + c1 * Math.pow(x - 1, 2);
@@ -889,88 +487,502 @@
     return x < 0.5 ? 4*x*x*x : 1 - Math.pow(-2*x + 2, 3)/2;
   };
 
-  const ALL_TRANSITIONS = [
-    "whip_left",
-    "circle_iris",
-    "diag_slice",
-    "whip_right",
-    "card_flip_3d",
-    "zoom_crash_portal",
-    "whip_up",
-    "split_shutter",
-    "flash_prism_rgb",
-    "curtain_split",
-    "zoom_whirl_spin",
-    "quad_grid_snap",
-  ];
-  let ACTIVE_TRANSITIONS = [...ALL_TRANSITIONS];
-  let ACT2_LAYOUTS = ["bento", "diag", "cascade"];
-  let HUD_LAYOUT = "cinema_classic";
-  let ALWAYS_FULL_BLEED = false;
-  let COLOR_GRADE = "contrast(1.12) saturate(1.22)";
+  function hexToRgb01(hex) {
+    const clean = String(hex || "").replace(/[^0-9a-f]/gi, "");
+    if (clean.length === 6) {
+      return [
+        parseInt(clean.slice(0, 2), 16) / 255,
+        parseInt(clean.slice(2, 4), 16) / 255,
+        parseInt(clean.slice(4, 6), 16) / 255,
+      ];
+    }
+    return [1.0, 0.72, 0.22];
+  }
+
   let JOB = null;
   let CUT_TIMES = [];
-  let PARTICLES = [];
-  let BPM = 128;
+  let BPM = 118;
   let lastPhraseKey = "";
-  let FX_CTX = null;
+  let DUST_PARTICLES = [];
+  let BOKEH_ORBS = [];
   let BOKEH_SPRITE = null;
-  let FLARE_SPRITE = null;
-  let LAST_BLUR_SRC = "";
-  const BLUR_CACHE = new Map();
+  let WARM_GLOW_SPRITE = null;
+  let TEXTURES = [];
+  let ASSET_PROMISE = Promise.resolve();
+  let GL = null;
+  let GL_PROG = null;
+  let GL_FALLBACK_DEPTH = null;
+  let GL_UNIFORMS = {};
 
-  function mulberry32(seed) {
-    let a = (Number(seed) || Date.now()) >>> 0;
-    return function() {
-      a |= 0;
-      a = (a + 0x6D2B79F5) | 0;
-      let t = Math.imul(a ^ (a >>> 15), 1 | a);
-      t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
-      return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
-    };
-  }
-  function seededShuffle(arr, rng) {
-    const copy = [...arr];
-    for (let i = copy.length - 1; i > 0; i--) {
-      const j = Math.floor(rng() * (i + 1));
-      [copy[i], copy[j]] = [copy[j], copy[i]];
-    }
-    return copy;
+  function loadImgEl(src) {
+    return new Promise((resolve) => {
+      if (!src) return resolve(null);
+      const img = new Image();
+      img.onload = () => resolve(img);
+      img.onerror = () => resolve(null);
+      img.src = src;
+    });
   }
 
-  function updateBlurredBg(src) {
-    if (!src || src === LAST_BLUR_SRC) return;
-    const canvas = document.getElementById("bgBlurCanvas");
-    if (!canvas) return;
-    const ctx = canvas.getContext("2d");
-    if (BLUR_CACHE.has(src)) {
-      LAST_BLUR_SRC = src;
-      ctx.drawImage(BLUR_CACHE.get(src), 0, 0);
-      return;
+  function createNeutralDepthImg() {
+    const c = document.createElement("canvas");
+    c.width = 64; c.height = 64;
+    const x = c.getContext("2d");
+    const g = x.createRadialGradient(32, 32, 2, 32, 32, 32);
+    g.addColorStop(0, "#ffffff");
+    g.addColorStop(0.65, "#999999");
+    g.addColorStop(1, "#222222");
+    x.fillStyle = g;
+    x.fillRect(0, 0, 64, 64);
+    return c;
+  }
+
+  function uploadGlTexture(gl, source) {
+    const tex = gl.createTexture();
+    gl.bindTexture(gl.TEXTURE_2D, tex);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+    gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false);
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, source);
+    return tex;
+  }
+
+  function initWebGL() {
+    const canvas = document.getElementById("heroGlCanvas");
+    const gl = canvas.getContext("webgl2", {
+      alpha: true,
+      premultipliedAlpha: true,
+      antialias: true,
+      preserveDrawingBuffer: true,
+    });
+    if (!gl) {
+      canvas.style.display = "none";
+      document.getElementById("heroFallbackCanvas").style.display = "block";
+      return false;
     }
-    const drawBlurred = (img) => {
-      const off = document.createElement("canvas");
-      off.width = 270;
-      off.height = 480;
-      const octx = off.getContext("2d");
-      octx.filter = "blur(14px) saturate(1.65) brightness(0.44)";
-      octx.drawImage(img, 0, 0, 270, 480);
-      BLUR_CACHE.set(src, off);
-      LAST_BLUR_SRC = src;
-      ctx.drawImage(off, 0, 0);
-    };
-    const img = document.createElement("img");
-    img.onload = () => drawBlurred(img);
-    img.src = src;
-    if (img.complete && img.naturalWidth) {
-      drawBlurred(img);
+
+    const vsSrc = `#version 300 es
+      precision highp float;
+      in vec2 aPos;
+      out vec2 vScreenUv;
+      void main() {
+        vScreenUv = vec2(aPos.x * 0.5 + 0.5, 0.5 - aPos.y * 0.5);
+        gl_Position = vec4(aPos, 0.0, 1.0);
+      }`;
+
+    const fsSrc = `#version 300 es
+      precision highp float;
+      in vec2 vScreenUv;
+      out vec4 outColor;
+
+      uniform sampler2D uColorTex;
+      uniform sampler2D uDepthTex;
+      uniform vec2 uCanvasSize;
+      uniform vec4 uRect;          // (leftPx, topPx, widthPx, heightPx)
+      uniform vec2 uOrbit;         // 2.5D parallax camera offset (-1..1)
+      uniform vec2 uMacroFocus;    // (cx, cy) focus UV
+      uniform float uZoom;         // camera zoom multiplier
+      uniform float uBlur;         // optical rack-focus blur radius (0..1)
+      uniform float uChromatic;    // chromatic lens aberration (0..1)
+      uniform float uOpacity;
+      uniform float uHasCutout;    // 1.0 = transparent cutout, 0.0 = full scene photo
+      uniform float uMirrorPass;   // 0.0 = subject, 1.0 = obsidian floor reflection
+      uniform vec2 uLightDir;      // moving studio softbox direction
+      uniform vec3 uAccentColor;
+      uniform vec3 uHighlightColor;
+      uniform float uTime;
+
+      vec2 computeImgUv(vec2 px) {
+        vec2 local = (px - uRect.xy) / max(uRect.zw, vec2(1.0));
+        vec2 centered = (local - uMacroFocus) / max(uZoom, 0.01) + uMacroFocus;
+        return centered;
+      }
+
+      vec2 parallaxUv(vec2 uv) {
+        vec2 p = clamp(uv, 0.0, 1.0);
+        // 3-step iterative depth displacement for crisp 2.5D parallax
+        for (int i = 0; i < 3; i++) {
+          float d = texture(uDepthTex, p).r;
+          p = clamp(uv - uOrbit * (d - 0.38) * 0.052, 0.0, 1.0);
+        }
+        return p;
+      }
+
+      vec4 sampleCrispOrBlur(vec2 uv) {
+        if (uv.x < 0.0 || uv.x > 1.0 || uv.y < 0.0 || uv.y > 1.0) return vec4(0.0);
+        vec2 duv = parallaxUv(uv);
+        if (uBlur < 0.015) {
+          if (uChromatic > 0.01) {
+            float sh = uChromatic * 0.008;
+            vec4 cR = texture(uColorTex, clamp(duv + vec2(sh, 0.0), 0.0, 1.0));
+            vec4 cG = texture(uColorTex, duv);
+            vec4 cB = texture(uColorTex, clamp(duv - vec2(sh, 0.0), 0.0, 1.0));
+            return vec4(cR.r, cG.g, cB.b, cG.a);
+          }
+          return texture(uColorTex, duv);
+        }
+        // 9-tap f/1.4 bokeh rack-focus blur
+        float rad = uBlur * 0.018;
+        vec4 acc = vec4(0.0);
+        vec2 offs[9] = vec2[9](
+          vec2(0.0, 0.0),
+          vec2(1.0, 0.0), vec2(-1.0, 0.0), vec2(0.0, 1.0), vec2(0.0, -1.0),
+          vec2(0.7, 0.7), vec2(-0.7, 0.7), vec2(0.7, -0.7), vec2(-0.7, -0.7)
+        );
+        for (int i = 0; i < 9; i++) {
+          vec2 su = clamp(duv + offs[i] * rad, 0.0, 1.0);
+          acc += texture(uColorTex, su);
+        }
+        return acc / 9.0;
+      }
+
+      void main() {
+        vec2 px = vScreenUv * uCanvasSize;
+        vec2 uv = computeImgUv(px);
+        if (uv.x < 0.002 || uv.x > 0.998 || uv.y < 0.002 || uv.y > 0.998) {
+          discard;
+        }
+
+        vec4 col = sampleCrispOrBlur(uv);
+        float alpha = col.a * uOpacity;
+
+        if (uHasCutout < 0.5) {
+          // Full-scene poster / dark-studio image: keep core 84% crisp & sharp, softly feather just outer 10%
+          vec2 d = abs(uv - 0.5) * 2.0;
+          float rounded = length(max(d - vec2(0.76, 0.76), 0.0));
+          float edgeMask = 1.0 - smoothstep(0.08, 0.24, rounded);
+          alpha *= edgeMask;
+        } else {
+          // Fade out soft border fringe slightly
+          float boxFade = smoothstep(0.0, 0.03, uv.x) * smoothstep(1.0, 0.97, uv.x)
+                        * smoothstep(0.0, 0.03, uv.y) * smoothstep(1.0, 0.97, uv.y);
+          alpha *= boxFade;
+        }
+
+        if (alpha < 0.01) discard;
+
+        // Estimate 3D surface normal from depth gradient for live softbox specular highlights
+        vec2 duv = parallaxUv(uv);
+        float eps = 0.006;
+        float dL = texture(uDepthTex, clamp(duv - vec2(eps, 0.0), 0.0, 1.0)).r;
+        float dR = texture(uDepthTex, clamp(duv + vec2(eps, 0.0), 0.0, 1.0)).r;
+        float dU = texture(uDepthTex, clamp(duv - vec2(0.0, eps), 0.0, 1.0)).r;
+        float dD = texture(uDepthTex, clamp(duv + vec2(0.0, eps), 0.0, 1.0)).r;
+        vec3 N = normalize(vec3((dL - dR) * 5.0, (dU - dD) * 5.0, 0.85));
+        vec3 L = normalize(vec3(uLightDir.x, uLightDir.y, 1.15));
+        vec3 V = vec3(0.0, 0.0, 1.0);
+        vec3 H = normalize(L + V);
+
+        float diff = 0.90 + 0.20 * max(dot(N, L), 0.0);
+        float spec = pow(max(dot(N, H), 0.0), 22.0) * 0.34;
+
+        // Sweeping studio rim sheen + silhouette backlight
+        float rimBand = smoothstep(0.05, 0.50, col.a) * (1.0 - smoothstep(0.55, 0.96, col.a));
+        float sweep = exp(-pow((duv.x * 1.1 - 0.55 - sin(uTime * 0.95) * 0.65) * 3.5, 2.0)) * 0.22;
+
+        vec3 rgb = col.rgb * diff;
+        rgb += vec3(1.0, 0.97, 0.90) * (spec + sweep * 0.65);
+        rgb += mix(uAccentColor, uHighlightColor, 0.55) * rimBand * 0.72 * uHasCutout;
+        // Cinema tone curve (subtle contrast pop)
+        rgb = clamp((rgb - 0.02) * 1.06, 0.0, 1.0);
+
+        if (uMirrorPass > 0.5) {
+          float fadeDown = clamp(1.0 - (px.y - 1355.0) / 360.0, 0.0, 1.0);
+          alpha *= 0.24 * fadeDown * fadeDown;
+          rgb *= 0.72;
+        }
+
+        outColor = vec4(rgb * alpha, alpha);
+      }`;
+
+    function compile(type, src) {
+      const sh = gl.createShader(type);
+      gl.shaderSource(sh, src);
+      gl.compileShader(sh);
+      if (!gl.getShaderParameter(sh, gl.COMPILE_STATUS)) {
+        console.warn("Shader err:", gl.getShaderInfoLog(sh));
+        return null;
+      }
+      return sh;
     }
+
+    const vs = compile(gl.VERTEX_SHADER, vsSrc);
+    const fs = compile(gl.FRAGMENT_SHADER, fsSrc);
+    if (!vs || !fs) {
+      canvas.style.display = "none";
+      document.getElementById("heroFallbackCanvas").style.display = "block";
+      return false;
+    }
+
+    const prog = gl.createProgram();
+    gl.attachShader(prog, vs);
+    gl.attachShader(prog, fs);
+    gl.linkProgram(prog);
+    gl.useProgram(prog);
+
+    const quad = new Float32Array([-1, -1, 1, -1, -1, 1, 1, 1]);
+    const buf = gl.createBuffer();
+    gl.bindBuffer(gl.ARRAY_BUFFER, buf);
+    gl.bufferData(gl.ARRAY_BUFFER, quad, gl.STATIC_DRAW);
+    const loc = gl.getAttribLocation(prog, "aPos");
+    gl.enableVertexAttribArray(loc);
+    gl.vertexAttribPointer(loc, 2, gl.FLOAT, false, 0, 0);
+
+    gl.enable(gl.BLEND);
+    gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
+
+    GL = gl;
+    GL_PROG = prog;
+    GL_FALLBACK_DEPTH = uploadGlTexture(gl, createNeutralDepthImg());
+    const uNames = [
+      "uColorTex", "uDepthTex", "uCanvasSize", "uRect", "uOrbit", "uMacroFocus",
+      "uZoom", "uBlur", "uChromatic", "uOpacity", "uHasCutout", "uMirrorPass",
+      "uLightDir", "uAccentColor", "uHighlightColor", "uTime"
+    ];
+    for (const n of uNames) GL_UNIFORMS[n] = gl.getUniformLocation(prog, n);
+    return true;
+  }
+
+  function computeProductRect(imgW, imgH, centerShiftX = 0, yOffset = 0, scaleMul = 1.0, bottomY = 0.95) {
+    const maxW = 820 * scaleMul;
+    const maxH = 880 * scaleMul;
+    const ratio = imgW > 0 && imgH > 0 ? imgW / imgH : 1;
+    let drawW = maxW;
+    let drawH = drawW / ratio;
+    if (drawH > maxH) {
+      drawH = maxH;
+      drawW = drawH * ratio;
+    }
+    const clampedBottom = Math.max(0.45, Math.min(1.0, Number(bottomY) || 0.95));
+    const padBelow = (1.0 - clampedBottom) * drawH;
+    const left = (W - drawW) * 0.5 + centerShiftX;
+    const top = (FLOOR_Y - drawH) + padBelow + 6 + yOffset;
+    return [left, top, drawW, drawH];
+  }
+
+  function drawSubjectItem(texObj, opts) {
+    if (!texObj || !texObj.img) return;
+    const {
+      t, opacity = 1, orbitX = 0, orbitY = 0, zoom = 1.0,
+      macroX = 0.5, macroY = 0.48, blur = 0, chromatic = 0,
+      shiftX = 0, shiftY = 0, scaleMul = 1.0, drawMirror = true,
+      accentRgb, highlightRgb,
+    } = opts;
+
+    const imgW = texObj.img.naturalWidth || texObj.img.width || 720;
+    const imgH = texObj.img.naturalHeight || texObj.img.height || 720;
+    const rect = computeProductRect(imgW, imgH, shiftX, shiftY, scaleMul, texObj.hasCutout ? texObj.bottomY : 0.98);
+
+    if (GL && texObj.glColorTex) {
+      const gl = GL;
+      gl.useProgram(GL_PROG);
+      gl.activeTexture(gl.TEXTURE0);
+      gl.bindTexture(gl.TEXTURE_2D, texObj.glColorTex);
+      gl.uniform1i(GL_UNIFORMS.uColorTex, 0);
+
+      gl.activeTexture(gl.TEXTURE1);
+      gl.bindTexture(gl.TEXTURE_2D, texObj.glDepthTex || GL_FALLBACK_DEPTH);
+      gl.uniform1i(GL_UNIFORMS.uDepthTex, 1);
+
+      gl.uniform2f(GL_UNIFORMS.uCanvasSize, W_GL, H_GL);
+      gl.uniform2f(GL_UNIFORMS.uOrbit, orbitX, orbitY);
+      gl.uniform2f(GL_UNIFORMS.uMacroFocus, macroX, macroY);
+      gl.uniform1f(GL_UNIFORMS.uZoom, zoom);
+      gl.uniform1f(GL_UNIFORMS.uOpacity, opacity);
+      gl.uniform1f(GL_UNIFORMS.uHasCutout, texObj.hasCutout ? 1.0 : 0.0);
+      gl.uniform2f(GL_UNIFORMS.uLightDir, Math.sin(t * 0.85) * 1.1, -0.55 + Math.cos(t * 0.55) * 0.3);
+      gl.uniform3fv(GL_UNIFORMS.uAccentColor, accentRgb);
+      gl.uniform3fv(GL_UNIFORMS.uHighlightColor, highlightRgb);
+      gl.uniform1f(GL_UNIFORMS.uTime, t);
+
+      const glRect = [rect[0] * 0.5, rect[1] * 0.5, rect[2] * 0.5, rect[3] * 0.5];
+      const pad = 16;
+      const scX = Math.max(0, Math.floor(glRect[0] - pad));
+      const scW = Math.min(W_GL - scX, Math.ceil(glRect[2] + pad * 2));
+      const scTop = Math.max(0, Math.floor(glRect[1] - pad));
+      const scH = Math.min(H_GL, Math.ceil(glRect[3] + pad * 2));
+      const scY = Math.max(0, H_GL - (scTop + scH));
+      gl.enable(gl.SCISSOR_TEST);
+      gl.scissor(scX, scY, scW, scH);
+
+      gl.uniform4f(GL_UNIFORMS.uRect, glRect[0], glRect[1], glRect[2], glRect[3]);
+      gl.uniform1f(GL_UNIFORMS.uBlur, blur);
+      gl.uniform1f(GL_UNIFORMS.uChromatic, chromatic);
+      gl.uniform1f(GL_UNIFORMS.uMirrorPass, 0.0);
+      gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+      gl.disable(gl.SCISSOR_TEST);
+    } else {
+      const fb = document.getElementById("heroFallbackCanvas").getContext("2d");
+      fb.save();
+      fb.globalAlpha = opacity;
+      if (blur > 0.02) fb.filter = `blur(${(blur * 14).toFixed(1)}px)`;
+      fb.drawImage(texObj.img, rect[0], rect[1], rect[2], rect[3]);
+      fb.restore();
+    }
+    return rect;
+  }
+
+  function renderStudioStage(t, item, th, beatPulse, rect) {
+    const ctx = document.getElementById("studioStageCanvas").getContext("2d");
+    ctx.clearRect(0, 0, W, H);
+
+    const accent = item?.dominantHex || th.accent || "#ff7900";
+    const highlight = th.highlight || "#fde047";
+
+    // 1. Deep Cyclorama Backdrop Gradient
+    const bgGrad = ctx.createRadialGradient(540, 740, 80, 540, 840, 1280);
+    bgGrad.addColorStop(0, accent + "2c");
+    bgGrad.addColorStop(0.42, "#100c1c");
+    bgGrad.addColorStop(1, "#040308");
+    ctx.fillStyle = bgGrad;
+    ctx.fillRect(0, 0, W, H);
+
+    // 2. Soft Volumetric Studio Spotlight Haze (feathered radial beams — zero hard triangle lines)
+    ctx.save();
+    ctx.globalCompositeOperation = "lighter";
+    const sweep1 = 540 + Math.sin(t * 0.48) * 165;
+    ctx.save();
+    ctx.translate(sweep1, 520);
+    ctx.scale(0.68, 1.45);
+    const beam1 = ctx.createRadialGradient(0, -180, 20, 0, 120, 720);
+    beam1.addColorStop(0, "rgba(255,255,255,0.20)");
+    beam1.addColorStop(0.38, accent + "28");
+    beam1.addColorStop(0.75, accent + "0c");
+    beam1.addColorStop(1, "transparent");
+    ctx.fillStyle = beam1;
+    ctx.beginPath();
+    ctx.arc(0, 120, 720, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.restore();
+
+    const sweep2 = 540 - Math.cos(t * 0.37) * 210;
+    ctx.save();
+    ctx.translate(sweep2, 680);
+    ctx.scale(0.85, 1.25);
+    const beam2 = ctx.createRadialGradient(0, -100, 10, 0, 80, 620);
+    beam2.addColorStop(0, highlight + "1c");
+    beam2.addColorStop(0.55, accent + "10");
+    beam2.addColorStop(1, "transparent");
+    ctx.fillStyle = beam2;
+    ctx.beginPath();
+    ctx.arc(0, 80, 620, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.restore();
+    ctx.restore();
+
+    // 3. Glossy Obsidian Reflective Studio Floor (FLOOR_Y -> 1920)
+    const floorGrad = ctx.createLinearGradient(0, FLOOR_Y - 20, 0, H);
+    floorGrad.addColorStop(0, "rgba(18, 14, 28, 0.92)");
+    floorGrad.addColorStop(0.18, "rgba(8, 7, 15, 0.98)");
+    floorGrad.addColorStop(1, "#020205");
+    ctx.fillStyle = floorGrad;
+    ctx.fillRect(0, FLOOR_Y - 10, W, H - FLOOR_Y + 10);
+
+    // Subtle Horizon Rim Line
+    const horGrad = ctx.createLinearGradient(0, FLOOR_Y, W, FLOOR_Y);
+    horGrad.addColorStop(0, "transparent");
+    horGrad.addColorStop(0.5, highlight + "44");
+    horGrad.addColorStop(1, "transparent");
+    ctx.fillStyle = horGrad;
+    ctx.fillRect(0, FLOOR_Y - 1, W, 2);
+
+    // 4. Illuminated Studio Turntable Halo + Inverted Product Mirror Reflection + Contact Shadow
+    const cx = rect ? rect[0] + rect[2] * 0.5 : 540;
+    const rx = rect ? Math.max(240, rect[2] * 0.48) : 340;
+    ctx.save();
+    ctx.translate(cx, FLOOR_Y + 16);
+    ctx.scale(1, 0.17);
+    const ringGrad = ctx.createRadialGradient(0, 0, rx * 0.25, 0, 0, rx * 1.15);
+    ringGrad.addColorStop(0, accent + "48");
+    ringGrad.addColorStop(0.65, highlight + "2e");
+    ringGrad.addColorStop(1, "transparent");
+    ctx.fillStyle = ringGrad;
+    ctx.beginPath();
+    ctx.arc(0, 0, rx * 1.15, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.restore();
+
+    // Soft inverted floor mirror reflection (pre-baked blurred sprite for fast per-frame rendering)
+    if (rect && item?.img) {
+      const refKey = item.id || item.imageUrl || item.img.src?.slice(0, 64);
+      let refCanvas = REFLECTION_CACHE.get(refKey);
+      if (!refCanvas) {
+        refCanvas = document.createElement("canvas");
+        refCanvas.width = 256;
+        refCanvas.height = 256;
+        const rctx = refCanvas.getContext("2d");
+        rctx.filter = "blur(4px) brightness(0.85)";
+        rctx.drawImage(item.img, 0, 0, 256, 256);
+        REFLECTION_CACHE.set(refKey, refCanvas);
+      }
+      ctx.save();
+      ctx.beginPath();
+      ctx.rect(0, FLOOR_Y, W, 380);
+      ctx.clip();
+      ctx.globalAlpha = 0.22;
+      ctx.translate(0, FLOOR_Y * 2 + 12);
+      ctx.scale(1, -0.44);
+      ctx.drawImage(refCanvas, rect[0], rect[1], rect[2], rect[3]);
+      ctx.restore();
+
+      // Fade bottom of floor reflection smoothly into obsidian floor
+      const fadeFloor = ctx.createLinearGradient(0, FLOOR_Y, 0, FLOOR_Y + 340);
+      fadeFloor.addColorStop(0, "rgba(6,5,12,0.18)");
+      fadeFloor.addColorStop(0.65, "rgba(4,3,8,0.88)");
+      fadeFloor.addColorStop(1, "rgba(2,2,5,1)");
+      ctx.fillStyle = fadeFloor;
+      ctx.fillRect(0, FLOOR_Y, W, 360);
+    }
+
+    // Ground Contact Shadow directly under product base
+    ctx.save();
+    ctx.translate(cx, FLOOR_Y + 4);
+    ctx.scale(1, 0.13);
+    const shGrad = ctx.createRadialGradient(0, 0, 10, 0, 0, rx * 0.72);
+    shGrad.addColorStop(0, "rgba(0,0,0,0.92)");
+    shGrad.addColorStop(0.7, "rgba(0,0,0,0.45)");
+    shGrad.addColorStop(1, "transparent");
+    ctx.fillStyle = shGrad;
+    ctx.beginPath();
+    ctx.arc(0, 0, rx * 0.72, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.restore();
+  }
+
+  function renderForegroundBokeh(t, highlight, accent, flareIntensity) {
+    const ctx = document.getElementById("fgBokehCanvas").getContext("2d");
+    ctx.clearRect(0, 0, W, H);
+    if (BOKEH_SPRITE) {
+      for (const orb of BOKEH_ORBS) {
+        const px = ((orb.x + orb.vx * t) % (W + 240) + (W + 240)) % (W + 240) - 120;
+        const py = ((orb.y + orb.vy * t) % (H + 240) + (H + 240)) % (H + 240) - 120;
+        const pulse = 0.72 + 0.28 * Math.sin(t * 1.4 + orb.phase);
+        ctx.globalAlpha = orb.alpha * pulse;
+        ctx.drawImage(BOKEH_SPRITE, px - orb.size * 0.5, py - orb.size * 0.5, orb.size, orb.size);
+      }
+    }
+    ctx.globalAlpha = 1;
+    for (const d of DUST_PARTICLES) {
+      const px = ((d.x + Math.sin(t * 0.7 + d.phase) * 32 + d.vx * t) % W + W) % W;
+      const py = ((d.y + d.vy * t) % H + H) % H;
+      ctx.globalAlpha = d.alpha * (0.55 + 0.45 * Math.sin(t * 2.2 + d.phase));
+      ctx.fillStyle = "#fff8dc";
+      ctx.beginPath();
+      ctx.arc(px, py, d.r, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    if (flareIntensity > 0.02 && WARM_GLOW_SPRITE) {
+      ctx.globalAlpha = flareIntensity * 0.52;
+      ctx.drawImage(WARM_GLOW_SPRITE, 540 - 440, 620 - 440, 880, 880);
+    }
+    ctx.globalAlpha = 1;
   }
 
   function buildGlowSprite(size, innerColor, outerColor) {
     const c = document.createElement("canvas");
-    c.width = size;
-    c.height = size;
+    c.width = size; c.height = size;
     const x = c.getContext("2d");
     const r = size / 2;
     const g = x.createRadialGradient(r, r, 0, r, r, r);
@@ -982,226 +994,8 @@
     return c;
   }
 
-  function setImg(el, src) {
-    if (el && src && el.dataset.src !== src) {
-      el.src = src;
-      el.dataset.src = src;
-    }
-  }
   function setText(el, txt) {
     if (el && el.textContent !== txt) el.textContent = txt;
-  }
-
-  function initParticles(style, highlight, accent) {
-    FX_CTX = document.getElementById("fxCanvas").getContext("2d");
-    BOKEH_SPRITE = buildGlowSprite(64, highlight || "#fde047", null);
-    FLARE_SPRITE = buildGlowSprite(400, (highlight || "#fde047") + "44", (accent || "#ff7900") + "18");
-    PARTICLES = [];
-    for (let i = 0; i < 64; i++) {
-      PARTICLES.push({
-        x: (i * 197.3) % 1080,
-        y: (i * 313.7) % 1920,
-        r: style === "gold_bokeh" ? 8 + (i % 18) : 2.8 + (i % 7),
-        vy: style === "ember_spark" ? -78 - (i % 90) : -46 - (i % 65),
-        vx: ((i % 7) - 3) * 14,
-        alpha: 0.2 + ((i % 10) * 0.055),
-      });
-    }
-  }
-
-  window.__INIT_STUDIO__ = function(job) {
-    JOB = job;
-    window.__CUSTOM_VIDEO_FRAMES__ = Array.isArray(job.customVideoFrameUrls) ? job.customVideoFrameUrls : [];
-    const dur = Number(job.durationSec) || 31.5;
-    const sk = job.skill || {};
-    BPM = (sk.id === "luxury_velvet" || sk.id === "wholesale_catalogue" || sk.id === "analog_luxury_halation") ? 114
-      : (sk.id === "neon_hyper_cut" || sk.id === "mega_flash_urgency" || sk.id === "velocity_beat_freeze") ? 128
-      : 124;
-    const beatSec = 60 / BPM;
-    const pacingSec = (sk.pacingMs && sk.pacingMs <= 1850)
-      ? Math.max(1.15, Math.min(1.55, 2.75 * beatSec))
-      : Math.max(1.38, Math.min(1.85, 3.25 * beatSec));
-
-    CUT_TIMES = [1.55];
-    let cur = 1.55 + pacingSec;
-    while (cur < dur - 1.1) {
-      CUT_TIMES.push(Number(cur.toFixed(2)));
-      // Triplet viral beat-drop micro-cuts (0.39s x3) or double-time burst windows
-      const tripletBurst = (sk.id === "velocity_beat_freeze" || sk.id === "depth_kinetic_poster") && cur >= 5.2 && cur < 6.45;
-      const inBurst = (cur >= 4.4 && cur < 6.8) || (cur >= dur - 6.8 && cur < dur - 3.6);
-      cur += tripletBurst ? 0.39 : (inBurst ? Math.max(0.68, beatSec * 1.45) : pacingSec);
-    }
-
-    const depthWord = String(job.candidate?.category || job.candidate?.title || "YAGA'S MART")
-      .replace(/[^A-Za-z0-9\s]/g, " ")
-      .trim()
-      .toUpperCase() || "YAGA'S MART";
-    const depthLine = `${depthWord}  •  YAGA'S MART  •  ${depthWord}  •  DEAL  •  `;
-    const depthEl = document.getElementById("depthBgText");
-    if (depthEl) {
-      depthEl.innerHTML = [0, 1, 2, 3, 4].map((r) => `<div id="depthRow${r}">${depthLine.repeat(3)}</div>`).join("");
-    }
-    const gl = document.getElementById("glassLeftTxt");
-    const gr = document.getElementById("glassRightTxt");
-    if (gl) gl.textContent = job.candidate?.price ? `OFFER ₹${job.candidate.price}` : "DIRECT FACTORY";
-    if (gr) gr.textContent = (job.candidate?.category || "PREMIUM PICK").slice(0, 16).toUpperCase();
-
-    const root = document.documentElement.style;
-    const th = job.theme || {};
-    root.setProperty("--accent", th.accent || "#ff7900");
-    root.setProperty("--secondary", th.secondaryAccent || "#ffd000");
-    root.setProperty("--highlight", th.highlight || "#fde047");
-    root.setProperty("--accentGlow", (th.accent || "#ff7900") + "66");
-
-    const mainTitle = document.getElementById("mainTitle");
-    if (sk.typographyStyle === "hollywood_impact") {
-      mainTitle.style.fontFamily = "'Anton', 'Bebas Neue', 'Oswald', 'Noto Sans Tamil', sans-serif";
-      mainTitle.style.fontSize = "68px";
-      mainTitle.style.letterSpacing = "2px";
-    } else if (sk.typographyStyle === "editorial_serif") {
-      mainTitle.style.fontFamily = "'Playfair Display', 'Noto Sans Tamil', serif";
-    } else if (sk.typographyStyle === "flash_bold") {
-      mainTitle.style.fontFamily = "'Oswald', 'Anton', 'Noto Sans Tamil', sans-serif";
-    } else if (sk.typographyStyle === "tech_clean") {
-      mainTitle.style.fontFamily = "'Space Grotesk', 'Noto Sans Tamil', sans-serif";
-    } else {
-      mainTitle.style.fontFamily = "'Montserrat', 'Noto Sans Tamil', sans-serif";
-    }
-
-    // Per-render seeded randomization of transitions, Act 2 layouts & cinema LUT grade
-    const rng = mulberry32(job.effectSeed || Date.now());
-    ACTIVE_TRANSITIONS = seededShuffle(ALL_TRANSITIONS, rng);
-    ACT2_LAYOUTS = seededShuffle(["bento", "diag", "cascade"], rng);
-    const hudLayouts = ["cinema_classic", "magazine_editorial", "fullscreen_spotlight", "luxe_top_right", "trailer_minimal"];
-    HUD_LAYOUT = hudLayouts[Math.floor(rng() * hudLayouts.length)];
-    ALWAYS_FULL_BLEED = HUD_LAYOUT === "fullscreen_spotlight" || HUD_LAYOUT === "trailer_minimal";
-
-    // Vary HUD composition per video so every reel breaks away from a fixed static template
-    const cBrand = document.getElementById("cornerBrand");
-    const aPill = document.getElementById("actPill");
-    const hWrap = document.getElementById("headlineWrap");
-    const dBurst = document.getElementById("discountBurst");
-    const dRing = document.getElementById("discountRing");
-    const sTitle = document.getElementById("subTitle");
-    const tRow = document.getElementById("trustRow");
-    if (HUD_LAYOUT === "magazine_editorial") {
-      cBrand.style.left = "auto";
-      cBrand.style.right = "44px";
-      aPill.style.right = "auto";
-      aPill.style.left = "44px";
-      hWrap.style.textAlign = "left";
-      dBurst.style.top = "auto";
-      dBurst.style.bottom = "430px";
-      dBurst.style.left = "44px";
-      dBurst.style.right = "auto";
-      dRing.style.display = "none";
-    } else if (HUD_LAYOUT === "fullscreen_spotlight") {
-      cBrand.style.left = "50%";
-      cBrand.style.transformOrigin = "center center";
-      aPill.style.display = "none";
-      hWrap.style.top = "146px";
-      dBurst.style.top = "370px";
-      dRing.style.top = "370px";
-    } else if (HUD_LAYOUT === "luxe_top_right") {
-      hWrap.style.textAlign = "left";
-      hWrap.style.right = "240px";
-      dBurst.style.top = "162px";
-      dRing.style.top = "162px";
-    } else if (HUD_LAYOUT === "trailer_minimal") {
-      cBrand.style.left = "50%";
-      cBrand.style.transformOrigin = "center center";
-      aPill.style.display = "none";
-      hWrap.style.background = "transparent";
-      hWrap.style.border = "none";
-      hWrap.style.boxShadow = "none";
-      sTitle.style.display = "none";
-      tRow.style.display = "none";
-      dBurst.style.top = "355px";
-      dRing.style.top = "355px";
-    }
-    const luts = [
-      "contrast(1.14) saturate(1.24)",
-      "contrast(1.16) saturate(1.18) hue-rotate(-5deg)",
-      "contrast(1.12) saturate(1.28) sepia(0.08)",
-      "contrast(1.15) saturate(1.22) brightness(1.03)",
-    ];
-    COLOR_GRADE = sk.cameraMotion === "drone_orbital_glide" || sk.cameraMotion === "cinematic_rack_focus"
-      ? "contrast(1.11) saturate(1.20) sepia(0.08)"
-      : luts[Math.floor(rng() * luts.length)];
-
-    const shopWord = job.candidate.shop === "wholesale" ? "YAGA WHOLESALE" : "YAGA'S MART";
-    setText(document.getElementById("cornerBrandWord"), shopWord);
-    setText(document.getElementById("cornerBrandSub"), job.candidate.shop === "wholesale" ? "B2B DEALER DIRECT" : "DINDIGUL · COD AVAILABLE");
-    setText(document.getElementById("introLogoTitle"), shopWord);
-    setText(
-      document.getElementById("introTagline"),
-      job.candidate.shop === "wholesale" ? "WHOLESALE BULK RATE" : "WAIT FOR THIS DEAL"
-    );
-
-    if (sk.logoVariantResolved === "neon_crest") {
-      document.getElementById("cornerHex").setAttribute("stroke", "#38bdf8");
-    }
-    setText(
-      document.getElementById("calloutLeftTxt"),
-      job.candidate.shop === "wholesale" ? "DEALER RATE" : "BEST QUALITY"
-    );
-    setText(
-      document.getElementById("calloutRightTxt"),
-      (sk.discountPct && sk.discountPct >= 5) ? `FLAT ${sk.discountPct}% OFF` : "COD AVAILABLE"
-    );
-
-    initParticles(sk.lightLeakStyle || "gold_bokeh", th.highlight || "#fde047", th.accent || "#ff7900");
-    return CUT_TIMES;
-  };
-
-  function renderVfxCanvas(t, dtCut, style, highlight, accent, cameraMotion) {
-    const ctx = FX_CTX || document.getElementById("fxCanvas").getContext("2d");
-    ctx.clearRect(0, 0, 1080, 1920);
-
-    // 1. Pre-rendered Sprite Bokeh / Sparks (0 gradient allocations per frame)
-    const isOrb = style === "gold_bokeh" || style === "ember_spark" || style === "warm_halation";
-    for (const p of PARTICLES) {
-      const px = ((p.x + p.vx * t) % 1080 + 1080) % 1080;
-      const py = ((p.y + p.vy * t) % 1920 + 1920) % 1920;
-      ctx.globalAlpha = p.alpha * (0.65 + 0.35 * Math.sin(t * 2.8 + p.x));
-      if (isOrb && BOKEH_SPRITE) {
-        const d = p.r * (style === "warm_halation" ? 5.6 : 4.4);
-        ctx.drawImage(BOKEH_SPRITE, px - d * 0.5, py - d * 0.5, d, d);
-      } else {
-        ctx.fillStyle = style === "glass_specular" ? "#e0f2fe" : accent;
-        ctx.fillRect(px, py, p.r, p.r * 2.6);
-      }
-    }
-    ctx.globalAlpha = 1;
-
-    // 2. Dynamic cut impact speed streaks & studio VFX
-    if (t >= 1.55 && dtCut < 0.25) {
-      const k = 1 - dtCut / 0.25;
-      ctx.strokeStyle = highlight;
-      ctx.globalAlpha = (cameraMotion === "whip_snap_zoom" || cameraMotion === "glitch_whip_slam" || cameraMotion === "velocity_speed_ramp" ? 0.48 : 0.26) * k;
-      ctx.lineWidth = cameraMotion === "velocity_speed_ramp" ? 4.5 : 3.5;
-      ctx.beginPath();
-      for (let i = 0; i < 24; i++) {
-        const a = (i / 24) * Math.PI * 2 + Math.floor(t * 3) * 0.18;
-        ctx.moveTo(540 + Math.cos(a) * 300, 910 + Math.sin(a) * 300);
-        ctx.lineTo(540 + Math.cos(a) * 780, 910 + Math.sin(a) * 780);
-      }
-      ctx.stroke();
-      ctx.globalAlpha = 1;
-    } else if (cameraMotion === "macro_pan_crop" || cameraMotion === "glass_orbit_split") {
-      const scanY = 470 + ((t * 240) % 860);
-      ctx.fillStyle = (cameraMotion === "glass_orbit_split" ? "#38bdf8" : highlight) + "33";
-      ctx.fillRect(64, scanY - 12, 952, 24);
-    } else if ((cameraMotion === "drone_orbital_glide" || cameraMotion === "halation_bloom_glide") && FLARE_SPRITE) {
-      const lx = 540 + Math.sin(t * 0.7) * 320;
-      const ly = 580 + Math.cos(t * 0.5) * 220;
-      ctx.drawImage(FLARE_SPRITE, lx - 320, ly - 320, 640, 640);
-    }
-
-    // 3. Fast studio light sweep band
-    const sweepX = ((t * 320) % 1850) - 380;
-    ctx.fillStyle = accent + "14";
-    ctx.fillRect(sweepX, 0, 260, 1920);
   }
 
   function updateKineticCaption(phrase, activeWordIdx) {
@@ -1216,43 +1010,111 @@
       .join("");
   }
 
+  window.__WAIT_ASSETS__ = () => ASSET_PROMISE;
+
+  window.__INIT_STUDIO__ = function(job) {
+    JOB = job;
+    window.__CUSTOM_VIDEO_FRAMES__ = Array.isArray(job.customVideoFrameUrls) ? job.customVideoFrameUrls : [];
+    const dur = Number(job.durationSec) || 31.5;
+    const sk = job.skill || {};
+    const th = job.theme || {};
+    BPM = (sk.id === "luxury_velvet" || sk.id === "wholesale_catalogue" || sk.id === "analog_luxury_halation") ? 112 : 122;
+
+    // Pacing tailored for smooth cinematic shots (~2.8s-3.5s hero shots rather than rushed 1s jumps)
+    CUT_TIMES = [1.65, 5.2, 8.8, 12.6, 16.4, 20.2, 24.0, 27.6].filter((ct) => ct < dur - 1.2);
+
+    const depthWord = String(job.candidate?.category || "YAGA'S MART")
+      .replace(/[^A-Za-z0-9\s]/g, " ")
+      .trim()
+      .toUpperCase() || "YAGA'S MART";
+    const depthLine = `${depthWord}  •  YAGA  •  STUDIO  •  `;
+    const depthEl = document.getElementById("depthBgText");
+    if (depthEl) {
+      depthEl.innerHTML = [0, 1, 2, 3].map((r) => `<div id="depthRow${r}">${depthLine.repeat(3)}</div>`).join("");
+    }
+
+    const root = document.documentElement.style;
+    root.setProperty("--accent", th.accent || "#ff7900");
+    root.setProperty("--secondary", th.secondaryAccent || "#ffd000");
+    root.setProperty("--highlight", th.highlight || "#fde047");
+    root.setProperty("--accentGlow", (th.accent || "#ff7900") + "77");
+
+    const shopWord = job.candidate.shop === "wholesale" ? "YAGA WHOLESALE" : "YAGA'S MART";
+    setText(document.getElementById("cornerBrandWord"), shopWord);
+    setText(document.getElementById("cornerBrandSub"), job.candidate.shop === "wholesale" ? "B2B DEALER DIRECT" : "100% CASH ON DELIVERY");
+    setText(document.getElementById("introLogoTitle"), shopWord);
+    setText(document.getElementById("introTagline"), job.candidate.shop === "wholesale" ? "WHOLESALE STUDIO" : "STUDIO COLLECTION");
+
+    const highlight = th.highlight || "#fde047";
+    const accent = th.accent || "#ff7900";
+    BOKEH_SPRITE = buildGlowSprite(128, highlight + "55", accent + "14");
+    WARM_GLOW_SPRITE = buildGlowSprite(512, highlight + "38", accent + "12");
+    BOKEH_ORBS = Array.from({ length: 14 }, (_, i) => ({
+      x: (i * 231) % W,
+      y: (i * 389) % H,
+      size: 90 + (i % 5) * 44,
+      vx: ((i % 2 === 0 ? 1 : -1) * (14 + (i % 4) * 6)),
+      vy: -22 - (i % 5) * 9,
+      alpha: 0.14 + (i % 4) * 0.05,
+      phase: i * 0.85,
+    }));
+    DUST_PARTICLES = Array.from({ length: 42 }, (_, i) => ({
+      x: (i * 157) % W,
+      y: (i * 271) % H,
+      r: 1.5 + (i % 3) * 1.1,
+      vx: ((i % 5) - 2) * 8,
+      vy: -28 - (i % 5) * 10,
+      alpha: 0.16 + (i % 5) * 0.07,
+      phase: i * 0.6,
+    }));
+
+    const hasGl = initWebGL();
+    const items = (job.showcase && job.showcase.length) ? job.showcase : [job.candidate];
+    ASSET_PROMISE = Promise.all(
+      items.map(async (it) => {
+        const primarySrc = (it.hasCutout && it.cutoutDataUrl) ? it.cutoutDataUrl : it.dataUrl;
+        const [img, dImg] = await Promise.all([
+          loadImgEl(primarySrc),
+          it.depthDataUrl ? loadImgEl(it.depthDataUrl) : Promise.resolve(null),
+        ]);
+        return {
+          ...it,
+          img,
+          dImg,
+          glColorTex: hasGl && img ? uploadGlTexture(GL, img) : null,
+          glDepthTex: hasGl && dImg ? uploadGlTexture(GL, dImg) : null,
+        };
+      })
+    ).then((loaded) => {
+      TEXTURES = loaded;
+    });
+
+    return CUT_TIMES;
+  };
+
   window.__RENDER_FRAME__ = function(t) {
     if (!JOB) return;
     const dur = Number(JOB.durationSec) || 31.5;
-    const sk = JOB.skill || {};
     const th = JOB.theme || {};
-    const items = (JOB.showcase && JOB.showcase.length) ? JOB.showcase : [JOB.candidate];
-    const hero = JOB.candidate;
+    const hero = TEXTURES[0] || JOB.candidate;
+    const items = TEXTURES.length ? TEXTURES : [hero];
 
     document.getElementById("topProgressFill").style.width = (clamp(t / dur) * 100).toFixed(2) + "%";
 
-    // Beat clock for pulsing EQ + strobe bounce
     const beatSec = 60 / BPM;
     const beatPhase = (t % beatSec) / beatSec;
     const beatPulse = Math.pow(1 - beatPhase, 3);
-    const eqEls = document.querySelectorAll("#eqBars .eqBar");
-    eqEls.forEach((b, idx) => {
-      const h = 8 + Math.round(18 * Math.abs(Math.sin(t * 7.2 + idx * 1.1)) * (0.55 + 0.45 * beatPulse));
-      b.style.height = h + "px";
+    document.querySelectorAll("#eqBars .eqBar").forEach((b, idx) => {
+      b.style.height = (6 + Math.round(13 * Math.abs(Math.sin(t * 6.5 + idx * 1.1)))) + "px";
     });
 
-    // Living YAGA'S MART crest animation + metallic shimmer sweep (centered when spotlight/minimal layout active)
-    const cornerEl = document.getElementById("cornerBrand");
-    const cornerSvg = document.getElementById("cornerBrandSvg");
     const cornerSheen = document.getElementById("cornerBrandSheen");
-    const centerLogo = HUD_LAYOUT === "fullscreen_spotlight" || HUD_LAYOUT === "trailer_minimal";
-    if (cornerEl && cornerSvg) {
-      const sc = (1 + beatPulse * 0.045).toFixed(3);
-      cornerEl.style.transform = centerLogo ? `translateX(-50%) scale(${sc})` : `scale(${sc})`;
-      cornerSvg.style.transform = `rotate(${(Math.sin(t * 2.1) * 9).toFixed(1)}deg) scale(${(1 + beatPulse * 0.08).toFixed(3)})`;
-    }
     if (cornerSheen) {
-      const sw = ((t * 140) % 520) - 90;
-      cornerSheen.style.left = sw.toFixed(0) + "px";
+      cornerSheen.style.left = (((t * 110) % 480) - 90).toFixed(0) + "px";
     }
 
-    // Active cut index
-    let cutIdx = 0, cutStart = 0, cutEnd = 1.55;
+    // Active cut index & local progress
+    let cutIdx = 0, cutStart = 0, cutEnd = 1.65;
     for (let i = 0; i < CUT_TIMES.length; i++) {
       if (t >= CUT_TIMES[i]) {
         cutIdx = i;
@@ -1260,535 +1122,220 @@
         cutEnd = i + 1 < CUT_TIMES.length ? CUT_TIMES[i + 1] : dur;
       }
     }
-    const cutDur = Math.max(0.45, cutEnd - cutStart);
+    const cutDur = Math.max(0.5, cutEnd - cutStart);
     const dtCut = t - cutStart;
     const u = clamp(dtCut / cutDur);
 
-    renderVfxCanvas(t, dtCut, sk.lightLeakStyle || "gold_bokeh", th.highlight || "#fde047", th.accent || "#ff7900", sk.cameraMotion);
-
-    // 1. Solid 1.65s Pure Brand Logo-First Intro (shows YAGA'S MART animated crest BEFORE product reveals!)
+    // 1. Luxury Brand Intro (0.0 -> 1.65s)
     const introLayer = document.getElementById("introLayer");
-    const camRigEl = document.getElementById("camRig");
-    const hudLayerEl = document.getElementById("hudLayer");
     if (t < 1.65) {
       introLayer.style.display = "flex";
-      const revealP = clamp((t - 1.32) / 0.33);
-      if (camRigEl) camRigEl.style.opacity = String(revealP);
-      if (hudLayerEl) hudLayerEl.style.opacity = String(revealP);
-      const pRing = easeOutExpo(t / 0.72);
-      const outerEl = document.getElementById("introRingOuter");
-      const innerEl = document.getElementById("introRingInner");
-      const shockEl = document.getElementById("introShockRing");
-      outerEl.setAttribute("stroke-dashoffset", String(Math.round(360 * (1 - pRing))));
-      outerEl.style.transform = `rotate(${lerp(-34, 0, easeOutExpo(t / 0.75)).toFixed(1)}deg)`;
-      if (innerEl) innerEl.style.transform = `rotate(${lerp(42, 0, easeOutExpo(t / 0.75)).toFixed(1)}deg) scale(${lerp(0.75, 1.06, pRing).toFixed(3)})`;
-      if (shockEl) {
-        const sp = clamp((t - 0.32) / 0.78);
-        shockEl.style.opacity = sp > 0 ? String((1 - sp) * 0.90) : "0";
-        shockEl.style.transform = `scale(${lerp(1.0, 2.45, easeOutExpo(sp)).toFixed(3)})`;
-      }
-      const yScale = easeOutBack(t / 0.55);
-      document.getElementById("introYMark").style.transform = `scale(${yScale.toFixed(3)}) rotate(${lerp(-20, 0, easeOutExpo(t / 0.55)).toFixed(1)}deg)`;
-      const titleEl = document.getElementById("introLogoTitle");
-      titleEl.style.opacity = String(easeOutExpo((t - 0.16) / 0.45));
-      titleEl.style.letterSpacing = lerp(24, 8, easeOutExpo((t - 0.16) / 0.65)).toFixed(1) + "px";
-      titleEl.style.transform = `scale(${lerp(0.82, 1.05, easeOutBack((t - 0.14) / 0.55)).toFixed(3)})`;
-      const tagEl = document.getElementById("introTagline");
-      tagEl.style.transform = `scale(${lerp(0.84, 1.05, easeOutBack((t - 0.18) / 0.55)).toFixed(3)})`;
+      const pRing = easeOutExpo(t / 0.75);
+      document.getElementById("introRingOuter").setAttribute("stroke-dashoffset", String(Math.round(360 * (1 - pRing))));
+      document.getElementById("introRingOuter").style.transform = `rotate(${lerp(-24, 0, pRing).toFixed(1)}deg)`;
+      const shock = document.getElementById("introShockRing");
+      const sp = clamp((t - 0.32) / 0.8);
+      shock.style.opacity = sp > 0 ? String((1 - sp) * 0.8) : "0";
+      shock.style.transform = `scale(${lerp(1.0, 2.25, easeOutExpo(sp)).toFixed(3)})`;
+      document.getElementById("introYMark").style.transform = `scale(${easeOutBack(t / 0.55).toFixed(3)})`;
       const exitP = clamp((t - 1.32) / 0.33);
       introLayer.style.opacity = String(1 - exitP);
-      introLayer.style.transform = `scale(${lerp(1, 1.32, easeInOut(exitP)).toFixed(3)})`;
+      introLayer.style.transform = `scale(${lerp(1, 1.18, easeInOut(exitP)).toFixed(3)})`;
     } else {
       introLayer.style.display = "none";
-      if (camRigEl) camRigEl.style.opacity = "1";
-      if (hudLayerEl) hudLayerEl.style.opacity = "1";
+    }
+    if (t < 1.30) return;
+
+    // Smooth cinema letterbox bars
+    const barH = (t < 1.65 || t >= dur - 4.0) ? Math.round(lerp(42, 24, easeInOut(t / dur))) : 22;
+    document.getElementById("cineBarTop").style.height = barH + "px";
+    document.getElementById("cineBarBot").style.height = barH + "px";
+
+    // Select showcase subject cleanly across Acts:
+    // Act 1 (1.65..8.8): Hero Studio Pedestal | Act 2A (8.8..12.6): Hero Macro Detail
+    // Act 2B (12.6..24.0): Collection Runway across showcase items | Act 3 (24.0+): Hero Finale
+    let activeIdx = 0;
+    let isMacroShot = false;
+    if (t >= 8.8 && t < 12.6) {
+      activeIdx = 0;
+      isMacroShot = true;
+    } else if (t >= 12.6 && t < 24.0 && items.length >= 2) {
+      activeIdx = 1 + ((cutIdx - 3) % Math.max(1, items.length - 1));
+      activeIdx = Math.min(items.length - 1, Math.max(1, activeIdx));
+    } else if (t >= 12.6 && t < 24.0 && items.length === 1) {
+      isMacroShot = cutIdx % 2 === 1;
     }
 
-    const outCard = document.getElementById("outgoingCard");
-    const inCard = document.getElementById("incomingCard");
-    const bentoWrap = document.getElementById("bentoWrap");
-    const diagWrap = document.getElementById("diagSplitWrap");
-    const cascadeWrap = document.getElementById("cascadeWrap");
-    const rgbWrap = document.getElementById("rgbSplitWrap");
-    const callL = document.getElementById("calloutLeft");
-    const callR = document.getElementById("calloutRight");
+    const activeItem = items[activeIdx] || hero;
+    const prevIdx = Math.max(0, activeIdx - 1);
+    const prevItem = items[prevIdx] || hero;
 
-    // 5-Act Randomized Story Arc across 30s+ (shuffled per render via ACT2_LAYOUTS)
-    let act2Mode = "";
-    if (items.length >= 2 && t >= 8.5 && t < 13.5) act2Mode = ACT2_LAYOUTS[0];
-    else if (items.length >= 2 && t >= 13.5 && t < 18.5) act2Mode = ACT2_LAYOUTS[1];
-    else if (items.length >= 2 && t >= 18.5 && t < 24.0) act2Mode = ACT2_LAYOUTS[2];
+    // Hybrid custom AI video clip integration if uploaded by user
+    const vidClips = Array.isArray(window.__CUSTOM_VIDEO_FRAMES__) ? window.__CUSTOM_VIDEO_FRAMES__ : [];
+    const vidWrap = document.getElementById("videoStageWrap");
+    const vidImg = document.getElementById("videoStageImg");
+    const glCanvas = document.getElementById("heroGlCanvas");
 
-    const showBento = act2Mode === "bento";
-    const showDiag = act2Mode === "diag";
-    const showCascade = act2Mode === "cascade";
-    const slotStart = t < 13.5 ? 8.5 : (t < 18.5 ? 13.5 : 18.5);
+    let activeRect = [180, 440, 720, 840];
+    let flareStrength = 0;
+    const highlightRgb = hexToRgb01(th.highlight || "#fde047");
+    const accentRgb = hexToRgb01(activeItem.dominantHex || th.accent || "#ff7900");
 
-    // Cinema letterbox bars + Anamorphic optical flare on hook & cuts
-    const barHeight = (t < 1.55 || t >= dur - 5.2 || sk.cameraMotion === "anamorphic_dolly_push")
-      ? Math.round(lerp(56, 26, Math.abs(Math.sin(t * 0.45))))
-      : (act2Mode ? 0 : 24);
-    document.getElementById("cineBarTop").style.height = barHeight + "px";
-    document.getElementById("cineBarBot").style.height = barHeight + "px";
+    // Optical rack focus & transition easing on cut entry
+    const trWin = 0.42;
+    const inTr = t >= 1.65 && dtCut < trWin;
+    const trP = inTr ? easeOutQuart(dtCut / trWin) : 1.0;
+    const rackBlur = inTr ? (1.0 - trP) * 0.78 : (t < 2.2 ? (1.0 - clamp((t - 1.65) / 0.55)) * 0.85 : 0.0);
+    const chromatic = inTr ? (1.0 - trP) * 0.65 : 0.0;
+    if (inTr) flareStrength = (1.0 - trP);
 
+    if (vidClips.length > 0 && t >= 1.65 && t < 23.5) {
+      vidWrap.style.display = "flex";
+      glCanvas.style.opacity = "0";
+      const clip = vidClips[cutIdx % vidClips.length];
+      const fIdx = Math.abs(Math.floor((cutIdx * 2.0 + dtCut) * 30)) % clip.length;
+      if (clip[fIdx] && vidImg.dataset.src !== clip[fIdx]) {
+        vidImg.src = clip[fIdx];
+        vidImg.dataset.src = clip[fIdx];
+      }
+      renderStudioStage(t, activeItem, th, beatPulse, null);
+    } else {
+      vidWrap.style.display = "none";
+      glCanvas.style.opacity = "1";
+
+      // Clear WebGL frame before drawing active subject
+      if (GL) {
+        GL.disable(GL.SCISSOR_TEST);
+        GL.viewport(0, 0, W_GL, H_GL);
+        GL.clearColor(0, 0, 0, 0);
+        GL.clear(GL.COLOR_BUFFER_BIT);
+      } else {
+        document.getElementById("heroFallbackCanvas").getContext("2d").clearRect(0, 0, W, H);
+      }
+
+      // Compute smooth Google Flow-like 2.5D camera orbit, push-in & macro angle
+      const dir = cutIdx % 2 === 0 ? 1 : -1;
+      const orbitX = isMacroShot ? dir * lerp(-0.85, 0.85, easeInOut(u)) : Math.sin(t * 0.72) * 0.72;
+      const orbitY = isMacroShot ? Math.cos(t * 0.65) * 0.35 : Math.cos(t * 0.55) * 0.32;
+      const zoom = isMacroShot
+        ? lerp(1.42, 1.64, easeInOut(u))
+        : lerp(1.00, 1.14, easeInOut(u)) + (inTr ? (1.0 - trP) * 0.08 : 0);
+      const slideShiftX = inTr && cutIdx > 1 ? lerp(dir * 160, 0, trP) : 0;
+      const floatY = Math.sin(t * 1.45) * 10;
+
+      // Cross-dissolve smooth outgoing item during transition
+      if (inTr && prevItem !== activeItem) {
+        drawSubjectItem(prevItem, {
+          t,
+          opacity: 1.0 - trP,
+          orbitX: -orbitX * 0.5,
+          orbitY,
+          zoom: 1.08 + trP * 0.12,
+          blur: trP * 0.75,
+          shiftX: lerp(0, -dir * 160, trP),
+          shiftY: floatY,
+          accentRgb,
+          highlightRgb,
+        });
+      }
+
+      activeRect = drawSubjectItem(activeItem, {
+        t,
+        opacity: inTr && prevItem !== activeItem ? trP : 1.0,
+        orbitX,
+        orbitY,
+        zoom,
+        macroX: isMacroShot ? (dir > 0 ? 0.55 : 0.45) : 0.5,
+        macroY: isMacroShot ? 0.38 : 0.5,
+        blur: rackBlur,
+        chromatic,
+        shiftX: slideShiftX,
+        shiftY: floatY,
+        accentRgb,
+        highlightRgb,
+      });
+
+      renderStudioStage(t, activeItem, th, beatPulse, activeRect);
+    }
+
+    // Parallax scrolling giant background wordmark behind product
+    for (let r = 0; r < 4; r++) {
+      const row = document.getElementById(`depthRow${r}`);
+      if (row) {
+        const sgn = r % 2 === 0 ? -1 : 1;
+        row.style.transform = `translate3d(${(sgn * ((t * (48 + r * 12)) % 360)).toFixed(1)}px, 0, 0)`;
+      }
+    }
+
+    // Foreground bokeh depth orbs & spotlight dust motes
+    renderForegroundBokeh(t, th.highlight || "#fde047", th.accent || "#ff7900", flareStrength);
+
+    // Anamorphic horizontal light flare streak on cuts
     const flareEl = document.getElementById("anamorphicFlare");
-    if (t < 1.55 || dtCut < 0.45) {
-      const fk = t < 1.55 ? easeOutExpo(1 - Math.abs(t - 0.72) / 0.85) : Math.pow(1 - dtCut / 0.45, 2);
-      flareEl.style.opacity = clamp(fk * 0.85).toFixed(3);
-      flareEl.style.transform = `translateY(${((cutIdx % 3 - 1) * 140).toFixed(0)}px) scaleX(${lerp(0.6, 1.35, 1 - fk).toFixed(2)})`;
+    if (flareStrength > 0.05) {
+      flareEl.style.opacity = clamp(flareStrength * 0.78).toFixed(3);
+      flareEl.style.transform = `scaleX(${lerp(0.75, 1.35, 1 - flareStrength).toFixed(2)})`;
     } else {
       flareEl.style.opacity = "0";
     }
+    document.getElementById("flashOverlay").style.opacity = inTr ? (0.14 * (1 - trP)).toFixed(3) : "0";
 
-    // Beat flash + cut impact camera punch
-    let shakeX = 0, shakeY = 0, flashOp = 0;
-    if (t >= 1.55 && dtCut < 0.22) {
-      const k = 1 - dtCut / 0.22;
-      const ss = Number(sk.shakeStrength) || 0.6;
-      shakeX = Math.sin(dtCut * 98) * 18 * k * ss;
-      shakeY = Math.cos(dtCut * 112) * 12 * k * ss;
-      flashOp = 0.25 * k * k;
-    }
-    document.getElementById("flashOverlay").style.opacity = flashOp.toFixed(3);
-
-    const vidClips = Array.isArray(window.__CUSTOM_VIDEO_FRAMES__) ? window.__CUSTOM_VIDEO_FRAMES__ : [];
-    const activeItem = t < 1.55 ? hero : items[cutIdx % items.length];
-    const prevItem = items[(Math.max(0, cutIdx - 1)) % items.length];
-
-    let activeSrc = activeItem.dataUrl;
-    let isBeatFreezeActive = false;
-    if (vidClips.length > 0 && t >= 1.55 && !showBento && !showDiag && !showCascade) {
-      const useVideoThisCut = items.length <= 1 || vidClips.length >= 2 || (cutIdx % 2 === 0);
-      if (useVideoThisCut) {
-        const clip = vidClips[cutIdx % vidClips.length];
-        const cutDur = Math.max(0.4, cutEnd - cutStart);
-        const uCut = clamp(dtCut / cutDur);
-        let clipSec = (cutIdx * 2.1 + dtCut);
-        if (sk.cameraMotion === "velocity_speed_ramp") {
-          const fastPhase = 0.35 * cutDur * 1.75;
-          if (uCut < 0.35) {
-            clipSec = cutIdx * 1.8 + dtCut * 1.75;
-          } else if (uCut < 0.55) {
-            clipSec = cutIdx * 1.8 + fastPhase;
-            isBeatFreezeActive = true;
-          } else {
-            clipSec = cutIdx * 1.8 + fastPhase + (dtCut - 0.55 * cutDur) * 0.55;
-          }
-        }
-        const fIdx = Math.abs(Math.floor(clipSec * 30)) % clip.length;
-        activeSrc = clip[fIdx] || activeSrc;
-      }
-    } else if (sk.cameraMotion === "velocity_speed_ramp" && t >= 1.55) {
-      const cutDur = Math.max(0.4, cutEnd - cutStart);
-      const uCut = clamp(dtCut / cutDur);
-      if (uCut >= 0.35 && uCut < 0.55) isBeatFreezeActive = true;
-    }
-
-    const depthBgEl = document.getElementById("depthBgText");
-    const halationEl = document.getElementById("halationGlow");
-    const laserEl = document.getElementById("laserScanBeam");
-    const glassL = document.getElementById("glassOrbitLeft");
-    const glassR = document.getElementById("glassOrbitRight");
-    if (depthBgEl) depthBgEl.style.display = "none";
-    if (halationEl) halationEl.style.display = "none";
-    if (laserEl) laserEl.style.display = "none";
-    if (glassL) glassL.style.display = "none";
-    if (glassR) glassR.style.display = "none";
-    if (isBeatFreezeActive) {
-      document.getElementById("flashOverlay").style.opacity = "0.22";
-    }
-
-    updateBlurredBg(activeSrc);
-
-    if (showBento) {
-      outCard.style.display = "none";
-      inCard.style.display = "none";
-      diagWrap.style.display = "none";
-      cascadeWrap.style.display = "none";
-      rgbWrap.style.display = "none";
-      callL.style.display = "none";
-      callR.style.display = "none";
-      bentoWrap.style.display = "grid";
-
-      const bu = Math.max(0, t - slotStart);
-      const focusIdx = Math.floor(bu / 1.25) % 4;
-      [0, 1, 2, 3].forEach((idx) => {
-        const it = items[idx % items.length];
-        const tile = document.getElementById(`bento${idx}`);
-        setImg(document.getElementById(`bentoImg${idx}`), it.dataUrl);
-        setText(document.getElementById(`bentoT${idx}`), it.title);
-        setText(document.getElementById(`bentoP${idx}`), it.price ? `₹${it.price}` : it.category);
-        tile.classList.toggle("activeTile", idx === focusIdx);
-        const pop = easeOutBack(clamp((bu - idx * 0.14) / 0.42));
-        const pulseScale = idx === focusIdx ? 1.03 + beatPulse * 0.025 : 0.98;
-        tile.style.opacity = String(clamp((bu - idx * 0.1) / 0.22));
-        tile.style.transform = `translate3d(${(shakeX * 0.4).toFixed(1)}px, ${(shakeY * 0.4).toFixed(1)}px, 0) scale(${(pop * pulseScale).toFixed(3)})`;
-      });
-    } else if (showDiag) {
-      outCard.style.display = "none";
-      inCard.style.display = "none";
-      bentoWrap.style.display = "none";
-      cascadeWrap.style.display = "none";
-      rgbWrap.style.display = "none";
-      callL.style.display = "none";
-      callR.style.display = "none";
-      diagWrap.style.display = "block";
-
-      const du = clamp((t - slotStart) / 5.0);
-      const itemA = items[1 % items.length];
-      const itemB = items[2 % items.length];
-      setImg(document.getElementById("diagImgA"), itemA.dataUrl);
-      setImg(document.getElementById("diagImgB"), itemB.dataUrl);
-      setText(document.getElementById("diagTagA"), itemA.price ? `${itemA.title.slice(0, 18)} · ₹${itemA.price}` : itemA.title.slice(0, 22));
-      setText(document.getElementById("diagTagB"), itemB.price ? `${itemB.title.slice(0, 18)} · ₹${itemB.price}` : itemB.title.slice(0, 22));
-      document.getElementById("diagImgA").style.transform = `scale(${lerp(1.20, 1.05, du).toFixed(3)}) translateX(${lerp(-26, 26, du).toFixed(1)}px)`;
-      document.getElementById("diagImgB").style.transform = `scale(${lerp(1.05, 1.22, du).toFixed(3)}) translateX(${lerp(26, -26, du).toFixed(1)}px)`;
-      diagWrap.style.transform = `translate3d(${shakeX.toFixed(1)}px, ${shakeY.toFixed(1)}px, 0) scale(${lerp(0.94, 1.02, easeOutExpo(clamp((t - slotStart) / 0.42))).toFixed(3)})`;
-    } else if (showCascade) {
-      outCard.style.display = "none";
-      inCard.style.display = "none";
-      bentoWrap.style.display = "none";
-      diagWrap.style.display = "none";
-      rgbWrap.style.display = "none";
-      callL.style.display = "none";
-      callR.style.display = "none";
-      cascadeWrap.style.display = "flex";
-
-      // True 3D Coverflow Rotation across the 3 cards every ~1.8s
-      const cu = Math.max(0, t - slotStart);
-      const frontSlot = Math.floor(cu / 1.8) % 3;
-      [0, 1, 2].forEach((idx) => {
-        const it = items[(idx + 1) % items.length];
-        setImg(document.getElementById(`deckImg${idx}`), it.dataUrl);
-        setText(document.getElementById(`deckT${idx}`), it.title);
-        setText(document.getElementById(`deckP${idx}`), it.price ? `₹${it.price}` : it.category);
-        const rel = (idx - frontSlot + 3) % 3; // 0 = center front, 1 = right wing, 2 = left wing
-        const targetX = rel === 0 ? 0 : (rel === 1 ? 265 : -265);
-        const targetRotY = rel === 0 ? Math.sin(t * 2.2) * 3 : (rel === 1 ? -26 : 26);
-        const targetScale = rel === 0 ? (1.06 + beatPulse * 0.03) : 0.84;
-        const targetZ = rel === 0 ? 4 : 2;
-        const entry = easeOutBack(clamp(cu / 0.55));
-        const card = document.getElementById(`deck${idx}`);
-        card.style.zIndex = String(targetZ);
-        card.style.opacity = rel === 0 ? "1" : "0.86";
-        card.style.transform = `translate3d(${(targetX * entry + shakeX * 0.5).toFixed(1)}px, ${(shakeY * 0.5).toFixed(1)}px, 0) rotateY(${targetRotY.toFixed(1)}deg) scale(${targetScale.toFixed(3)})`;
-      });
-    } else {
-      bentoWrap.style.display = "none";
-      diagWrap.style.display = "none";
-      cascadeWrap.style.display = "none";
-      inCard.style.display = "block";
-      setImg(document.getElementById("inImg"), activeSrc);
-      setImg(document.getElementById("outImg"), prevItem.dataUrl);
-
-      const isHookBlur = t < 1.55;
-      const isFullBleed = isHookBlur || ALWAYS_FULL_BLEED || cutIdx === 0 || t >= dur - 5.2;
-      inCard.classList.toggle("fullBleed", isFullBleed);
-      outCard.classList.toggle("fullBleed", isFullBleed);
-
-      // Show animated HUD Spec Callout Pins on boxed spotlight cuts
-      const showPins = !isFullBleed && HUD_LAYOUT !== "trailer_minimal" && t >= 2.6 && t < 8.5;
-      callL.style.display = showPins ? "flex" : "none";
-      callR.style.display = showPins ? "flex" : "none";
-      if (showPins) {
-        const pinP = easeOutBack(clamp((t - 2.6) / 0.45));
-        callL.style.transform = `scale(${pinP.toFixed(3)}) translateX(${lerp(-60, 0, pinP).toFixed(1)}px)`;
-        callR.style.transform = `scale(${pinP.toFixed(3)}) translateX(${lerp(60, 0, pinP).toFixed(1)}px)`;
-      }
-
-      // True 0.34s snappy Hollywood transitions (randomized order per render)
-      const trWindow = 0.34;
-      const inTransition = t >= 1.55 && cutIdx > 0 && dtCut < trWindow;
-      const trMode = ACTIVE_TRANSITIONS[cutIdx % ACTIVE_TRANSITIONS.length];
-      const tp = easeOutExpo(dtCut / trWindow);
-
-      // Distinct camera motion for ALL 8 Cinema Editing Skills
-      const dir = cutIdx % 2 === 0 ? 1 : -1;
-      let camScale = 1.0, imgScale = 1.06, rotY = 0, rotX = 0, rotZ = 0, tx = 0, ty = 0, imgTx = 0, imgTy = 0, clip = "none", blur = 0;
-
-      if (isHookBlur) {
-        camScale = lerp(1.38, 1.08, easeOutExpo(t / 1.55));
-        imgScale = lerp(1.25, 1.06, easeOutExpo(t / 1.55));
-        blur = lerp(12, 0, clamp((t - 1.25) / 0.30));
-      } else if (sk.cameraMotion === "anamorphic_dolly_push") {
-        // IMAX Anamorphic Blockbuster: Deep dolly crash-in + silky horizon tilt
-        const ramp = easeOutExpo(u);
-        camScale = lerp(1.28, 1.04, ramp) + beatPulse * 0.03;
-        imgScale = lerp(1.06, 1.24, easeInOut(u));
-        rotY = dir * lerp(-4.5, 4.5, u);
-        rotZ = dir * lerp(2.2, -0.8, ramp);
-      } else if (sk.cameraMotion === "glitch_whip_slam") {
-        // Cyber Glitch Trailer Slam: Snappy speed-ramp slams + Dutch snap
-        const ramp = easeOutExpo(u);
-        camScale = lerp(1.32, 1.0, ramp) + beatPulse * 0.048;
-        imgScale = dir > 0 ? lerp(1.30, 1.04, ramp) : lerp(1.04, 1.28, ramp);
-        rotZ = dir * lerp(4.8, 0, ramp);
-        rotY = dir * lerp(8, -3, ramp);
-      } else if (sk.cameraMotion === "cinematic_rack_focus") {
-        // Hollywood Golden Slow-Mo: Optical rack-focus settle + float glide
-        camScale = lerp(1.02, 1.10, easeInOut(u));
-        imgScale = lerp(1.16, 1.03, easeOutExpo(u));
-        rotY = dir * lerp(-6, 6, easeInOut(u));
-        rotX = lerp(3.5, -2.2, u);
-        blur = u < 0.25 ? lerp(6, 0, u / 0.25) : 0;
-      } else if (sk.cameraMotion === "drone_orbital_glide") {
-        // Luxury Velvet: 3D figure-8 orbital arc
-        camScale = lerp(1.01, 1.07, u);
-        imgScale = dir > 0 ? lerp(1.02, 1.18, easeInOut(u)) : lerp(1.18, 1.02, easeInOut(u));
-        rotY = dir * lerp(-5.5, 5.5, easeInOut(u));
-        rotX = lerp(3.2, -2.5, u);
-        ty = Math.sin(t * 1.6) * 14;
-      } else if (sk.cameraMotion === "whip_snap_zoom") {
-        // Neon Hyper-Cut: Speed-ramp whip zoom + dynamic Dutch tilt
-        const ramp = easeOutExpo(u);
-        camScale = lerp(1.24, 1.0, ramp) + beatPulse * 0.025;
-        imgScale = dir > 0 ? lerp(1.26, 1.02, ramp) : lerp(1.02, 1.24, ramp);
-        rotZ = dir * lerp(3.4, 0, ramp);
-        rotY = dir * lerp(6, -2, ramp);
-      } else if (sk.cameraMotion === "macro_pan_crop") {
-        // Tech Macro & Spec Grid: Deep 1.55x detail pan across image corners
-        camScale = lerp(1.02, 1.06, u);
-        imgScale = lerp(1.42, 1.58, easeInOut(u));
-        imgTx = dir * lerp(-65, 65, easeInOut(u));
-        imgTy = (cutIdx % 3 - 1) * lerp(-45, 45, easeInOut(u));
-      } else if (sk.cameraMotion === "strobe_punch") {
-        // Mega Flash Urgency: Punchy BPM beat pumps + zoom slams
-        camScale = lerp(1.16, 1.0, easeOutExpo(u)) + beatPulse * 0.055;
-        imgScale = lerp(1.22, 1.04, easeOutExpo(u));
-        rotZ = Math.sin(t * 9) * 1.2 * (1 - u);
-      } else if (sk.cameraMotion === "depth_parallax_pedestal") {
-        // Depth-Mask Kinetic Typography Poster: scrolling bold text behind floating 3D card
-        camScale = lerp(1.03, 1.11, easeInOut(u)) + beatPulse * 0.02;
-        imgScale = dir > 0 ? lerp(1.04, 1.16, easeInOut(u)) : lerp(1.16, 1.04, easeInOut(u));
-        rotY = dir * lerp(-6, 6, easeInOut(u));
-        rotX = lerp(3, -2, u);
-        if (depthBgEl && t >= 1.55) {
-          depthBgEl.style.display = "flex";
-          for (let r = 0; r < 5; r++) {
-            const row = document.getElementById(`depthRow${r}`);
-            if (row) {
-              const sgn = r % 2 === 0 ? -1 : 1;
-              row.style.transform = `translate3d(${(sgn * ((t * (130 + r * 22)) % 420)).toFixed(1)}px, 0, 0)`;
-            }
-          }
-        }
-      } else if (sk.cameraMotion === "velocity_speed_ramp") {
-        // Viral Velocity Speed-Ramp (1.8x -> 6-frame Beat Freeze -> 0.55x Slow-Mo)
-        if (u < 0.35) {
-          const p = u / 0.35;
-          camScale = lerp(1.26, 1.06, easeOutExpo(p));
-          imgScale = lerp(1.28, 1.08, p);
-          rotZ = dir * lerp(3.6, 0, p);
-        } else if (u < 0.55) {
-          camScale = 1.09 + beatPulse * 0.04;
-          imgScale = 1.12;
-          rotY = dir * 3.5;
-        } else {
-          const p = (u - 0.55) / 0.45;
-          camScale = lerp(1.09, 1.01, easeInOut(p));
-          imgScale = lerp(1.12, 1.03, easeInOut(p));
-          rotY = dir * lerp(3.5, -2.5, p);
-        }
-      } else if (sk.cameraMotion === "halation_bloom_glide") {
-        // Kodak Analog Film Halation + Warm Amber Mist Portal
-        camScale = lerp(1.01, 1.08, easeInOut(u));
-        imgScale = lerp(1.14, 1.02, easeOutExpo(u));
-        rotY = dir * lerp(-4.5, 4.5, easeInOut(u));
-        rotX = lerp(2.2, -1.8, u);
-        if (halationEl && t >= 1.55) {
-          halationEl.style.display = "block";
-          halationEl.style.opacity = (0.68 + 0.32 * Math.sin(t * 2.4)).toFixed(2);
-        }
-      } else if (sk.cameraMotion === "glass_orbit_split") {
-        // 3D Glassmorphism Spec Pills + Interactive Laser Macro Split Wipe
-        camScale = lerp(1.02, 1.09, easeInOut(u));
-        imgScale = lerp(1.08, 1.24, easeInOut(u));
-        rotY = dir * lerp(-7, 7, easeInOut(u));
-        if (laserEl && t >= 1.55) {
-          laserEl.style.display = "block";
-          const beamY = 475 + ((Math.sin(t * 2.1) * 0.5 + 0.5) * 840);
-          laserEl.style.top = `${beamY.toFixed(0)}px`;
-        }
-        if (glassL && glassR && t >= 1.55 && !isFullBleed) {
-          glassL.style.display = "flex";
-          glassR.style.display = "flex";
-          glassL.style.top = `${(510 + Math.sin(t * 1.9) * 28).toFixed(0)}px`;
-          glassL.style.left = `${(46 + Math.cos(t * 1.5) * 18).toFixed(0)}px`;
-          glassR.style.top = `${(1180 + Math.cos(t * 1.8) * 28).toFixed(0)}px`;
-          glassR.style.right = `${(46 + Math.sin(t * 1.4) * 18).toFixed(0)}px`;
-        }
-      } else {
-        // Wholesale Trade Reel: Clean steady architectural glide
-        camScale = lerp(1.0, 1.04, easeInOut(u));
-        imgScale = dir > 0 ? lerp(1.02, 1.12, u) : lerp(1.12, 1.02, u);
-        rotY = dir * lerp(-2, 2, u);
-      }
-
-      if (inTransition) {
-        outCard.style.display = "block";
-        outCard.style.opacity = "1";
-        inCard.style.opacity = "1";
-        if (trMode === "whip_left") {
-          outCard.style.transform = `translate3d(${(-1150 * tp).toFixed(1)}px, 0, 0) rotate(${(-5 * tp).toFixed(1)}deg)`;
-          outCard.style.filter = `blur(${(14 * tp).toFixed(1)}px)`;
-          tx = lerp(1150, 0, tp);
-          blur = Math.max(blur, 14 * (1 - tp));
-        } else if (trMode === "whip_right") {
-          outCard.style.transform = `translate3d(${(1150 * tp).toFixed(1)}px, 0, 0) rotate(${(5 * tp).toFixed(1)}deg)`;
-          outCard.style.filter = `blur(${(14 * tp).toFixed(1)}px)`;
-          tx = lerp(-1150, 0, tp);
-          blur = Math.max(blur, 14 * (1 - tp));
-        } else if (trMode === "whip_up") {
-          outCard.style.transform = `translate3d(0, ${(-1400 * tp).toFixed(1)}px, 0) scale(${lerp(1, 0.9, tp).toFixed(2)})`;
-          outCard.style.filter = `blur(${(14 * tp).toFixed(1)}px)`;
-          ty = lerp(1200, 0, tp);
-          blur = Math.max(blur, 14 * (1 - tp));
-        } else if (trMode === "circle_iris") {
-          outCard.style.transform = `scale(${lerp(1, 0.92, tp).toFixed(3)})`;
-          clip = `circle(${Math.round(tp * 135)}% at 50% 50%)`;
-        } else if (trMode === "diag_slice") {
-          outCard.style.transform = `scale(1)`;
-          const d = Math.round(tp * 220);
-          clip = `polygon(0 0, ${d}% 0, ${Math.max(0, d - 120)}% 100%, 0 100%)`;
-        } else if (trMode === "split_shutter") {
-          outCard.style.transform = `scale(${lerp(1, 1.08, tp).toFixed(3)})`;
-          const gap = Math.round(tp * 52);
-          clip = `inset(${Math.max(0, 50 - gap)}% 0 ${Math.max(0, 50 - gap)}% 0)`;
-        } else if (trMode === "curtain_split") {
-          outCard.style.transform = `scale(${lerp(1, 0.94, tp).toFixed(3)})`;
-          const side = Math.max(0, Math.round((1 - tp) * 50));
-          clip = `inset(0 ${side}% 0 ${side}%)`;
-        } else if (trMode === "card_flip_3d") {
-          if (tp < 0.5) {
-            outCard.style.opacity = "1";
-            outCard.style.transform = `rotateY(${(-90 * (tp * 2)).toFixed(1)}deg) scale(0.95)`;
-            inCard.style.opacity = "0";
-          } else {
-            outCard.style.opacity = "0";
-            inCard.style.opacity = "1";
-            rotY = lerp(90, 0, (tp - 0.5) * 2);
-          }
-        } else if (trMode === "flash_prism_rgb") {
-          outCard.style.transform = `scale(${lerp(1, 1.4, tp).toFixed(3)})`;
-          outCard.style.opacity = String(1 - tp);
-          camScale = lerp(1.36, camScale, tp);
-        } else if (trMode === "zoom_whirl_spin") {
-          outCard.style.transform = `scale(${lerp(1, 0.45, tp).toFixed(3)}) rotate(${(-18 * tp).toFixed(1)}deg)`;
-          outCard.style.opacity = String(1 - tp);
-          outCard.style.filter = `blur(${(14 * tp).toFixed(1)}px)`;
-          camScale = lerp(1.42, camScale, tp);
-          rotZ = lerp(14, rotZ, tp);
-        } else if (trMode === "quad_grid_snap") {
-          outCard.style.transform = `translate3d(${(dir * 60 * tp).toFixed(1)}px, ${(-80 * tp).toFixed(1)}px, 0) scale(${lerp(1, 0.88, tp).toFixed(3)})`;
-          outCard.style.opacity = String(1 - tp);
-          clip = `polygon(0 ${Math.round((1 - tp) * 50)}%, 100% ${Math.round((1 - tp) * 20)}%, 100% ${Math.round(50 + tp * 50)}%, 0 100%)`;
-        } else {
-          outCard.style.transform = `scale(${lerp(1, 1.85, tp).toFixed(3)})`;
-          outCard.style.opacity = String(1 - tp);
-          outCard.style.filter = `blur(${(16 * tp).toFixed(1)}px)`;
-          camScale = lerp(0.74, camScale, tp);
-        }
-
-        if ((dtCut < 0.25 || sk.cameraMotion === "glitch_whip_slam") && !isFullBleed && sk.cameraMotion !== "steady_showcase") {
-          rgbWrap.style.display = "block";
-          setImg(document.getElementById("rgbRed"), activeItem.dataUrl);
-          setImg(document.getElementById("rgbCyan"), activeItem.dataUrl);
-          const off = dtCut < 0.24 ? (1 - dtCut / 0.24) * 26 : beatPulse * 10;
-          document.getElementById("rgbRed").style.transform = `translate(${(-off).toFixed(1)}px, 0)`;
-          document.getElementById("rgbCyan").style.transform = `translate(${off.toFixed(1)}px, 0)`;
-        } else {
-          rgbWrap.style.display = "none";
-        }
-      } else {
-        outCard.style.display = "none";
-        rgbWrap.style.display = "none";
-        inCard.style.opacity = "1";
-      }
-
-      inCard.style.clipPath = clip;
-      inCard.style.filter = blur > 0.3 ? `blur(${blur.toFixed(1)}px)` : "none";
-      inCard.style.transform = `translate3d(${(tx + shakeX).toFixed(1)}px, ${(ty + shakeY).toFixed(1)}px, 0) rotate(${rotZ.toFixed(2)}deg) rotateY(${rotY.toFixed(2)}deg) rotateX(${rotX.toFixed(2)}deg) scale(${camScale.toFixed(3)})`;
-      document.getElementById("inImg").style.transform = `translate3d(${imgTx.toFixed(1)}px, ${imgTy.toFixed(1)}px, 0) scale(${imgScale.toFixed(3)})`;
-      document.getElementById("inImg").style.filter = COLOR_GRADE;
-      document.getElementById("bgBlurWrap").style.transform = `scale(${(1.22 + (1.08 - camScale) * 0.5).toFixed(3)}) rotate(${(-rotY * 0.45).toFixed(2)}deg)`;
-      inCard.querySelector(".cardSheen").style.transform = `translateX(${lerp(-125, 145, u).toFixed(1)}%)`;
-    }
-
-    // HUD Acts & Dynamic Copy
-    const isAct1 = t < 8.5;
-    const isAct2 = t >= 8.5 && t < 24.0;
-    const isAct3 = t >= 24.0;
-    const displayItem = (showBento || showDiag || showCascade) ? hero : activeItem;
-
+    // HUD Story & Typography (No MRP clutter, clean safe zones)
+    const displayItem = activeItem || hero;
     const actPill = document.getElementById("actPill");
     const kicker = document.getElementById("kickerBadge");
     const titleEl = document.getElementById("mainTitle");
     const subEl = document.getElementById("subTitle");
-    const burst = document.getElementById("discountBurst");
-    const burstRing = document.getElementById("discountRing");
-    const popWrap = document.getElementById("kineticPop");
 
-    if (isAct1) {
-      setText(actPill, th.ribbonText || "TODAY ONLY");
-      setText(kicker, (sk.name || "FLASH OFFER").toUpperCase());
-      setText(titleEl, hero.title.toUpperCase());
-      setText(subEl, `${hero.category} · Instant WhatsApp Order`);
-    } else if (isAct2) {
-      setText(actPill, showBento ? "BENTO PICKS" : (showCascade ? "3D SHOWCASE" : (showDiag ? "2-UP COMPARE" : `PICK ${(cutIdx % items.length) + 1} OF ${items.length}`)));
-      setText(kicker, showBento ? "4-IN-1 MEGA DEALS" : (showCascade ? "TOP TRENDING COLLECTION" : (showDiag ? "SIDE-BY-SIDE FLASH" : `TRENDING · ${displayItem.category.toUpperCase()}`)));
-      setText(titleEl, (showBento || showDiag || showCascade) ? `${hero.category.toUpperCase()} DEALS` : displayItem.title.toUpperCase());
-      setText(subEl, `${items.length} Handpicked Offers · Cash on Delivery`);
+    if (t < 8.8) {
+      setText(actPill, th.ribbonText || "FEATURED");
+      setText(kicker, `${(hero.category || "COLLECTION").toUpperCase()} · STUDIO SPOTLIGHT`);
+      setText(titleEl, hero.title);
+      setText(subEl, "Direct Offer · Instant WhatsApp Booking");
+    } else if (t < 12.6) {
+      setText(actPill, "DETAIL VIEW");
+      setText(kicker, "CRAFTSMANSHIP & FINISH");
+      setText(titleEl, hero.title);
+      setText(subEl, "Quality Checked · 100% Cash on Delivery");
+    } else if (t < 24.0) {
+      setText(actPill, items.length >= 2 ? `DEAL ${activeIdx + 1} / ${items.length}` : "STUDIO VIEW");
+      setText(kicker, `${(displayItem.category || "COLLECTION").toUpperCase()} PICK`);
+      setText(titleEl, displayItem.title);
+      setText(subEl, "Trending Today · Fast Dispatch");
     } else {
       setText(actPill, "ORDER NOW");
-      setText(kicker, "LIMITED STOCK · FAST DELIVERY");
-      setText(titleEl, hero.title.toUpperCase());
-      setText(subEl, "DM or Reply 'HI' on WhatsApp for Instant Booking");
+      setText(kicker, "LIMITED STOCK · BOOK TODAY");
+      setText(titleEl, hero.title);
+      setText(subEl, "DM or WhatsApp +91 97876 08569");
     }
 
-    const titlePop = easeOutExpo(clamp(dtCut / 0.28));
-    document.getElementById("headlineWrap").style.transform = `translateY(${lerp(18, 0, titlePop).toFixed(1)}px)`;
-    document.getElementById("headlineWrap").style.opacity = String(t < 1.55 ? 0 : clamp(dtCut / 0.14 + 0.3));
-    const accentRule = document.getElementById("titleAccentRule");
-    if (accentRule) accentRule.style.width = `${Math.round(lerp(18, 76, titlePop))}%`;
+    const headEl = document.getElementById("headlineWrap");
+    headEl.style.opacity = t < 1.65 ? "0" : String(clamp(dtCut / 0.28 + 0.35));
+    headEl.style.transform = `translateY(${lerp(12, 0, easeOutQuart(clamp(dtCut / 0.38))).toFixed(1)}px)`;
 
-    // Beat-synced Word-by-Word Kinetic Captions
-    const discPct = (sk.discountPct && sk.discountPct >= 5) ? sk.discountPct : 0;
     const phrases = (JOB.captionBeats && JOB.captionBeats.length) ? JOB.captionBeats : [
-      hero.price ? `JUST ₹${hero.price} ONLY!` : "TODAY'S HOT DEAL!",
-      discPct >= 5 ? `SAVE ${discPct}% OFF!` : "LIMITED STOCK!",
-      `${hero.category.toUpperCase()} SPECIAL`,
-      "CASH ON DELIVERY!",
-      "ORDER ON WHATSAPP!",
+      hero.price ? `OFFER PRICE ₹${hero.price}` : "TODAY'S FEATURED PICK",
+      `${(hero.category || "YAGA").toUpperCase()} COLLECTION`,
+      "100% CASH ON DELIVERY",
+      "FAST ALL-INDIA DISPATCH",
+      "ORDER ON WHATSAPP NOW",
     ];
-    if (t >= 1.55) {
-      popWrap.style.display = "block";
-      const phrase = phrases[cutIdx % phrases.length];
+    const isCompanionSlide = t >= 12.6 && t < 24.0 && items.length >= 2 && activeItem !== hero;
+    if (t >= 1.65) {
+      document.getElementById("kineticPop").style.display = "block";
+      const phrase = isCompanionSlide
+        ? (displayItem.price ? `${displayItem.category ? displayItem.category.toUpperCase() + " · " : ""}ONLY ₹${displayItem.price}` : "TRENDING COLLECTION PICK")
+        : phrases[cutIdx % phrases.length];
       const wCount = Math.max(1, String(phrase).split(/\s+/).filter(Boolean).length);
-      const hotIdx = Math.min(wCount - 1, Math.floor(u * wCount));
-      updateKineticCaption(phrase, hotIdx);
-      const pPop = easeOutBack(clamp(dtCut / 0.32));
-      popWrap.style.transform = `scale(${(lerp(1.24, 1.0, pPop) + beatPulse * 0.02).toFixed(3)})`;
-      popWrap.style.opacity = String(clamp(dtCut / 0.10));
+      updateKineticCaption(phrase, Math.min(wCount - 1, Math.floor(u * wCount)));
     } else {
-      popWrap.style.display = "none";
+      document.getElementById("kineticPop").style.display = "none";
     }
-
-    setText(burst, discPct >= 5 ? `SAVE ${discPct}%` : "HOT DEAL");
-    burst.style.transform = `rotate(${(-4 + Math.sin(t * 3.2) * 2).toFixed(1)}deg) scale(${(1 + beatPulse * 0.08).toFixed(3)})`;
-    // Shockwave ring pulse on beat
-    burstRing.style.opacity = ((1 - beatPhase) * 0.55).toFixed(2);
-    burstRing.style.transform = `rotate(-4deg) scale(${(1 + beatPhase * 0.34).toFixed(3)})`;
 
     const pPrice = Number(displayItem.price) || Number(hero.price) || 0;
-    const mrpTextEl = document.getElementById("mrpText");
-    const mrpSlashEl = document.getElementById("mrpSlash");
-    const offerEl = document.getElementById("offerPriceText");
-    setText(mrpTextEl, `${displayItem.category || "DIRECT OFFER"} · LIMITED STOCK`);
-    mrpSlashEl.style.width = "0%";
-    setText(offerEl, pPrice > 0 ? `₹${pPrice}` : "BEST DEAL");
-
-    document.getElementById("waBar").style.transform = `scale(${(isAct3 ? 1 + 0.03 * beatPulse : 1).toFixed(3)})`;
-    document.getElementById("trustRow").style.opacity = isAct3 ? "1" : (isAct2 ? "0.92" : "0.80");
+    setText(document.getElementById("mrpText"), `${displayItem.category || "Studio Deal"} · Ready to Ship`);
+    setText(document.getElementById("offerPriceText"), pPrice > 0 ? `₹${pPrice}` : "BEST DEAL");
+    document.getElementById("waBar").style.transform = `scale(${(t >= 24.0 ? 1 + 0.02 * beatPulse : 1).toFixed(3)})`;
   };
 })();
 </script>

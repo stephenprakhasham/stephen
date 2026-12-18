@@ -11,6 +11,7 @@ import {
   buildProceduralBeatWavBuffer,
   writeWavHeader,
 } from "./sfx-synth.mjs";
+import { enrichShowcaseWithCinemaFx } from "./studio-fx.mjs";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const PROJECT_ROOT = path.resolve(__dirname, "..");
@@ -321,15 +322,26 @@ async function main() {
     path.join(PROJECT_ROOT, "reel-studio", "out", `yaga_pro_${Date.now()}.mp4`);
   await fs.mkdir(path.dirname(outMp4), { recursive: true });
 
-  // Pre-fetch product images as data URIs for rock-solid rendering
-  const hydratedItems = await Promise.all(
+  // Pre-fetch product images as data URIs + enrich with AI cutouts & 2.5D depth maps
+  const rawHydrated = await Promise.all(
     job.showcase.map(async (item) => ({
       ...item,
       dataUrl: await fetchImageAsDataUri(item.imageUrl),
     }))
   );
+  const hydratedItems = await enrichShowcaseWithCinemaFx(rawHydrated);
   job.showcase = hydratedItems;
-  job.candidate = { ...job.candidate, dataUrl: hydratedItems[0]?.dataUrl || job.candidate.imageUrl };
+  job.candidate = {
+    ...job.candidate,
+    dataUrl: hydratedItems[0]?.dataUrl || job.candidate.imageUrl,
+    cutoutDataUrl: hydratedItems[0]?.cutoutDataUrl,
+    depthDataUrl: hydratedItems[0]?.depthDataUrl,
+    hasCutout: hydratedItems[0]?.hasCutout,
+    dominantHex: hydratedItems[0]?.dominantHex,
+    centerX: hydratedItems[0]?.centerX,
+    centerY: hydratedItems[0]?.centerY,
+    bottomY: hydratedItems[0]?.bottomY,
+  };
 
   // Extract frames from any user-uploaded Hybrid Studio video clips (e.g. Google Flow MP4)
   const customVideoFrameUrls = [];
@@ -409,8 +421,12 @@ async function main() {
       voiceAudioBase64: undefined,
       customVideoFrameUrls,
     };
-    const cutTimesSec = await page.evaluate((payload) => {
-      return window.__INIT_STUDIO__(payload);
+    const cutTimesSec = await page.evaluate(async (payload) => {
+      const cuts = window.__INIT_STUDIO__(payload);
+      if (typeof window.__WAIT_ASSETS__ === "function") {
+        await window.__WAIT_ASSETS__();
+      }
+      return cuts;
     }, clientJob);
 
     console.log(`[studio] Mastering audio track (${durationSec}s, ${cutTimesSec.length} cuts)...`);
@@ -473,12 +489,11 @@ async function main() {
     const frameCheckpoints = new Set(
       args.saveFrames
         ? [
-            Math.round(0.45 * fps), // Instant 0.95s Viral Kinetic Hook
-            Math.round(3.0 * fps),  // Act 1 Hero Spotlight + Callout Pins
-            Math.round(10.5 * fps), // Act 2A Bento 2x2 Product Grid
-            Math.round(15.5 * fps), // Act 2B Plasma Diagonal Split
-            Math.round(20.5 * fps), // Act 2C 3D Coverflow Carousel
-            Math.round(26.0 * fps), // Act 3 Finale + Shockwave Save Seal
+            Math.round(0.85 * fps),  // Act 0 Luxury Brand Intro
+            Math.round(3.6 * fps),   // Act 1 Google Flow 3D Pedestal + Volumetric Reveal
+            Math.round(10.5 * fps),  // Act 2A Macro Shallow-DoF + Studio Light Sweep
+            Math.round(16.5 * fps),  // Act 2B Collection Runway / Alternate Angle
+            Math.round(25.5 * fps),  // Act 3 Grand Finale + Offer Seal
           ]
         : []
     );

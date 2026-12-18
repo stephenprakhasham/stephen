@@ -7,8 +7,10 @@
     "render": "node render-reel.mjs"
   },
   "dependencies": {
+    "@huggingface/transformers": "^4.3.2",
     "ffmpeg-static": "^5.2.0",
     "msedge-tts": "^2.1.1",
-    "puppeteer-core": "^24.0.0"
+    "puppeteer-core": "^24.0.0",
+    "sharp": "^0.35.4"
   }
 }
