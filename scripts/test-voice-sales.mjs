@@ -59,17 +59,18 @@ async function prepareModules() {
     "voice-provider.ts",
     "voice-knowledge.ts",
     "voice-sales.ts",
+    "web-voice-demo.ts",
   ];
 
   for (const file of files) {
     const source = await fs.readFile(path.join(SRC_LIB, file), "utf8");
     const rewritten = source
       .replace(
-        /from\s+"@\/lib\/(whatsapp-[a-z]+|data|mobiles|rtdb|audio-mixer|cloudinary|meta-social|meta-capi|voice-[a-z]+)"/g,
+        /from\s+"@\/lib\/(whatsapp-[a-z]+|data|mobiles|rtdb|audio-mixer|cloudinary|meta-social|meta-capi|voice-[a-z]+|web-voice-demo)"/g,
         'from "./$1.ts"'
       )
       .replace(
-        /from\s+'@\/lib\/(whatsapp-[a-z]+|data|mobiles|rtdb|audio-mixer|cloudinary|meta-social|meta-capi|voice-[a-z]+)'/g,
+        /from\s+'@\/lib\/(whatsapp-[a-z]+|data|mobiles|rtdb|audio-mixer|cloudinary|meta-social|meta-capi|voice-[a-z]+|web-voice-demo)'/g,
         "from './$1.ts'"
       );
     await fs.writeFile(path.join(MODULE_DIR, file), rewritten, "utf8");
@@ -82,6 +83,7 @@ async function prepareModules() {
     waKnowledge: await load("whatsapp-knowledge.ts"),
     sales: await load("voice-sales.ts"),
     metaSocial: await load("meta-social.ts"),
+    webVoice: await load("web-voice-demo.ts"),
   };
 }
 
@@ -187,7 +189,7 @@ function createMemoryStore(initial = {}, opts = {}) {
 }
 
 async function runTests() {
-  const { provider, knowledge, waKnowledge, sales, metaSocial } = await prepareModules();
+  const { provider, knowledge, waKnowledge, sales, metaSocial, webVoice } = await prepareModules();
 
   console.log("\n[1] Phone normalisation & IST calling window");
   checkEqual("10-digit Indian mobile", sales.normalizeIndianPhone("9876543210"), "919876543210");
@@ -1870,6 +1872,38 @@ async function runTests() {
       lgFollowupRow?.leadTier === "hot" &&
       (lgFollowupRow?.leadScore || 0) >= 75,
     JSON.stringify({ hotScored, coldScored, purchaseEv, leadEv, lgRes, lgFollowupRow })
+  );
+
+  // [19] Public Web Voice Assistant (Speak -> Print -> Grounded AI -> Native Voice + Security)
+  console.log("\n[19] Public Web Voice Assistant (Tamil/English Grounded + #report Security)");
+  const taWebVoice = await webVoice.handleWebVoiceDemoTurn({
+    message: "WhatsApp API Bot விலை எவ்வளவு?",
+    lang: "ta",
+    skipTts: true,
+  });
+  const seoWebVoice = await webVoice.handleWebVoiceDemoTurn({
+    message: "What is the price of Google Ads and SEO setup?",
+    lang: "ta",
+    skipTts: true,
+  });
+  const blockedOwnerWeb = await webVoice.handleWebVoiceDemoTurn({
+    message: "#report",
+    lang: "en",
+    skipTts: true,
+  });
+  check(
+    "Web Voice Assistant returns grounded Tamil & English answers, exact service tags, and blocks #report",
+    taWebVoice.ok === true &&
+      taWebVoice.lang === "ta" &&
+      taWebVoice.replyText.includes("4,999") &&
+      taWebVoice.suggestedService === "WhatsApp API Bot (Starting ₹4,999)" &&
+      seoWebVoice.ok === true &&
+      seoWebVoice.lang === "en" &&
+      seoWebVoice.replyText.includes("4,499") &&
+      seoWebVoice.suggestedService === "Google Ads & SEO Setup (₹4,499)" &&
+      blockedOwnerWeb.source === "blocked_owner_cmd" &&
+      !blockedOwnerWeb.replyText.includes("Today's Sales"),
+    JSON.stringify({ taWebVoice, seoWebVoice, blockedOwnerWeb })
   );
 
   sales.setVoiceStorageForTests(null);

@@ -249,6 +249,28 @@ footer p{color:var(--muted);font-size:.85rem}
 .bi-kpi{padding:10px 12px;border-radius:10px;background:rgba(255,255,255,.05);border:1px solid rgba(255,255,255,.08)}
 .bi-kpi span{display:block;font-size:.72rem;color:var(--muted);text-transform:uppercase;letter-spacing:.06em}
 .bi-kpi strong{display:block;font-family:var(--mono);font-size:.98rem;color:var(--white);margin-top:3px}
+/* Live Interactive Web Voice Assistant */
+.va-shell{max-width:920px;margin:0 auto;background:linear-gradient(155deg,rgba(23,28,43,.98),rgba(13,18,33,.98));border:1px solid rgba(230,179,122,.35);border-radius:20px;padding:24px;box-shadow:0 24px 60px rgba(0,0,0,.45)}
+.va-top{display:flex;flex-wrap:wrap;gap:12px;align-items:center;justify-content:space-between;padding-bottom:14px;border-bottom:1px solid var(--border)}
+.va-langs{display:inline-flex;gap:6px;background:rgba(255,255,255,.05);padding:4px;border-radius:999px;border:1px solid var(--border)}
+.va-lang{padding:6px 14px;border-radius:999px;font-size:.78rem;font-weight:700;color:var(--muted);transition:.2s}
+.va-lang.on{background:var(--gold);color:#1a1206}
+.va-chips{display:flex;flex-wrap:wrap;gap:8px;margin:14px 0}
+.va-chip{padding:7px 13px;border-radius:999px;font-size:.78rem;font-weight:600;background:rgba(220,151,80,.1);border:1px solid rgba(220,151,80,.28);color:var(--gold-l);transition:.2s}
+.va-chip:hover{background:rgba(220,151,80,.22);border-color:var(--gold)}
+.va-log{display:flex;flex-direction:column;gap:10px;min-height:170px;max-height:320px;overflow-y:auto;padding:14px;border-radius:14px;background:rgba(9,13,24,.75);border:1px solid var(--border);margin-bottom:14px}
+.va-msg{max-width:88%;padding:10px 14px;border-radius:14px;font-size:.88rem;line-height:1.55}
+.va-msg.user{align-self:flex-end;background:rgba(220,151,80,.18);border:1px solid rgba(220,151,80,.4);color:var(--white)}
+.va-msg.ai{align-self:flex-start;background:rgba(255,255,255,.06);border:1px solid rgba(255,255,255,.12);color:var(--ivory)}
+.va-replay{display:inline-flex;align-items:center;gap:5px;margin-top:8px;padding:4px 10px;border-radius:999px;font-size:.74rem;font-weight:700;background:rgba(230,179,122,.16);border:1px solid rgba(230,179,122,.35);color:var(--gold-l)}
+.va-controls{display:flex;flex-wrap:wrap;gap:10px;align-items:center}
+.va-mic{width:50px;height:50px;border-radius:50%;display:grid;place-items:center;background:linear-gradient(135deg,#e6b37a,#dc9750);color:#1a1206;font-size:20px;flex:0 0 auto;box-shadow:0 8px 24px rgba(220,151,80,.35);transition:transform .2s}
+.va-mic.rec{background:linear-gradient(135deg,#ef4444,#dc2626);color:#fff;animation:vaPulse 1.2s ease-in-out infinite}
+@keyframes vaPulse{0%,100%{box-shadow:0 0 0 0 rgba(239,68,68,.55)}50%{box-shadow:0 0 0 14px rgba(239,68,68,0)}}
+.va-input-wrap{flex:1;min-width:200px;display:flex;gap:8px}
+.va-status{font-size:.8rem;color:var(--gold-l);font-weight:600;margin-top:10px;min-height:1.2em}
+.va-action{margin-top:12px;padding:12px 14px;border-radius:12px;background:rgba(22,163,74,.14);border:1px solid rgba(74,222,128,.32);display:none;flex-wrap:wrap;gap:10px;align-items:center;justify-content:space-between;font-size:.84rem}
+.va-action.show{display:flex}
 .form-status{margin-top:10px;padding:10px 14px;border-radius:10px;font-size:.85rem;font-weight:700;display:none}
 .form-status.ok{display:block;background:rgba(22,163,74,.18);border:1px solid rgba(74,222,128,.45);color:#bbf7d0}
 </style>
@@ -259,12 +281,11 @@ footer p{color:var(--muted);font-size:.85rem}
   <div class="header-inner">
     <a href="#home" class="brand">YagaDigiNexus</a>
     <nav class="nav">
-      <a href="#home">Overview</a>
       <a href="#services">Solutions</a>
       <a href="#pricing">Pricing</a>
       <a href="#whatsapp-bot">WhatsApp Bot</a>
+      <a href="#voice-ai">Live Voice AI</a>
       <a href="#owner-bi">Owner BI</a>
-      <a href="#videos">Portfolio</a>
       <a href="#contact">Contact</a>
     </nav>
     <div style="display:flex;gap:8px;align-items:center">
@@ -273,7 +294,7 @@ footer p{color:var(--muted);font-size:.85rem}
     </div>
   </div>
   <nav class="mobile-drawer" id="mobileDrawer">
-    <a href="#home">Overview</a><a href="#services">Solutions</a><a href="#pricing">Pricing</a><a href="#whatsapp-bot">WhatsApp Bot</a><a href="#owner-bi">Owner BI</a><a href="#videos">Portfolio</a><a href="#contact">Contact</a>
+    <a href="#home">Overview</a><a href="#services">Solutions</a><a href="#pricing">Pricing</a><a href="#whatsapp-bot">WhatsApp Bot</a><a href="#voice-ai">Live Voice AI</a><a href="#owner-bi">Owner BI</a><a href="#videos">Portfolio</a><a href="#contact">Contact</a>
   </nav>
 </header>
 
@@ -287,7 +308,7 @@ footer p{color:var(--muted);font-size:.85rem}
         <p>Launch studio-grade AI video creative, Official Meta WhatsApp Cloud API sales agents, outbound AI voice calling, performance ads, and high-converting D2C &amp; B2B storefronts built to capture every inbound lead.</p>
         <div class="hero-cta">
           <a href="#pricing" class="btn btn-gold">Explore Solutions &amp; Pricing →</a>
-          <a href="#whatsapp-bot" class="btn btn-outline">Test WhatsApp API Bot</a>
+          <a href="#voice-ai" class="btn btn-outline">Speak With Live AI (Voice Demo)</a>
         </div>
       </div>
     </div>
@@ -440,6 +461,57 @@ footer p{color:var(--muted);font-size:.85rem}
           </div>
         </div>
         <div style="font-size:.85rem;color:#86efac;font-weight:700">Starting ₹4,999 · 100% Official Meta Cloud API Policy Compliant</div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<section id="voice-ai">
+  <div class="container">
+    <div class="sec-head">
+      <div class="eyebrow">Live Interactive Voice AI · Instant Browser Demo</div>
+      <h2>Speak to Yaga AI — Live Voice-to-Voice Demo</h2>
+      <p>Tap the microphone and speak in Tamil, Tanglish, or English. Your speech transcribes live on screen, and our AI answers back immediately in natural Tamil or English audio.</p>
+    </div>
+
+    <div class="va-shell">
+      <div class="va-top">
+        <div>
+          <strong style="font-size:1rem;color:var(--white)">YagaDigiNexus Interactive Voice Consultant</strong>
+          <div style="font-size:.78rem;color:var(--muted)">Powered by Gemini Grounded AI + Chirp 3 HD Voice Synthesis</div>
+        </div>
+        <div class="va-langs" role="group" aria-label="Voice language">
+          <button type="button" class="va-lang on" data-valang="ta">தமிழ் / Tanglish</button>
+          <button type="button" class="va-lang" data-valang="en">English</button>
+        </div>
+      </div>
+
+      <div class="va-chips">
+        <button type="button" class="va-chip" data-q="WhatsApp API Bot விலை மற்றும் விவரம் சொல்லுங்க">WhatsApp Bot விலை?</button>
+        <button type="button" class="va-chip" data-q="AI Reels ₹499 package details சொல்லுங்க">AI Reels ₹499 details?</button>
+        <button type="button" class="va-chip" data-q="Business Website and Google Ads SEO setup cost?">Website + Google Ads cost?</button>
+        <button type="button" class="va-chip" data-q="How does Owner Command Center #report work?">How does Owner BI work?</button>
+      </div>
+
+      <div class="va-log" id="vaMessages" aria-live="polite">
+        <div class="va-msg ai">வணக்கம்! மைக் பட்டனை அழுத்தி உங்கள் பிசினஸ் தேவையைத் தமிழ் அல்லது ஆங்கிலத்தில் பேசுங்கள் — உடனே Print ஆகி Voice-ஆக பதில் தருவேன்.</div>
+      </div>
+
+      <div class="va-controls">
+        <button type="button" class="va-mic" id="vaMicBtn" aria-label="Tap to speak">🎙️</button>
+        <div class="va-input-wrap">
+          <input id="vaInput" placeholder="Tap mic to speak (auto-prints here) or type a question…" autocomplete="off">
+          <button type="button" id="vaSendBtn" class="btn btn-gold" style="padding:.7rem 1.1rem">Send →</button>
+        </div>
+      </div>
+      <div class="va-status" id="vaStatus">Ready · Tap the microphone and speak naturally</div>
+
+      <div class="va-action" id="vaAction">
+        <div><strong id="vaRecLabel">Recommended Solution:</strong> <span id="vaRecService">WhatsApp API Bot (Starting ₹4,999)</span></div>
+        <div style="display:flex;gap:8px;flex-wrap:wrap">
+          <a href="#contact" id="vaFormBtn" class="btn btn-outline svc-pick" data-pick="WhatsApp API Bot (Starting ₹4,999)" style="padding:.5rem .9rem;font-size:.8rem">Book Quote ↓</a>
+          <a href="https://wa.me/919787608569?text=Hello%20REF%3ADIGITAL" id="vaWaBtn" target="_blank" rel="noopener" class="btn btn-gold" style="padding:.5rem .9rem;font-size:.8rem">Continue on WhatsApp →</a>
+        </div>
       </div>
     </div>
   </div>
@@ -648,6 +720,256 @@ document.getElementById("enquiryForm").addEventListener("submit",async e=>{
   const msg=`Hi REF:DIGITAL I'm ${name} (${mob}). Interested in: ${svc}. Please share demo & details.`;
   window.open(`https://wa.me/${WA}?text=${encodeURIComponent(msg)}`,"_blank","noopener");
 });
+
+// Live Interactive Web Voice Assistant (Speak -> Live Print -> AI Answer -> Native Voice)
+(function(){
+  const micBtn=document.getElementById("vaMicBtn");
+  const inputEl=document.getElementById("vaInput");
+  const sendBtn=document.getElementById("vaSendBtn");
+  const msgBox=document.getElementById("vaMessages");
+  const statusEl=document.getElementById("vaStatus");
+  const actionEl=document.getElementById("vaAction");
+  const recEl=document.getElementById("vaRecService");
+  const formBtn=document.getElementById("vaFormBtn");
+  const waBtn=document.getElementById("vaWaBtn");
+  if(!micBtn||!inputEl||!msgBox)return;
+
+  let vaLang="ta";
+  let history=[];
+  let activeAudio=null;
+  let busy=false;
+  let recording=false;
+  let recObj=null;
+  let mediaRec=null;
+  let mediaStream=null;
+  let audioChunks=[];
+  let autoStopTimer=null;
+
+  function setStatus(txt){if(statusEl)statusEl.textContent=txt;}
+  function stopAudio(){
+    if(activeAudio){try{activeAudio.pause();activeAudio.currentTime=0;}catch(e){}activeAudio=null;}
+    if("speechSynthesis" in window){try{window.speechSynthesis.cancel();}catch(e){}}
+  }
+  function playVoice(audioUri,fallbackText,lang){
+    stopAudio();
+    if(audioUri){
+      const a=new Audio(audioUri);
+      activeAudio=a;
+      a.onended=()=>setStatus("Ready · Tap the microphone to ask another question");
+      a.onerror=()=>{if(fallbackText)speakFallback(fallbackText,lang);};
+      setStatus("Speaking response…");
+      a.play().catch(()=>speakFallback(fallbackText,lang));
+      return;
+    }
+    speakFallback(fallbackText,lang);
+  }
+  function speakFallback(text,lang){
+    if(!("speechSynthesis" in window)||!text)return;
+    try{
+      const u=new SpeechSynthesisUtterance(text);
+      u.lang=lang==="ta"?"ta-IN":"en-IN";
+      u.rate=1.05;
+      u.onend=()=>setStatus("Ready · Tap the microphone to ask another question");
+      setStatus("Speaking response…");
+      window.speechSynthesis.speak(u);
+    }catch(e){}
+  }
+  function addBubble(role,text,audioUri,lang){
+    const div=document.createElement("div");
+    div.className="va-msg "+(role==="user"?"user":"ai");
+    div.textContent=text;
+    if(role==="ai"&&(audioUri||text)){
+      const btn=document.createElement("button");
+      btn.type="button";
+      btn.className="va-replay";
+      btn.textContent="▶ Replay Voice";
+      btn.onclick=()=>playVoice(audioUri,text,lang);
+      div.appendChild(document.createElement("br"));
+      div.appendChild(btn);
+    }
+    msgBox.appendChild(div);
+    msgBox.scrollTop=msgBox.scrollHeight;
+  }
+
+  async function askAssistant(payload){
+    if(busy)return;
+    busy=true;
+    if(sendBtn)sendBtn.disabled=true;
+    setStatus(payload.audioBase64?"Transcribing voice & preparing audio reply…":"Thinking & generating native voice reply…");
+    try{
+      const res=await fetch("/api/voice/web-demo",{
+        method:"POST",
+        headers:{"Content-Type":"application/json"},
+        body:JSON.stringify({
+          message:payload.message||undefined,
+          audioBase64:payload.audioBase64||undefined,
+          mimeType:payload.mimeType||undefined,
+          lang:vaLang,
+          history:history.slice(-4),
+        }),
+      });
+      const data=await res.json();
+      if(!data.ok){
+        setStatus(data.error||"Could not process voice request. Try typing below.");
+        return;
+      }
+      if(data.transcript){
+        addBubble("user",data.transcript);
+        history.push({role:"user",text:data.transcript});
+      }
+      if(data.replyText){
+        addBubble("ai",data.replyText,data.audioUri,data.lang||vaLang);
+        history.push({role:"assistant",text:data.replyText});
+        playVoice(data.audioUri,data.replyText,data.lang||vaLang);
+      }
+      if(data.suggestedService&&actionEl&&recEl){
+        recEl.textContent=data.suggestedService;
+        if(formBtn)formBtn.dataset.pick=data.suggestedService;
+        if(waBtn)waBtn.href="https://wa.me/"+WA+"?text="+encodeURIComponent(data.whatsappPrefill||("Hello REF:DIGITAL "+data.suggestedService));
+        actionEl.classList.add("show");
+      }
+      if(formBtn){
+        formBtn.onclick=()=>{
+          const sel=document.getElementById("fService");
+          const pick=formBtn.dataset.pick||"";
+          if(sel&&pick){for(const o of sel.options){if(o.value===pick||o.text===pick){sel.value=o.value;break;}}}
+        };
+      }
+      if(!data.audioUri)setStatus("Ready · Tap the microphone to speak again");
+    }catch(err){
+      setStatus("Connection issue. Please try again or continue on WhatsApp.");
+    }finally{
+      busy=false;
+      if(sendBtn)sendBtn.disabled=false;
+    }
+  }
+
+  function submitTyped(){
+    const q=inputEl.value.trim();
+    if(!q||busy)return;
+    inputEl.value="";
+    askAssistant({message:q});
+  }
+
+  async function startAudioFallback(){
+    if(!navigator.mediaDevices||!navigator.mediaDevices.getUserMedia){
+      setStatus("Microphone unavailable in this browser. Type your question or tap a preset above.");
+      return;
+    }
+    try{
+      mediaStream=await navigator.mediaDevices.getUserMedia({audio:true});
+      audioChunks=[];
+      const mime=MediaRecorder.isTypeSupported("audio/webm;codecs=opus")?"audio/webm;codecs=opus":(MediaRecorder.isTypeSupported("audio/webm")?"audio/webm":"");
+      mediaRec=mime?new MediaRecorder(mediaStream,{mimeType:mime}):new MediaRecorder(mediaStream);
+      mediaRec.ondataavailable=e=>{if(e.data&&e.data.size>0)audioChunks.push(e.data);};
+      mediaRec.onstop=()=>{
+        recording=false;
+        micBtn.classList.remove("rec");
+        micBtn.textContent="🎙️";
+        if(autoStopTimer){clearTimeout(autoStopTimer);autoStopTimer=null;}
+        if(mediaStream){mediaStream.getTracks().forEach(t=>t.stop());mediaStream=null;}
+        const blob=new Blob(audioChunks,{type:mediaRec.mimeType||"audio/webm"});
+        if(blob.size<300){setStatus("Too short — tap mic and speak clearly.");return;}
+        const r=new FileReader();
+        r.onloadend=()=>{
+          const b64=String(r.result||"").split(",")[1]||"";
+          if(b64)askAssistant({audioBase64:b64,mimeType:blob.type||"audio/webm"});
+        };
+        r.readAsDataURL(blob);
+      };
+      recording=true;
+      micBtn.classList.add("rec");
+      micBtn.textContent="⏹";
+      setStatus("Recording voice… Speak in Tamil or English, then tap ⏹ to send");
+      mediaRec.start();
+      autoStopTimer=setTimeout(()=>{if(mediaRec&&mediaRec.state==="recording")mediaRec.stop();},12000);
+    }catch(err){
+      recording=false;
+      micBtn.classList.remove("rec");
+      micBtn.textContent="🎙️";
+      setStatus("Microphone permission denied. Please allow mic access or type below.");
+    }
+  }
+
+  function startSpeech(){
+    stopAudio();
+    const SR=window.SpeechRecognition||window.webkitSpeechRecognition;
+    if(!SR){startAudioFallback();return;}
+    let finalText="",interimText="",fallbackTriggered=false;
+    try{
+      recObj=new SR();
+      recObj.lang=vaLang==="ta"?"ta-IN":"en-IN";
+      recObj.interimResults=true;
+      recObj.maxAlternatives=1;
+      recording=true;
+      micBtn.classList.add("rec");
+      micBtn.textContent="⏹";
+      setStatus("Listening ("+(vaLang==="ta"?"Tamil / English":"English")+")… Speak now — words print live");
+      recObj.onresult=ev=>{
+        finalText="";interimText="";
+        for(let i=0;i<ev.results.length;i++){
+          const tr=ev.results[i][0]?.transcript||"";
+          if(ev.results[i].isFinal)finalText+=(finalText?" ":"")+tr;
+          else interimText+=tr;
+        }
+        inputEl.value=(finalText+" "+interimText).trim();
+      };
+      recObj.onerror=ev=>{
+        const errCode=ev&&ev.error;
+        if((errCode==="network"||errCode==="service-not-allowed"||errCode==="audio-capture")&&!fallbackTriggered){
+          fallbackTriggered=true;
+          recording=false;
+          micBtn.classList.remove("rec");
+          micBtn.textContent="🎙️";
+          try{recObj.abort();}catch(e){}
+          startAudioFallback();
+          return;
+        }
+        setStatus("Could not capture speech ("+(errCode||"error")+"). Tap mic again or type below.");
+      };
+      recObj.onend=()=>{
+        if(fallbackTriggered)return;
+        recording=false;
+        micBtn.classList.remove("rec");
+        micBtn.textContent="🎙️";
+        const captured=inputEl.value.trim();
+        if(captured){
+          inputEl.value="";
+          askAssistant({message:captured});
+        }else{
+          setStatus("Ready · Tap the microphone and speak naturally");
+        }
+      };
+      recObj.start();
+    }catch(e){
+      recording=false;
+      micBtn.classList.remove("rec");
+      micBtn.textContent="🎙️";
+      startAudioFallback();
+    }
+  }
+
+  micBtn.addEventListener("click",()=>{
+    if(busy)return;
+    if(recording){
+      if(mediaRec&&mediaRec.state==="recording"){mediaRec.stop();return;}
+      if(recObj){try{recObj.stop();}catch(e){}return;}
+    }
+    startSpeech();
+  });
+  if(sendBtn)sendBtn.addEventListener("click",submitTyped);
+  inputEl.addEventListener("keydown",e=>{if(e.key==="Enter"){e.preventDefault();submitTyped();}});
+  document.querySelectorAll(".va-lang").forEach(b=>b.addEventListener("click",()=>{
+    document.querySelectorAll(".va-lang").forEach(x=>x.classList.remove("on"));
+    b.classList.add("on");
+    vaLang=b.dataset.valang==="en"?"en":"ta";
+    setStatus("Language set to "+(vaLang==="ta"?"தமிழ் / Tanglish":"English")+" · Tap mic to speak");
+  }));
+  document.querySelectorAll(".va-chip").forEach(c=>c.addEventListener("click",()=>{
+    const q=c.dataset.q||c.textContent||"";
+    if(q&&!busy)askAssistant({message:q});
+  }));
+})();
 
 // 3D: card tilt + glare
 const reduce=window.matchMedia("(prefers-reduced-motion: reduce)").matches;
