@@ -3,9 +3,10 @@
 import { useState } from "react";
 import { WhatsAppInbox } from "@/components/admin/WhatsAppInbox";
 import { ReelsAutoPostPanel } from "@/components/admin/ReelsAutoPostPanel";
+import { WhatsAppBulkBroadcastPanel } from "@/components/admin/WhatsAppBulkBroadcastPanel";
 
 export function WhatsAppAdminTabs() {
-  const [tab, setTab] = useState<"whatsapp" | "reels">("whatsapp");
+  const [tab, setTab] = useState<"whatsapp" | "broadcast" | "reels">("whatsapp");
 
   return (
     <div style={{ display: "grid", gap: "16px" }}>
@@ -27,6 +28,13 @@ export function WhatsAppAdminTabs() {
         </button>
         <button
           type="button"
+          className={tab === "broadcast" ? "btn" : "btn outline"}
+          onClick={() => setTab("broadcast")}
+        >
+          📢 24h &amp; 72h CTWA Bulk Broadcast
+        </button>
+        <button
+          type="button"
           className={tab === "reels" ? "btn" : "btn outline"}
           onClick={() => setTab("reels")}
         >
@@ -34,7 +42,13 @@ export function WhatsAppAdminTabs() {
         </button>
       </div>
 
-      {tab === "whatsapp" ? <WhatsAppInbox /> : <ReelsAutoPostPanel />}
+      {tab === "whatsapp" ? (
+        <WhatsAppInbox />
+      ) : tab === "broadcast" ? (
+        <WhatsAppBulkBroadcastPanel />
+      ) : (
+        <ReelsAutoPostPanel />
+      )}
     </div>
   );
 }

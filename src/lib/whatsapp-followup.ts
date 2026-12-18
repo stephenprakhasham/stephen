@@ -1,4 +1,11 @@
-import { sendWhatsAppText } from "@/lib/whatsapp-cloud";
+import {
+  sendWhatsAppAudio,
+  sendWhatsAppImage,
+  sendWhatsAppTemplate,
+  sendWhatsAppText,
+  sendWhatsAppVideoTemplate,
+} from "@/lib/whatsapp-cloud";
+import { synthesizeWhatsAppTamilMp3WithEngine } from "@/lib/audio-mixer";
 import {
   updateLocalChatProfile,
   type WhatsAppChatRecord,
@@ -9,6 +16,7 @@ import {
   normalizePhoneTail,
   rtdbGet,
   rtdbPatch,
+  rtdbSet,
   upsertLeadAndLog,
   type FirebaseOrder,
   type FirebaseProduct,
@@ -18,9 +26,12 @@ import {
 export const HOUR_MS = 3_600_000;
 /** Stop before Meta's strict 24h customer service window closes. */
 export const MAX_LEAD_AGE_MS = 23.5 * HOUR_MS;
+/** Safe 30-min buffer inside Meta's 72h Click-to-WhatsApp Free Entry Point window. */
+export const CTWA_FEP_WINDOW_MS = 71.5 * HOUR_MS;
 /** Minimum gap between automated touches so hourly cron runs stay ~8h apart. */
 export const MIN_TOUCH_COOLDOWN_MS = 7.5 * HOUR_MS;
 const MAX_BATCH = 50;
+const MAX_BROADCAST_BATCH = 250;
 
 const SITE_ORIGIN = process.env.NEXT_PUBLIC_SITE_URL || "https://yagagroup.vercel.app";
 
@@ -30,6 +41,15 @@ export const TOUCH_DELAYS_MS: Record<1 | 2 | 3, number> = {
   2: 16 * HOUR_MS,
   3: 22.5 * HOUR_MS,
 };
+
+/** Day 2 (36h) & Day 3 (60h) ₹0 Meta Free Entry Point template reminders for CTWA Ad leads. */
+export const CTWA_TOUCH_DELAYS_MS: Record<4 | 5, number> = {
+  4: 36 * HOUR_MS,
+  5: 60 * HOUR_MS,
+};
+
+export type CampaignIntent = "hot_deals" | "wholesale" | "digital" | "jewellery" | "mobiles";
+export type BroadcastBucket = "active_24h" | "ctwa_72h_fep" | "reengage_expired";
 
 export interface FollowupCandidate {
   waId: string;
@@ -45,6 +65,26 @@ export interface FollowupCandidate {
   lastCategory?: string;
 }
 
+export interface Ctwa72hCandidate {
+  waId: string;
+  name: string;
+  phone: string;
+  lang: Lang;
+  lastInboundAt: number;
+  adReferralAt: number;
+  ctwaAgeMs: number;
+  ctwaHoursAgo: number;
+  hoursRemaining72h: number;
+  ctwaTouch: number;
+  nextDueTouch: 4 | 5 | null;
+  adSourceId?: string;
+  adHeadline?: string;
+  ctwaClid?: string;
+  campaignIntent: CampaignIntent;
+  lastProductIds?: string[];
+  lastCategory?: string;
+}
+
 export interface AutoReminderPreview {
   now: number;
   active24hNonBuyers: number;
@@ -53,7 +93,53 @@ export interface AutoReminderPreview {
   dueTouch3Count: number;
   dueTotalCount: number;
   completed3Count: number;
+  ctwa72hNonBuyers?: number;
+  dueCtwaTouch4Count?: number;
+  dueCtwaTouch5Count?: number;
+  dueCtwaTotalCount?: number;
+  ctwaTemplatesConfigured?: {
+    day2Configured: boolean;
+    day3Configured: boolean;
+    day2Template: string;
+    day3Template: string;
+    day2Lang: string;
+    day3Lang: string;
+  };
   candidates: FollowupCandidate[];
+  ctwaCandidates?: Ctwa72hCandidate[];
+}
+
+export interface BroadcastAudienceMember {
+  waId: string;
+  name: string;
+  phone: string;
+  lang: Lang;
+  bucket: BroadcastBucket;
+  isBuyer: boolean;
+  isCtwa: boolean;
+  adSourceId?: string;
+  adHeadline?: string;
+  campaignIntent: CampaignIntent;
+  leadTier: "hot" | "warm" | "cold";
+  lastInboundAt: number;
+  hoursSinceInbound: number;
+  adReferralAt?: number;
+  hoursRemaining72h?: number;
+  costLabel: string;
+}
+
+export interface BroadcastPreviewReport {
+  now: number;
+  counts: {
+    active24h: number;
+    ctwa72hFep: number;
+    reengageExpired: number;
+    optedOutExcluded: number;
+    filteredTotal: number;
+  };
+  adSources: Array<{ adSourceId: string; count: number; headline?: string }>;
+  estimatedPaidTemplateCostInr: number;
+  recipients: BroadcastAudienceMember[];
 }
 
 export interface AutoReminderReport {
@@ -228,20 +314,142 @@ async function resolveContext(overrides?: {
     overrides?.products ? Promise.resolve(overrides.products) : fetchActiveProducts(false),
   ]);
   const candidates = collect24hNonBuyerCandidates(chats, buyerTails, now);
-  return { now, products, candidates };
+  return { now, chats, buyerTails, products, candidates };
 }
 
-/** Returns live 24h non-buyer counts broken down by 8h / 16h / 22.5h touch readiness. */
+/** Resolves which division / campaign vertical a WhatsApp lead belongs to. */
+export function resolveCampaignIntent(profile: WhatsAppChatRecord["profile"]): CampaignIntent {
+  if (profile.preferredDivision) return profile.preferredDivision;
+  const signal = [
+    profile.adHeadline,
+    profile.adSourceId,
+    profile.refTag,
+    profile.utmCampaign,
+    profile.lastCategory,
+  ]
+    .filter(Boolean)
+    .join(" ")
+    .toLowerCase();
+
+  if (/\b(diginexus|agency|reel|saas|website|ai\s*bot|digital\s*marketing)\b/.test(signal)) {
+    return "digital";
+  }
+  if (/\b(wholesale|dealer|moq|b2b|shopkeeper|bulk)\b/.test(signal)) {
+    return "wholesale";
+  }
+  if (/\b(jewel|bangle|chain|haram|earring|necklace)\b/.test(signal)) {
+    return "jewellery";
+  }
+  if (/\b(mobile|charger|cable|earbud|neckband|keypad|power\s*bank)\b/.test(signal)) {
+    return "mobiles";
+  }
+  return "hot_deals";
+}
+
+/** Reads configured Meta template names for 24h-72h CTWA Free Entry Point drips. */
+export function getCtwaTemplateConfig() {
+  const day2Template = (process.env.WHATSAPP_CTWA_TEMPLATE_DAY2 || "").trim();
+  const day3Template = (process.env.WHATSAPP_CTWA_TEMPLATE_DAY3 || "").trim();
+  const day2Lang = (process.env.WHATSAPP_CTWA_TEMPLATE_DAY2_LANG || "en").trim() || "en";
+  const day3Lang = (process.env.WHATSAPP_CTWA_TEMPLATE_DAY3_LANG || day2Lang || "en").trim() || "en";
+  return {
+    day2Configured: Boolean(day2Template),
+    day3Configured: Boolean(day3Template),
+    day2Template,
+    day3Template,
+    day2Lang,
+    day3Lang,
+  };
+}
+
+function getNextCtwaDueTouch(
+  ctwaAgeMs: number,
+  currentCtwaTouch: number,
+  lastCtwaSentAt: number | undefined,
+  now: number
+): 4 | 5 | null {
+  if (currentCtwaTouch >= 5) return null;
+  if (currentCtwaTouch >= 4 && lastCtwaSentAt && now - lastCtwaSentAt < MIN_TOUCH_COOLDOWN_MS) {
+    return null;
+  }
+  if (currentCtwaTouch < 4 && ctwaAgeMs >= CTWA_TOUCH_DELAYS_MS[4]) return 4;
+  if (currentCtwaTouch < 5 && ctwaAgeMs >= CTWA_TOUCH_DELAYS_MS[5]) return 5;
+  return null;
+}
+
+/**
+ * Collects non-buyer Meta CTWA Ad leads who are past the 24h free-form window
+ * (>23.5h since lastInboundAt) but still inside Meta's 72h Free Entry Point (<=71.5h since adReferralAt).
+ */
+export function collect72hCtwaCandidates(
+  chats: WhatsAppChatRecord[],
+  buyerTails: Set<string>,
+  now = Date.now()
+): Ctwa72hCandidate[] {
+  const businessTail = normalizePhoneTail(
+    process.env.NEXT_PUBLIC_YAGA_WHATSAPP || "919787608569"
+  );
+  const out: Ctwa72hCandidate[] = [];
+
+  for (const chat of chats) {
+    const { profile } = chat;
+    if (profile.optedOut || profile.botPaused) continue;
+
+    const tail = normalizePhoneTail(profile.phone || profile.waId);
+    if (!tail || tail === businessTail) continue;
+    if (buyerTails.has(tail)) continue;
+
+    const adReferralAt = Number(profile.adReferralAt) || 0;
+    if (!adReferralAt) continue;
+
+    const ctwaAgeMs = now - adReferralAt;
+    if (ctwaAgeMs < 0 || ctwaAgeMs > CTWA_FEP_WINDOW_MS) continue;
+
+    const lastInboundAt = resolveLastInboundTimestamp(chat);
+    // While still inside the initial 24h free-form window, Day-1 touches (1..3) handle the lead.
+    if (lastInboundAt > 0 && now - lastInboundAt <= MAX_LEAD_AGE_MS) continue;
+
+    const ctwaTouch = Math.max(0, Number(profile.ctwaTouch) || 0);
+    const nextDueTouch = getNextCtwaDueTouch(ctwaAgeMs, ctwaTouch, profile.ctwaSentAt, now);
+
+    out.push({
+      waId: profile.waId,
+      name: profile.name || "Friend",
+      phone: profile.phone || profile.waId,
+      lang: profile.lang || "en",
+      lastInboundAt,
+      adReferralAt,
+      ctwaAgeMs,
+      ctwaHoursAgo: Math.round((ctwaAgeMs / HOUR_MS) * 10) / 10,
+      hoursRemaining72h: Math.max(0, Math.round(((CTWA_FEP_WINDOW_MS - ctwaAgeMs) / HOUR_MS) * 10) / 10),
+      ctwaTouch,
+      nextDueTouch,
+      adSourceId: profile.adSourceId,
+      adHeadline: profile.adHeadline,
+      ctwaClid: profile.ctwaClid,
+      campaignIntent: resolveCampaignIntent(profile),
+      lastProductIds: profile.lastProductIds,
+      lastCategory: profile.lastCategory,
+    });
+  }
+
+  return out.sort((a, b) => b.adReferralAt - a.adReferralAt);
+}
+
+/** Returns live 24h non-buyer counts plus 24h-72h CTWA Free Entry Point readiness. */
 export async function preview24hAutoReminders(options?: {
   now?: number;
   chats?: WhatsAppChatRecord[];
   buyerTails?: Set<string>;
   products?: FirebaseProduct[];
 }): Promise<AutoReminderPreview> {
-  const { now, candidates } = await resolveContext(options);
+  const { now, chats, buyerTails, candidates } = await resolveContext(options);
+  const ctwaCandidates = collect72hCtwaCandidates(chats, buyerTails, now);
   const dueTouch1Count = candidates.filter((c) => c.nextDueTouch === 1).length;
   const dueTouch2Count = candidates.filter((c) => c.nextDueTouch === 2).length;
   const dueTouch3Count = candidates.filter((c) => c.nextDueTouch === 3).length;
+  const dueCtwaTouch4Count = ctwaCandidates.filter((c) => c.nextDueTouch === 4).length;
+  const dueCtwaTouch5Count = ctwaCandidates.filter((c) => c.nextDueTouch === 5).length;
 
   return {
     now,
@@ -251,12 +459,18 @@ export async function preview24hAutoReminders(options?: {
     dueTouch3Count,
     dueTotalCount: dueTouch1Count + dueTouch2Count + dueTouch3Count,
     completed3Count: candidates.filter((c) => c.followupTouch >= 3).length,
+    ctwa72hNonBuyers: ctwaCandidates.length,
+    dueCtwaTouch4Count,
+    dueCtwaTouch5Count,
+    dueCtwaTotalCount: dueCtwaTouch4Count + dueCtwaTouch5Count,
+    ctwaTemplatesConfigured: getCtwaTemplateConfig(),
     candidates: candidates.slice(0, MAX_BATCH),
+    ctwaCandidates: ctwaCandidates.slice(0, MAX_BATCH),
   };
 }
 
 function pickFeaturedProductForCandidate(
-  candidate: FollowupCandidate,
+  candidate: { lastProductIds?: string[]; lastCategory?: string },
   products: FirebaseProduct[]
 ): FirebaseProduct | undefined {
   if (!products.length) return undefined;
@@ -270,6 +484,33 @@ function pickFeaturedProductForCandidate(
     if (byCat) return byCat;
   }
   return products[0];
+}
+
+async function recordOutboundFollowup(options: {
+  id: string;
+  waId: string;
+  name: string;
+  text: string;
+  by: "bot" | "human";
+  action: string;
+  profilePatch?: Record<string, unknown>;
+}) {
+  await upsertLeadAndLog(
+    {
+      id: options.id,
+      from: options.waId,
+      senderName: options.name,
+      text: "",
+    },
+    "out",
+    options.text,
+    options.by,
+    options.action
+  );
+  if (options.profilePatch && Object.keys(options.profilePatch).length > 0) {
+    await updateLocalChatProfile(options.waId, options.profilePatch);
+    await rtdbPatch(`whatsapp/chats/${options.waId}/profile`, options.profilePatch);
+  }
 }
 
 /** Sends all due 8h-interval reminders inside the 24h free window automatically. */
@@ -314,21 +555,15 @@ export async function run24hAutoReminders(options: {
       report.sent += 1;
       report.touchCounts[touch] += 1;
       if (!dryRun) {
-        const patch = { followupTouch: touch, followupSentAt: now };
-        await upsertLeadAndLog(
-          {
-            id: `auto_rem_${touch}_${now}`,
-            from: candidate.waId,
-            senderName: candidate.name,
-            text: "",
-          },
-          "out",
+        await recordOutboundFollowup({
+          id: `auto_rem_${touch}_${now}`,
+          waId: candidate.waId,
+          name: candidate.name,
           text,
-          "bot",
-          `auto_reminder_${touch}`
-        );
-        await updateLocalChatProfile(candidate.waId, patch);
-        await rtdbPatch(`whatsapp/chats/${candidate.waId}/profile`, patch);
+          by: "bot",
+          action: `auto_reminder_${touch}`,
+          profilePatch: { followupTouch: touch, followupSentAt: now },
+        });
       }
     } else {
       report.failedCount += 1;
@@ -341,6 +576,671 @@ export async function run24hAutoReminders(options: {
       ok: Boolean(res.ok),
       error: res.reason,
     });
+  }
+
+  return report;
+}
+
+export interface Ctwa72hFollowupReport {
+  ok: boolean;
+  dryRun: boolean;
+  trigger: "cron" | "manual";
+  timestamp: number;
+  attempted: number;
+  sent: number;
+  skippedMissingTemplate: number;
+  failedCount: number;
+  touchCounts: Record<4 | 5, number>;
+  results: Array<{
+    waId: string;
+    name: string;
+    touch: 4 | 5;
+    campaignIntent: CampaignIntent;
+    templateName: string;
+    ok: boolean;
+    costInr: number;
+    error?: string;
+  }>;
+}
+
+/**
+ * Builds campaign-aware template parameters {{1}} Customer Name, {{2}} Offer/Item Focus, {{3}} URL
+ * for 24h-72h Meta Free Entry Point (₹0) Touch 4 (36h) & Touch 5 (60h) follow-ups.
+ */
+export function build72hCtwaTemplateParams(options: {
+  candidate: Ctwa72hCandidate;
+  touch: 4 | 5;
+  featuredProduct?: FirebaseProduct;
+}): {
+  customerName: string;
+  focusOffer: string;
+  destinationUrl: string;
+  bodyParams: string[];
+  previewText: string;
+} {
+  const { candidate, touch, featuredProduct } = options;
+  const customerName =
+    candidate.name && candidate.name !== "WhatsApp Customer" ? candidate.name : "Friend";
+
+  const intentFocusMap: Record<CampaignIntent, { url: string; day2: string; day3: string }> = {
+    digital: {
+      url: `${SITE_ORIGIN}/digital-marketing`,
+      day2: "₹499 AI Promo Reel + 24/7 WhatsApp Sales Bot Live Demo",
+      day3: "YagaDigiNexus Launch Bundle (Reel + Meta Ads + WhatsApp Bot)",
+    },
+    wholesale: {
+      url: `${SITE_ORIGIN}/yagawholesale`,
+      day2: "Factory-Direct Mobile Accessories MOQ Slab & Dealer Rate Sheet",
+      day3: "Wholesale First-Order Bonus & Same-Day Dispatch Offer",
+    },
+    jewellery: {
+      url: `${SITE_ORIGIN}/yaga-hot-deals`,
+      day2: "New Micro-Gold Plated Jewellery Showcase & Live Customer Reviews",
+      day3: "Special Combo Offer on Festive Bangles & Jewellery Sets",
+    },
+    mobiles: {
+      url: `${SITE_ORIGIN}/yagawholesale`,
+      day2: "Fast-Selling Chargers, Earbuds & Neckbands Stock Update",
+      day3: "Dealer Bulk Discount Closing Tonight",
+    },
+    hot_deals: {
+      url: `${SITE_ORIGIN}/yaga-hot-deals`,
+      day2: featuredProduct?.name
+        ? `${featuredProduct.name}${Number(featuredProduct.price) > 0 ? ` (₹${Number(featuredProduct.price).toLocaleString("en-IN")})` : ""}`
+        : "Today's Trending Yaga Mart Hot Deals",
+      day3: "72h Special Ad Offer Ending Soon (Free Tamil Voice Support + COD)",
+    },
+  };
+
+  const focus = intentFocusMap[candidate.campaignIntent];
+  const focusOffer = touch === 4 ? focus.day2 : focus.day3;
+  const destinationUrl = focus.url;
+  const bodyParams = [customerName, focusOffer, destinationUrl];
+  const previewText =
+    `[CTWA 72h ₹0 Template Touch ${touch} @ ${touch === 4 ? "36h" : "60h"}] ` +
+    `Hi ${customerName} — ${focusOffer}. Check: ${destinationUrl}`;
+
+  return { customerName, focusOffer, destinationUrl, bodyParams, previewText };
+}
+
+/**
+ * Runs Day 2 (36h) & Day 3 (60h) CTWA 72h Free Entry Point (₹0) template follow-ups.
+ * Never sends plain free-form text outside 24h from lastInboundAt so error #131047 never occurs.
+ */
+export async function run72hCtwaFollowups(options: {
+  trigger?: "cron" | "manual";
+  dryRun?: boolean;
+  now?: number;
+  chats?: WhatsAppChatRecord[];
+  buyerTails?: Set<string>;
+  products?: FirebaseProduct[];
+  day2TemplateOverride?: string;
+  day3TemplateOverride?: string;
+  languageCodeOverride?: string;
+} = {}): Promise<Ctwa72hFollowupReport> {
+  const trigger = options.trigger || "manual";
+  const dryRun = Boolean(options.dryRun);
+  const { now, chats, buyerTails, products } = await resolveContext(options);
+  const candidates = collect72hCtwaCandidates(chats, buyerTails, now);
+  const due = candidates.filter((c) => c.nextDueTouch !== null).slice(0, MAX_BATCH);
+  const cfg = getCtwaTemplateConfig();
+
+  const report: Ctwa72hFollowupReport = {
+    ok: true,
+    dryRun,
+    trigger,
+    timestamp: now,
+    attempted: 0,
+    sent: 0,
+    skippedMissingTemplate: 0,
+    failedCount: 0,
+    touchCounts: { 4: 0, 5: 0 },
+    results: [],
+  };
+
+  for (const candidate of due) {
+    const touch = candidate.nextDueTouch!;
+    const templateName =
+      touch === 4
+        ? (options.day2TemplateOverride ?? cfg.day2Template).trim()
+        : (options.day3TemplateOverride ?? cfg.day3Template).trim();
+    const langCode = (
+      options.languageCodeOverride ?? (touch === 4 ? cfg.day2Lang : cfg.day3Lang)
+    ).trim() || "en";
+
+    const featured = pickFeaturedProductForCandidate(candidate, products);
+    const payload = build72hCtwaTemplateParams({
+      candidate,
+      touch,
+      featuredProduct: featured,
+    });
+    report.attempted += 1;
+
+    if (!templateName && !dryRun) {
+      report.skippedMissingTemplate += 1;
+      report.failedCount += 1;
+      report.results.push({
+        waId: candidate.waId,
+        name: candidate.name,
+        touch,
+        campaignIntent: candidate.campaignIntent,
+        templateName: "",
+        ok: false,
+        costInr: 0,
+        error: `Missing ${touch === 4 ? "WHATSAPP_CTWA_TEMPLATE_DAY2" : "WHATSAPP_CTWA_TEMPLATE_DAY3"} Meta-approved template`,
+      });
+      continue;
+    }
+
+    const effectiveTemplate =
+      templateName || (touch === 4 ? "yaga_ctwa_day2_showcase" : "yaga_ctwa_day3_final_offer");
+    const res = await sendWhatsAppTemplate(
+      candidate.waId,
+      effectiveTemplate,
+      langCode,
+      payload.bodyParams,
+      dryRun
+    );
+
+    if (res.ok) {
+      report.sent += 1;
+      report.touchCounts[touch] += 1;
+      if (!dryRun) {
+        await recordOutboundFollowup({
+          id: `ctwa_fep_${touch}_${now}`,
+          waId: candidate.waId,
+          name: candidate.name,
+          text: payload.previewText,
+          by: "bot",
+          action: `auto_ctwa_touch_${touch}`,
+          profilePatch: { ctwaTouch: touch, ctwaSentAt: now },
+        });
+      }
+    } else {
+      report.failedCount += 1;
+    }
+
+    report.results.push({
+      waId: candidate.waId,
+      name: candidate.name,
+      touch,
+      campaignIntent: candidate.campaignIntent,
+      templateName: effectiveTemplate,
+      ok: Boolean(res.ok),
+      costInr: 0,
+      error: res.reason,
+    });
+  }
+
+  return report;
+}
+
+export interface BroadcastFilterOptions {
+  buckets?: BroadcastBucket[];
+  onlyNonBuyers?: boolean;
+  onlyCtwaLeads?: boolean;
+  division?: CampaignIntent | "all";
+  leadTier?: "all" | "hot" | "warm" | "cold";
+  adSourceId?: string;
+  search?: string;
+  maxRecipients?: number;
+}
+
+/**
+ * Classifies every non-opted-out chat into one of 3 Meta WhatsApp windows:
+ * 1) active_24h: <=23.5h since customer's last inbound message (Free-form Text/Photo/Voice; 1,000/mo free, then ₹0.1150)
+ * 2) ctwa_72h_fep: >23.5h since lastInboundAt, <=71.5h since CTWA adReferralAt (₹0 via Approved Meta Template)
+ * 3) reengage_expired: >23.5h since lastInboundAt & outside 72h CTWA FEP (Paid Template; replies move into Bucket 1)
+ */
+export function classifyBroadcastAudience(
+  chats: WhatsAppChatRecord[],
+  buyerTails: Set<string>,
+  now = Date.now()
+): { members: BroadcastAudienceMember[]; optedOutExcluded: number } {
+  const businessTail = normalizePhoneTail(
+    process.env.NEXT_PUBLIC_YAGA_WHATSAPP || "919787608569"
+  );
+  const members: BroadcastAudienceMember[] = [];
+  let optedOutExcluded = 0;
+
+  for (const chat of chats) {
+    const { profile } = chat;
+    if (profile.optedOut) {
+      optedOutExcluded += 1;
+      continue;
+    }
+    const tail = normalizePhoneTail(profile.phone || profile.waId);
+    if (!tail || tail === businessTail) continue;
+
+    const lastInboundAt = resolveLastInboundTimestamp(chat);
+    if (!lastInboundAt) continue;
+
+    const inboundAgeMs = now - lastInboundAt;
+    const adReferralAt = Number(profile.adReferralAt) || 0;
+    const ctwaAgeMs = adReferralAt > 0 ? now - adReferralAt : -1;
+    const inside24h = inboundAgeMs >= 0 && inboundAgeMs <= MAX_LEAD_AGE_MS;
+    const insideCtwa72h = adReferralAt > 0 && ctwaAgeMs >= 0 && ctwaAgeMs <= CTWA_FEP_WINDOW_MS;
+    const isBuyer = buyerTails.has(tail);
+    const isCtwa = Boolean(adReferralAt > 0 || profile.ctwaClid || profile.adSourceId);
+
+    let bucket: BroadcastBucket;
+    let costLabel: string;
+    if (inside24h) {
+      bucket = "active_24h";
+      costLabel = insideCtwa72h
+        ? "₹0 (CTWA 72h + 24h Free-form)"
+        : "₹0 (1,000/mo Service Tier, then ₹0.115)";
+    } else if (insideCtwa72h) {
+      bucket = "ctwa_72h_fep";
+      costLabel = "₹0 (72h CTWA Free Entry Point Template)";
+    } else {
+      bucket = "reengage_expired";
+      costLabel = "Paid Template (~₹0.863 Marketing / ₹0.115 Utility)";
+    }
+
+    members.push({
+      waId: profile.waId,
+      name: profile.name || "Friend",
+      phone: profile.phone || profile.waId,
+      lang: profile.lang || "en",
+      bucket,
+      isBuyer,
+      isCtwa,
+      adSourceId: profile.adSourceId,
+      adHeadline: profile.adHeadline,
+      campaignIntent: resolveCampaignIntent(profile),
+      leadTier: profile.leadTier || (isCtwa ? "warm" : "cold"),
+      lastInboundAt,
+      hoursSinceInbound: Math.max(0, Math.round((inboundAgeMs / HOUR_MS) * 10) / 10),
+      ...(adReferralAt > 0 ? { adReferralAt } : {}),
+      ...(insideCtwa72h
+        ? { hoursRemaining72h: Math.max(0, Math.round(((CTWA_FEP_WINDOW_MS - ctwaAgeMs) / HOUR_MS) * 10) / 10) }
+        : {}),
+      costLabel,
+    });
+  }
+
+  members.sort((a, b) => b.lastInboundAt - a.lastInboundAt);
+  return { members, optedOutExcluded };
+}
+
+/** Filters classified broadcast members by bucket, division, buyer status, CTWA ad source, tier, or search query. */
+export function filterBroadcastRecipients(
+  members: BroadcastAudienceMember[],
+  filter: BroadcastFilterOptions = {}
+): BroadcastAudienceMember[] {
+  const buckets = new Set<BroadcastBucket>(
+    filter.buckets?.length ? filter.buckets : ["active_24h", "ctwa_72h_fep"]
+  );
+  const adFilter = (filter.adSourceId || "").trim();
+  const q = (filter.search || "").trim().toLowerCase();
+  const cap = Math.min(MAX_BROADCAST_BATCH, Math.max(1, Number(filter.maxRecipients) || 100));
+
+  return members
+    .filter((m) => {
+      if (!buckets.has(m.bucket)) return false;
+      if (filter.onlyNonBuyers && m.isBuyer) return false;
+      if (filter.onlyCtwaLeads && !m.isCtwa) return false;
+      if (filter.division && filter.division !== "all" && m.campaignIntent !== filter.division) {
+        return false;
+      }
+      if (filter.leadTier && filter.leadTier !== "all" && m.leadTier !== filter.leadTier) {
+        return false;
+      }
+      if (adFilter && (m.adSourceId || "") !== adFilter) return false;
+      if (q) {
+        const hay = `${m.name} ${m.waId} ${m.phone} ${m.adHeadline || ""} ${m.adSourceId || ""}`.toLowerCase();
+        if (!hay.includes(q)) return false;
+      }
+      return true;
+    })
+    .slice(0, cap);
+}
+
+/** Previews live 3-bucket broadcast counts and filtered recipients with estimated Meta fee. */
+export async function previewBulkBroadcast(
+  options: BroadcastFilterOptions & {
+    now?: number;
+    chats?: WhatsAppChatRecord[];
+    buyerTails?: Set<string>;
+    templateCategory?: "marketing" | "utility";
+  } = {}
+): Promise<BroadcastPreviewReport> {
+  const now = options.now ?? Date.now();
+  const [chats, buyerTails] = await Promise.all([
+    options.chats ? Promise.resolve(options.chats) : listWhatsAppConversations(),
+    options.buyerTails ? Promise.resolve(options.buyerTails) : fetchBuyerPhoneTails(),
+  ]);
+  const { members, optedOutExcluded } = classifyBroadcastAudience(chats, buyerTails, now);
+  const recipients = filterBroadcastRecipients(members, options);
+
+  const adMap = new Map<string, { adSourceId: string; count: number; headline?: string }>();
+  for (const m of members) {
+    if (!m.adSourceId) continue;
+    const prev = adMap.get(m.adSourceId);
+    if (prev) {
+      prev.count += 1;
+      if (!prev.headline && m.adHeadline) prev.headline = m.adHeadline;
+    } else {
+      adMap.set(m.adSourceId, { adSourceId: m.adSourceId, count: 1, headline: m.adHeadline });
+    }
+  }
+
+  const paidUnitCost = options.templateCategory === "utility" ? 0.115 : 0.8631;
+  const expiredSelectedCount = recipients.filter((r) => r.bucket === "reengage_expired").length;
+
+  return {
+    now,
+    counts: {
+      active24h: members.filter((m) => m.bucket === "active_24h").length,
+      ctwa72hFep: members.filter((m) => m.bucket === "ctwa_72h_fep").length,
+      reengageExpired: members.filter((m) => m.bucket === "reengage_expired").length,
+      optedOutExcluded,
+      filteredTotal: recipients.length,
+    },
+    adSources: Array.from(adMap.values()).sort((a, b) => b.count - a.count),
+    estimatedPaidTemplateCostInr: Math.round(expiredSelectedCount * paidUnitCost * 100) / 100,
+    recipients,
+  };
+}
+
+function personalizeBroadcastCopy(template: string, recipient: BroadcastAudienceMember): string {
+  const friendlyName =
+    recipient.name && recipient.name !== "WhatsApp Customer" ? recipient.name : "Friend";
+  const body = template
+    .replace(/\{\{\s*name\s*\}\}/gi, friendlyName)
+    .replace(/\{\s*name\s*\}/gi, friendlyName)
+    .trim();
+  if (/reply\s*\*?stop\*?|நிறுத்த|STOP/i.test(body)) return body;
+  const footer =
+    recipient.lang === "ta"
+      ? "_நிறுத்த *STOP* என அனுப்பவும்_"
+      : "_Reply *STOP* anytime to unsubscribe_";
+  return `${body}\n\n${footer}`;
+}
+
+export interface HybridBroadcastRunOptions extends BroadcastFilterOptions {
+  /** Custom free-form copy sent directly to Bucket 1 (0-24h Active Service Window) contacts. */
+  freeFormText?: string;
+  /** Optional public image URL sent before text for Bucket 1 contacts. */
+  imageUrl?: string;
+  /** Optional Tamil voice script synthesized once as an MP3 voice note for Bucket 1 contacts. */
+  voiceText?: string;
+  /** Meta-approved template name for Bucket 2 (24-72h CTWA ₹0) & Bucket 3 (72h+ Re-engage). */
+  templateName?: string;
+  templateLanguage?: string;
+  /** Optional comma/array parameters ({{1}}, {{2}}...). Use {{name}} to substitute customer name. */
+  templateBodyParams?: string[];
+  /** Optional uploaded Meta video mediaId if the chosen template has a VIDEO header. */
+  templateVideoMediaId?: string;
+  templateCategory?: "marketing" | "utility";
+  dryRun?: boolean;
+  now?: number;
+  chats?: WhatsAppChatRecord[];
+  buyerTails?: Set<string>;
+}
+
+export interface HybridBroadcastResult {
+  ok: boolean;
+  broadcastId: string;
+  dryRun: boolean;
+  timestamp: number;
+  attempted: number;
+  sent: number;
+  failedCount: number;
+  skippedNoTemplate: number;
+  bucketStats: {
+    active24hSent: number;
+    ctwa72hFepSent: number;
+    reengageSent: number;
+  };
+  voiceEngineUsed?: string;
+  estimatedPaidCostInr: number;
+  results: Array<{
+    waId: string;
+    name: string;
+    bucket: BroadcastBucket;
+    mode: "free_form_24h" | "template_72h_fep" | "template_paid";
+    ok: boolean;
+    error?: string;
+  }>;
+}
+
+/**
+ * Hybrid Smart-Router Bulk Broadcaster:
+ * - Bucket 1 (active_24h): sends free-form text (+ optional image + Tamil voice note) under Service Free Tier.
+ * - Bucket 2 (ctwa_72h_fep): sends Meta-approved template under ₹0 CTWA 72h Free Entry Point.
+ * - Bucket 3 (reengage_expired): sends Meta-approved template (paid per delivered msg; replies unlock Bucket 1).
+ */
+export async function runHybridBulkBroadcast(
+  options: HybridBroadcastRunOptions
+): Promise<HybridBroadcastResult> {
+  const dryRun = Boolean(options.dryRun);
+  const preview = await previewBulkBroadcast(options);
+  const recipients = preview.recipients;
+  const now = preview.now;
+  const broadcastId = `bc_${now}_${Math.random().toString(36).slice(2, 6)}`;
+
+  const cfg = getCtwaTemplateConfig();
+  const resolvedTplName = (options.templateName || cfg.day2Template || "").trim();
+  const resolvedTplLang = (options.templateLanguage || cfg.day2Lang || "en").trim() || "en";
+  const freeFormCopy = (options.freeFormText || "").trim();
+  const voiceScript = (options.voiceText || "").trim();
+  const imageUrl = (options.imageUrl || "").trim();
+
+  // Synthesize Tamil MP3 voice note once and reuse across all Bucket 1 contacts.
+  let cachedVoiceBuffer: Buffer | null = null;
+  let voiceEngineUsed: string | undefined;
+  if (voiceScript && recipients.some((r) => r.bucket === "active_24h") && !dryRun) {
+    try {
+      const synth = await synthesizeWhatsAppTamilMp3WithEngine(voiceScript, {
+        speakingRate: 1.03,
+        skipRemainingEnglish: true,
+      });
+      if (synth.buffer) {
+        cachedVoiceBuffer = synth.buffer;
+        voiceEngineUsed = synth.engine;
+      }
+    } catch {
+      cachedVoiceBuffer = null;
+    }
+  } else if (voiceScript && dryRun) {
+    voiceEngineUsed = "dry_run_tts";
+  }
+
+  const report: HybridBroadcastResult = {
+    ok: true,
+    broadcastId,
+    dryRun,
+    timestamp: now,
+    attempted: 0,
+    sent: 0,
+    failedCount: 0,
+    skippedNoTemplate: 0,
+    bucketStats: {
+      active24hSent: 0,
+      ctwa72hFepSent: 0,
+      reengageSent: 0,
+    },
+    ...(voiceEngineUsed ? { voiceEngineUsed } : {}),
+    estimatedPaidCostInr: 0,
+    results: [],
+  };
+
+  for (const recipient of recipients) {
+    report.attempted += 1;
+
+    if (recipient.bucket === "active_24h") {
+      if (!freeFormCopy && !imageUrl && !voiceScript) {
+        report.failedCount += 1;
+        report.results.push({
+          waId: recipient.waId,
+          name: recipient.name,
+          bucket: recipient.bucket,
+          mode: "free_form_24h",
+          ok: false,
+          error: "Enter broadcast message text, image URL, or Tamil voice script for 24h recipients.",
+        });
+        continue;
+      }
+
+      let primaryOk = true;
+      let errMsg: string | undefined;
+      let loggedSummary = "";
+
+      if (imageUrl) {
+        const caption = freeFormCopy ? personalizeBroadcastCopy(freeFormCopy, recipient).slice(0, 1024) : undefined;
+        const imgRes = await sendWhatsAppImage(recipient.waId, imageUrl, caption, dryRun);
+        if (!imgRes.ok) {
+          primaryOk = false;
+          errMsg = imgRes.reason;
+        } else {
+          loggedSummary = caption || `[Broadcast Image] ${imageUrl}`;
+        }
+      } else if (freeFormCopy) {
+        const text = personalizeBroadcastCopy(freeFormCopy, recipient);
+        const txtRes = await sendWhatsAppText(recipient.waId, text, dryRun);
+        if (!txtRes.ok) {
+          primaryOk = false;
+          errMsg = txtRes.reason;
+        } else {
+          loggedSummary = text;
+        }
+      }
+
+      if (voiceScript && (dryRun || cachedVoiceBuffer)) {
+        const audioRes = cachedVoiceBuffer
+          ? await sendWhatsAppAudio(recipient.waId, cachedVoiceBuffer, dryRun)
+          : { ok: true };
+        if (!audioRes.ok) {
+          primaryOk = false;
+          errMsg = errMsg || ("reason" in audioRes ? audioRes.reason : "Voice note send failed");
+        } else if (!loggedSummary) {
+          loggedSummary = `[🎙️ Voice Broadcast] ${voiceScript}`;
+        }
+      }
+
+      if (primaryOk) {
+        report.sent += 1;
+        report.bucketStats.active24hSent += 1;
+        if (!dryRun && loggedSummary) {
+          await recordOutboundFollowup({
+            id: `${broadcastId}_${recipient.waId}`,
+            waId: recipient.waId,
+            name: recipient.name,
+            text: loggedSummary,
+            by: "human",
+            action: "bulk_broadcast_24h",
+          });
+        }
+      } else {
+        report.failedCount += 1;
+      }
+
+      report.results.push({
+        waId: recipient.waId,
+        name: recipient.name,
+        bucket: recipient.bucket,
+        mode: "free_form_24h",
+        ok: primaryOk,
+        error: errMsg,
+      });
+    } else {
+      const mode = recipient.bucket === "ctwa_72h_fep" ? "template_72h_fep" : "template_paid";
+      if (!resolvedTplName && !dryRun) {
+        report.skippedNoTemplate += 1;
+        report.failedCount += 1;
+        report.results.push({
+          waId: recipient.waId,
+          name: recipient.name,
+          bucket: recipient.bucket,
+          mode,
+          ok: false,
+          error: "Approved Meta template name required for >24h recipients (prevents error #131047).",
+        });
+        continue;
+      }
+
+      const tplName = resolvedTplName || "yaga_ctwa_day2_showcase";
+      const friendlyName =
+        recipient.name && recipient.name !== "WhatsApp Customer" ? recipient.name : "Friend";
+      const resolvedParams = (options.templateBodyParams || []).map((p) =>
+        p.replace(/\{\{\s*name\s*\}\}|\{\s*name\s*\}/gi, friendlyName)
+      );
+
+      const tplRes = options.templateVideoMediaId
+        ? await sendWhatsAppVideoTemplate(
+            recipient.waId,
+            tplName,
+            resolvedTplLang,
+            options.templateVideoMediaId,
+            resolvedParams,
+            dryRun
+          )
+        : await sendWhatsAppTemplate(
+            recipient.waId,
+            tplName,
+            resolvedTplLang,
+            resolvedParams,
+            dryRun
+          );
+
+      if (tplRes.ok) {
+        report.sent += 1;
+        if (recipient.bucket === "ctwa_72h_fep") {
+          report.bucketStats.ctwa72hFepSent += 1;
+        } else {
+          report.bucketStats.reengageSent += 1;
+          report.estimatedPaidCostInr += options.templateCategory === "utility" ? 0.115 : 0.8631;
+        }
+        if (!dryRun) {
+          await recordOutboundFollowup({
+            id: `${broadcastId}_${recipient.waId}`,
+            waId: recipient.waId,
+            name: recipient.name,
+            text: `[Template: ${tplName}] ${resolvedParams.join(" | ")}`.trim(),
+            by: "human",
+            action:
+              recipient.bucket === "ctwa_72h_fep"
+                ? "bulk_broadcast_72h_fep"
+                : "bulk_broadcast_reengage",
+          });
+        }
+      } else {
+        report.failedCount += 1;
+      }
+
+      report.results.push({
+        waId: recipient.waId,
+        name: recipient.name,
+        bucket: recipient.bucket,
+        mode,
+        ok: Boolean(tplRes.ok),
+        error: tplRes.reason,
+      });
+    }
+
+    if (!dryRun && recipients.length > 5) {
+      await new Promise((r) => setTimeout(r, 120));
+    }
+  }
+
+  report.estimatedPaidCostInr = Math.round(report.estimatedPaidCostInr * 100) / 100;
+
+  if (!dryRun) {
+    await rtdbSet(`whatsapp/broadcasts/${broadcastId}`, {
+      broadcastId,
+      timestamp: now,
+      attempted: report.attempted,
+      sent: report.sent,
+      failedCount: report.failedCount,
+      bucketStats: report.bucketStats,
+      estimatedPaidCostInr: report.estimatedPaidCostInr,
+      templateName: resolvedTplName || null,
+      hadFreeForm: Boolean(freeFormCopy),
+      hadVoiceNote: Boolean(voiceScript),
+      hadImage: Boolean(imageUrl),
+    }).catch(() => {});
   }
 
   return report;

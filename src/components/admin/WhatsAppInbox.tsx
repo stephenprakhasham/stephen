@@ -45,6 +45,8 @@ interface ReminderPreviewData {
   dueTouch3Count: number;
   dueTotalCount: number;
   completed3Count: number;
+  ctwa72hNonBuyers?: number;
+  dueCtwaTotalCount?: number;
 }
 
 interface BotRuleItem {
@@ -392,6 +394,9 @@ export function WhatsAppInbox() {
               </span>
               <span style={{ padding: "3px 8px", borderRadius: "999px", background: "#f3f4f6", color: "#374151", fontWeight: 600 }}>
                 Completed 3/3: {reminderPreview.completed3Count}
+              </span>
+              <span style={{ padding: "3px 8px", borderRadius: "999px", background: "#dbeafe", color: "#1d4ed8", fontWeight: 600 }}>
+                72h CTWA FEP: {reminderPreview.ctwa72hNonBuyers ?? 0} (36h/60h Due: {reminderPreview.dueCtwaTotalCount ?? 0})
               </span>
             </div>
           </div>

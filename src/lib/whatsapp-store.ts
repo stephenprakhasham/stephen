@@ -41,6 +41,9 @@ export interface WhatsAppChatProfile {
   /** Smart 3-touch 7-day non-buyer follow-up tracking (0..3). */
   followupTouch?: number;
   followupSentAt?: number;
+  /** CTWA 72h Free Entry Point follow-up tracking (Day 2 = 4 @ 36h, Day 3 = 5 @ 60h). */
+  ctwaTouch?: number;
+  ctwaSentAt?: number;
   /** Timestamp of the most recent Urgent / Instant reminder sent by an admin. */
   urgentSentAt?: number;
   /** Last product IDs and category shown to this customer for follow-up context & reminders. */

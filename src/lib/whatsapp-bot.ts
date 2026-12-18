@@ -1304,6 +1304,8 @@ function mergeRemoteProfileFields(
     "adReferralAt",
     "followupTouch",
     "followupSentAt",
+    "ctwaTouch",
+    "ctwaSentAt",
     "urgentSentAt",
   ] as const;
   for (const field of numericFields) {

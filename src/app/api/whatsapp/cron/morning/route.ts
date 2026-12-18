@@ -1,6 +1,9 @@
 import { NextRequest, NextResponse } from "next/server";
 import { requireWhatsAppAdmin } from "@/lib/whatsapp-auth";
-import { run24hAutoReminders } from "@/lib/whatsapp-followup";
+import {
+  run24hAutoReminders,
+  run72hCtwaFollowups,
+} from "@/lib/whatsapp-followup";
 import { runReelsSlotWatchdog } from "@/lib/social-reels";
 
 export const runtime = "nodejs";
@@ -14,8 +17,8 @@ function isAuthorizedCron(req: NextRequest): boolean {
 
 /**
  * Hourly trigger (Vercel Cron or external cron-job.org / GitHub Action) that sends
- * due 24h free-window reminders spaced at 8h / 16h / 22.5h intervals and runs the
- * Daily Reels Auto-Recovery Watchdog for missed 6 AM / 4 PM slots.
+ * due 24h free-window reminders (8h / 16h / 22.5h), runs Day 2/3 CTWA 72h FEP template
+ * follow-ups (36h / 60h), and triggers the Daily Reels Auto-Recovery Watchdog.
  */
 export async function GET(req: NextRequest) {
   if (!isAuthorizedCron(req)) {
@@ -27,11 +30,27 @@ export async function GET(req: NextRequest) {
   }
 
   const dryRun = req.nextUrl.searchParams.get("dryRun") === "1";
-  const [report, reelsWatchdog] = await Promise.all([
+  const [report, ctwa72hReport, reelsWatchdog] = await Promise.all([
     run24hAutoReminders({
       trigger: "cron",
       dryRun,
     }),
+    run72hCtwaFollowups({
+      trigger: "cron",
+      dryRun,
+    }).catch((err) => ({
+      ok: false,
+      dryRun,
+      trigger: "cron" as const,
+      timestamp: Date.now(),
+      attempted: 0,
+      sent: 0,
+      skippedMissingTemplate: 0,
+      failedCount: 0,
+      touchCounts: { 4: 0, 5: 0 },
+      results: [],
+      error: err instanceof Error ? err.message : "CTWA 72h follow-up error",
+    })),
     runReelsSlotWatchdog({ dryRun }).catch((err) => ({
       checked: false,
       action: "dispatch_failed",
@@ -39,5 +58,5 @@ export async function GET(req: NextRequest) {
     })),
   ]);
 
-  return NextResponse.json({ ...report, reelsWatchdog });
+  return NextResponse.json({ ...report, ctwa72hReport, reelsWatchdog });
 }

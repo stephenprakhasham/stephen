@@ -9,14 +9,21 @@ import {
   handleIncomingWhatsAppMessage,
   listBotRules,
   listWhatsAppConversations,
+  rtdbGet,
   sendHumanWhatsAppReply,
   setWhatsAppBotPaused,
   setWhatsAppOptOut,
   updateBotRule,
 } from "@/lib/whatsapp-bot";
 import {
+  getCtwaTemplateConfig,
   preview24hAutoReminders,
+  previewBulkBroadcast,
   run24hAutoReminders,
+  run72hCtwaFollowups,
+  runHybridBulkBroadcast,
+  type BroadcastBucket,
+  type CampaignIntent,
 } from "@/lib/whatsapp-followup";
 
 export const runtime = "nodejs";
@@ -92,6 +99,9 @@ export async function POST(req: Request) {
       | "simulate"
       | "preview_24h_reminders"
       | "run_24h_reminders"
+      | "run_72h_ctwa"
+      | "preview_bulk_broadcast"
+      | "run_bulk_broadcast"
       | "add_rule"
       | "update_rule"
       | "delete_rule";
@@ -107,6 +117,23 @@ export async function POST(req: Request) {
     templateName?: string;
     languageCode?: string;
     bodyParams?: string[];
+    buckets?: BroadcastBucket[];
+    onlyNonBuyers?: boolean;
+    onlyCtwaLeads?: boolean;
+    division?: CampaignIntent | "all";
+    leadTier?: "all" | "hot" | "warm" | "cold";
+    adSourceId?: string;
+    search?: string;
+    maxRecipients?: number;
+    freeFormText?: string;
+    imageUrl?: string;
+    voiceText?: string;
+    templateLanguage?: string;
+    templateBodyParams?: string[];
+    templateVideoMediaId?: string;
+    templateCategory?: "marketing" | "utility";
+    day2TemplateOverride?: string;
+    day3TemplateOverride?: string;
   } | null;
 
   if (!body?.action) {
@@ -281,6 +308,69 @@ export async function POST(req: Request) {
   if (body.action === "run_24h_reminders") {
     const report = await run24hAutoReminders({
       trigger: "manual",
+      dryRun: body.dryRun === true,
+    });
+    return NextResponse.json({ ok: true, report });
+  }
+
+  if (body.action === "run_72h_ctwa") {
+    const report = await run72hCtwaFollowups({
+      trigger: "manual",
+      dryRun: body.dryRun === true,
+      day2TemplateOverride: body.day2TemplateOverride,
+      day3TemplateOverride: body.day3TemplateOverride,
+      languageCodeOverride: body.languageCode,
+    });
+    return NextResponse.json({ ok: true, report });
+  }
+
+  if (body.action === "preview_bulk_broadcast") {
+    const [preview, historyMap, reminderPreview] = await Promise.all([
+      previewBulkBroadcast({
+        buckets: body.buckets,
+        onlyNonBuyers: body.onlyNonBuyers,
+        onlyCtwaLeads: body.onlyCtwaLeads,
+        division: body.division,
+        leadTier: body.leadTier,
+        adSourceId: body.adSourceId,
+        search: body.search,
+        maxRecipients: body.maxRecipients,
+        templateCategory: body.templateCategory,
+      }),
+      rtdbGet<Record<string, Record<string, unknown>>>("whatsapp/broadcasts").catch(() => null),
+      preview24hAutoReminders().catch(() => null),
+    ]);
+    const history = Object.values(historyMap || {})
+      .filter(Boolean)
+      .sort((a, b) => Number(b.timestamp || 0) - Number(a.timestamp || 0))
+      .slice(0, 12);
+    return NextResponse.json({
+      ok: true,
+      preview,
+      ctwaTemplates: getCtwaTemplateConfig(),
+      reminderPreview,
+      history,
+    });
+  }
+
+  if (body.action === "run_bulk_broadcast") {
+    const report = await runHybridBulkBroadcast({
+      buckets: body.buckets,
+      onlyNonBuyers: body.onlyNonBuyers,
+      onlyCtwaLeads: body.onlyCtwaLeads,
+      division: body.division,
+      leadTier: body.leadTier,
+      adSourceId: body.adSourceId,
+      search: body.search,
+      maxRecipients: body.maxRecipients,
+      freeFormText: body.freeFormText,
+      imageUrl: body.imageUrl,
+      voiceText: body.voiceText,
+      templateName: body.templateName,
+      templateLanguage: body.templateLanguage || body.languageCode,
+      templateBodyParams: body.templateBodyParams,
+      templateVideoMediaId: body.templateVideoMediaId,
+      templateCategory: body.templateCategory,
       dryRun: body.dryRun === true,
     });
     return NextResponse.json({ ok: true, report });

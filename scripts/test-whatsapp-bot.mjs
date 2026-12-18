@@ -1855,6 +1855,170 @@ async function testOwnerBusinessReports(bot) {
   );
 }
 
+async function testCtwa72hAndHybridBroadcast(followup) {
+  console.log("\n[18] 72h CTWA Free Entry Point Drip & Hybrid 3-Bucket Bulk Broadcast");
+  const now = 1_775_000_000_000;
+  const HOUR = 3_600_000;
+  const chats = [
+    // Bucket 1: replied recently (4h ago) even though original Ad referral was 90h ago!
+    {
+      profile: {
+        waId: "919111111001",
+        name: "Karthik Replied",
+        phone: "919111111001",
+        botPaused: false,
+        updatedAt: now - 4 * HOUR,
+        lastInboundAt: now - 4 * HOUR,
+        adReferralAt: now - 90 * HOUR,
+        adSourceId: "ad_reel_01",
+        adHeadline: "YagaDigiNexus ₹499 AI Reel",
+        lang: "ta",
+      },
+      messages: [],
+    },
+    // Bucket 2 (Due Touch 4 @ 36h): CTWA Ad 40h ago, past 24h inbound
+    {
+      profile: {
+        waId: "919111111002",
+        name: "Priya Day2",
+        phone: "919111111002",
+        botPaused: false,
+        updatedAt: now - 40 * HOUR,
+        lastInboundAt: now - 40 * HOUR,
+        adReferralAt: now - 40 * HOUR,
+        adSourceId: "ad_hot_02",
+        adHeadline: "Christmas Star Combo",
+        ctwaClid: "clid_40h",
+        lang: "ta",
+      },
+      messages: [],
+    },
+    // Bucket 2 (Due Touch 5 @ 60h): CTWA Ad 63h ago, completed Touch 4
+    {
+      profile: {
+        waId: "919111111003",
+        name: "Suresh Day3",
+        phone: "919111111003",
+        botPaused: false,
+        updatedAt: now - 63 * HOUR,
+        lastInboundAt: now - 63 * HOUR,
+        adReferralAt: now - 63 * HOUR,
+        adSourceId: "ad_ws_03",
+        adHeadline: "Wholesale Bulk Chargers",
+        preferredDivision: "wholesale",
+        ctwaTouch: 4,
+        ctwaSentAt: now - 25 * HOUR,
+        ctwaClid: "clid_63h",
+        lang: "en",
+      },
+      messages: [],
+    },
+    // Bucket 3: Expired (>72h & >24h)
+    {
+      profile: {
+        waId: "919111111004",
+        name: "Meena Old",
+        phone: "919111111004",
+        botPaused: false,
+        updatedAt: now - 100 * HOUR,
+        lastInboundAt: now - 100 * HOUR,
+        lang: "ta",
+      },
+      messages: [],
+    },
+    // Opted-out contact must always be excluded
+    {
+      profile: {
+        waId: "919111111005",
+        name: "Opted Out User",
+        phone: "919111111005",
+        botPaused: false,
+        optedOut: true,
+        updatedAt: now - 2 * HOUR,
+        lastInboundAt: now - 2 * HOUR,
+      },
+      messages: [],
+    },
+  ];
+  const buyerTails = new Set();
+  const products = Object.values(PRODUCT_FIXTURE);
+
+  const remPreview = await followup.preview24hAutoReminders({
+    now,
+    chats,
+    buyerTails,
+    products,
+  });
+  checkEqual("CTWA 72h non-buyers count = 2", remPreview.ctwa72hNonBuyers, 2);
+  checkEqual("CTWA Day-2 (36h) Touch 4 due = 1", remPreview.dueCtwaTouch4Count, 1);
+  checkEqual("CTWA Day-3 (60h) Touch 5 due = 1", remPreview.dueCtwaTouch5Count, 1);
+
+  const dripReport = await followup.run72hCtwaFollowups({
+    trigger: "cron",
+    dryRun: true,
+    now,
+    chats,
+    buyerTails,
+    products,
+  });
+  checkEqual("CTWA 72h dry-run sends Touch 4 + Touch 5 (2 total)", dripReport.sent, 2);
+  checkEqual("CTWA 72h dry-run Touch 4 = 1", dripReport.touchCounts[4], 1);
+  checkEqual("CTWA 72h dry-run Touch 5 = 1", dripReport.touchCounts[5], 1);
+
+  // Without approved template in live mode, 72h CTWA refuses cleanly instead of causing #131047
+  const prevTpl2 = process.env.WHATSAPP_CTWA_TEMPLATE_DAY2;
+  const prevTpl3 = process.env.WHATSAPP_CTWA_TEMPLATE_DAY3;
+  delete process.env.WHATSAPP_CTWA_TEMPLATE_DAY2;
+  delete process.env.WHATSAPP_CTWA_TEMPLATE_DAY3;
+  const liveMissingTpl = await followup.run72hCtwaFollowups({
+    trigger: "manual",
+    dryRun: false,
+    now,
+    chats,
+    buyerTails,
+    products,
+  });
+  checkEqual("CTWA live skips cleanly when templates are unconfigured", liveMissingTpl.skippedMissingTemplate, 2);
+  checkEqual("CTWA live skips prevent #131047 blind sends", liveMissingTpl.sent, 0);
+  if (prevTpl2 !== undefined) process.env.WHATSAPP_CTWA_TEMPLATE_DAY2 = prevTpl2;
+  if (prevTpl3 !== undefined) process.env.WHATSAPP_CTWA_TEMPLATE_DAY3 = prevTpl3;
+
+  // Hybrid 3-Bucket Bulk Broadcast Preview & Dispatch
+  const bcPreview = await followup.previewBulkBroadcast({
+    now,
+    chats,
+    buyerTails,
+    buckets: ["active_24h", "ctwa_72h_fep", "reengage_expired"],
+    templateCategory: "marketing",
+  });
+  checkEqual("Broadcast Bucket 1 (0-24h incl. >72h responder) = 1", bcPreview.counts.active24h, 1);
+  checkEqual("Broadcast Bucket 2 (24-72h CTWA FEP) = 2", bcPreview.counts.ctwa72hFep, 2);
+  checkEqual("Broadcast Bucket 3 (72h+ Expired) = 1", bcPreview.counts.reengageExpired, 1);
+  checkEqual("Broadcast optedOutExcluded = 1", bcPreview.counts.optedOutExcluded, 1);
+  check(
+    "Estimated paid template cost reflects only Bucket 3 (₹0.86)",
+    Math.abs(bcPreview.estimatedPaidTemplateCostInr - 0.86) < 0.02,
+    bcPreview.estimatedPaidTemplateCostInr
+  );
+
+  const bcRun = await followup.runHybridBulkBroadcast({
+    now,
+    chats,
+    buyerTails,
+    buckets: ["active_24h", "ctwa_72h_fep", "reengage_expired"],
+    freeFormText: "Hi {{name}}! Special offer live now.",
+    voiceText: "வணக்கம்! சிறப்பு ஆஃபர் இப்போது லைவ்!",
+    templateName: "yaga_ctwa_day2_showcase",
+    templateBodyParams: ["{{name}}", "Hot Deals"],
+    dryRun: true,
+  });
+  checkEqual("Hybrid broadcast dry-run sends to all 4 non-opted-out buckets", bcRun.sent, 4);
+  checkEqual("Bucket 1 free-form + voice sent = 1", bcRun.bucketStats.active24hSent, 1);
+  checkEqual("Bucket 2 CTWA ₹0 template sent = 2", bcRun.bucketStats.ctwa72hFepSent, 2);
+  checkEqual("Bucket 3 paid template sent = 1", bcRun.bucketStats.reengageSent, 1);
+  checkEqual("Voice TTS dry-run engine marked", bcRun.voiceEngineUsed, "dry_run_tts");
+}
+
 // ---------------------------------------------------------------------------
 // Runner
 // ---------------------------------------------------------------------------
@@ -1889,6 +2053,7 @@ async function main() {
   await testVoiceInstructions(cloud, knowledge, bot);
   await testDailyReelsAutoPost(audioMixer, cloudinary, metaSocial, skills, reels, cloud);
   await testOwnerBusinessReports(bot);
+  await testCtwa72hAndHybridBroadcast(followup);
 
   console.log("\n" + "-".repeat(60));
   console.log(`Assertions passed: ${passed}`);
