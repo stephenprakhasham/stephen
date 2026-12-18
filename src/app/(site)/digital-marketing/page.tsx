@@ -1,26 +1,12 @@
 import type { Metadata } from "next";
+import DigitalMarketingFrame from "@/components/DigitalMarketingFrame";
 
 export const metadata: Metadata = {
-  title: "YagaDigiNexus | Grow Your Business. Reach More Customers.",
+  title: "YagaDigiNexus | AI Growth Engineering, WhatsApp Cloud Bot & E-Commerce",
   description:
-    "Creative digital marketing, AI-powered promotional videos, social media management, website development, and advertising solutions for growing businesses.",
+    "Full-stack AI video production, automated publishing, Official Meta WhatsApp Cloud API bots, AI voice agents, Meta & Google Ads, SEO, and custom D2C/B2B commerce.",
 };
 
 export default function DigitalMarketingPage() {
-  return (
-    <iframe
-      src="/digital-marketing/index.html"
-      title="YagaDigiNexus"
-      style={{
-        position: "fixed",
-        inset: 0,
-        width: "100%",
-        height: "100%",
-        border: "none",
-        display: "block",
-        zIndex: 9999,
-        background: "#0d1221",
-      }}
-    />
-  );
+  return <DigitalMarketingFrame />;
 }

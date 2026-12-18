@@ -99,7 +99,7 @@ button{font-family:inherit;cursor:pointer;border:none;background:none;color:inhe
 .stat span{font-size:.82rem;color:var(--muted);font-weight:600}
 
 /* Sections */
-section{padding:64px 0;position:relative}
+section{padding:64px 0;position:relative;scroll-margin-top:78px}
 section.alt{background:var(--bg2);border-top:1px solid var(--border);border-bottom:1px solid var(--border)}
 .sec-head{text-align:center;max-width:44rem;margin:0 auto 40px}
 .sec-head h2{font-size:clamp(1.7rem,3.2vw,2.6rem);font-weight:700;margin-top:6px}
@@ -250,7 +250,8 @@ footer p{color:var(--muted);font-size:.85rem}
 .bi-kpi span{display:block;font-size:.72rem;color:var(--muted);text-transform:uppercase;letter-spacing:.06em}
 .bi-kpi strong{display:block;font-family:var(--mono);font-size:.98rem;color:var(--white);margin-top:3px}
 /* Live Interactive Web Voice Assistant */
-.va-shell{max-width:920px;margin:0 auto;background:linear-gradient(155deg,rgba(23,28,43,.98),rgba(13,18,33,.98));border:1px solid rgba(230,179,122,.35);border-radius:20px;padding:24px;box-shadow:0 24px 60px rgba(0,0,0,.45)}
+.va-shell{position:relative;z-index:70;max-width:920px;margin:0 auto;background:linear-gradient(155deg,rgba(23,28,43,.98),rgba(13,18,33,.98));border:1px solid rgba(230,179,122,.35);border-radius:20px;padding:24px;box-shadow:0 24px 60px rgba(0,0,0,.45)}
+.in-voice-section .sticky-bar,.in-voice-section .float-wa{opacity:0;pointer-events:none;transition:opacity .2s}
 .va-top{display:flex;flex-wrap:wrap;gap:12px;align-items:center;justify-content:space-between;padding-bottom:14px;border-bottom:1px solid var(--border)}
 .va-langs{display:inline-flex;gap:6px;background:rgba(255,255,255,.05);padding:4px;border-radius:999px;border:1px solid var(--border)}
 .va-lang{padding:6px 14px;border-radius:999px;font-size:.78rem;font-weight:700;color:var(--muted);transition:.2s}
@@ -501,7 +502,7 @@ footer p{color:var(--muted);font-size:.85rem}
         <button type="button" class="va-mic" id="vaMicBtn" aria-label="Tap to speak">🎙️</button>
         <div class="va-input-wrap">
           <input id="vaInput" placeholder="Tap mic to speak (auto-prints here) or type a question…" autocomplete="off">
-          <button type="button" id="vaSendBtn" class="btn btn-gold" style="padding:.7rem 1.1rem">Send →</button>
+          <button type="button" id="vaSendBtn" class="btn btn-gold no-mag" style="padding:.7rem 1.1rem">Send →</button>
         </div>
       </div>
       <div class="va-status" id="vaStatus">Ready · Tap the microphone and speak naturally</div>
@@ -509,8 +510,8 @@ footer p{color:var(--muted);font-size:.85rem}
       <div class="va-action" id="vaAction">
         <div><strong id="vaRecLabel">Recommended Solution:</strong> <span id="vaRecService">WhatsApp API Bot (Starting ₹4,999)</span></div>
         <div style="display:flex;gap:8px;flex-wrap:wrap">
-          <a href="#contact" id="vaFormBtn" class="btn btn-outline svc-pick" data-pick="WhatsApp API Bot (Starting ₹4,999)" style="padding:.5rem .9rem;font-size:.8rem">Book Quote ↓</a>
-          <a href="https://wa.me/919787608569?text=Hello%20REF%3ADIGITAL" id="vaWaBtn" target="_blank" rel="noopener" class="btn btn-gold" style="padding:.5rem .9rem;font-size:.8rem">Continue on WhatsApp →</a>
+          <a href="#contact" id="vaFormBtn" class="btn btn-outline svc-pick no-mag" data-pick="WhatsApp API Bot (Starting ₹4,999)" style="padding:.5rem .9rem;font-size:.8rem">Book Quote ↓</a>
+          <a href="https://wa.me/919787608569?text=Hello%20REF%3ADIGITAL" id="vaWaBtn" target="_blank" rel="noopener" class="btn btn-gold no-mag" style="padding:.5rem .9rem;font-size:.8rem">Continue on WhatsApp →</a>
         </div>
       </div>
     </div>
@@ -723,6 +724,7 @@ document.getElementById("enquiryForm").addEventListener("submit",async e=>{
 
 // Live Interactive Web Voice Assistant (Speak -> Live Print -> AI Answer -> Native Voice)
 (function(){
+  const sectionEl=document.getElementById("voice-ai");
   const micBtn=document.getElementById("vaMicBtn");
   const inputEl=document.getElementById("vaInput");
   const sendBtn=document.getElementById("vaSendBtn");
@@ -734,37 +736,68 @@ document.getElementById("enquiryForm").addEventListener("submit",async e=>{
   const waBtn=document.getElementById("vaWaBtn");
   if(!micBtn||!inputEl||!msgBox)return;
 
+  if(sectionEl&&"IntersectionObserver" in window){
+    const vaObs=new IntersectionObserver(es=>{
+      es.forEach(e=>document.body.classList.toggle("in-voice-section",e.isIntersecting));
+    },{threshold:0.2});
+    vaObs.observe(sectionEl);
+  }
+  inputEl.addEventListener("focus",()=>document.body.classList.add("in-voice-section"));
+  inputEl.addEventListener("blur",()=>{setTimeout(()=>document.body.classList.remove("in-voice-section"),250);});
+
   let vaLang="ta";
   let history=[];
-  let activeAudio=null;
+  const sharedAudio=new Audio();
+  let audioUnlocked=false;
   let busy=false;
   let recording=false;
   let recObj=null;
+  let recSuppressSubmit=false;
   let mediaRec=null;
   let mediaStream=null;
   let audioChunks=[];
   let autoStopTimer=null;
+  let speechStallTimer=null;
 
   function setStatus(txt){if(statusEl)statusEl.textContent=txt;}
+  function resetMicUi(){
+    recording=false;
+    micBtn.classList.remove("rec");
+    micBtn.textContent="🎙️";
+    micBtn.setAttribute("aria-label","Tap to speak");
+    if(autoStopTimer){clearTimeout(autoStopTimer);autoStopTimer=null;}
+    if(speechStallTimer){clearTimeout(speechStallTimer);speechStallTimer=null;}
+  }
+  function primeAudio(){
+    if(audioUnlocked)return;
+    audioUnlocked=true;
+    try{
+      sharedAudio.src="data:audio/wav;base64,UklGRiQAAABXQVZFZm10IBAAAAABAAEAQB8AAEAfAAABAAgAZGF0YQAAAAA=";
+      const p=sharedAudio.play();
+      if(p&&p.then)p.then(()=>{sharedAudio.pause();sharedAudio.currentTime=0;}).catch(()=>{});
+    }catch(e){}
+  }
   function stopAudio(){
-    if(activeAudio){try{activeAudio.pause();activeAudio.currentTime=0;}catch(e){}activeAudio=null;}
+    try{sharedAudio.pause();sharedAudio.currentTime=0;}catch(e){}
     if("speechSynthesis" in window){try{window.speechSynthesis.cancel();}catch(e){}}
   }
   function playVoice(audioUri,fallbackText,lang){
     stopAudio();
     if(audioUri){
-      const a=new Audio(audioUri);
-      activeAudio=a;
-      a.onended=()=>setStatus("Ready · Tap the microphone to ask another question");
-      a.onerror=()=>{if(fallbackText)speakFallback(fallbackText,lang);};
+      sharedAudio.src=audioUri;
+      sharedAudio.onended=()=>setStatus("Ready · Tap the microphone to ask another question");
+      sharedAudio.onerror=()=>speakFallback(fallbackText,lang);
       setStatus("Speaking response…");
-      a.play().catch(()=>speakFallback(fallbackText,lang));
+      const p=sharedAudio.play();
+      if(p&&p.catch){
+        p.catch(()=>setStatus("Reply ready · Tap '▶ Play Voice' in the chat above to listen"));
+      }
       return;
     }
     speakFallback(fallbackText,lang);
   }
   function speakFallback(text,lang){
-    if(!("speechSynthesis" in window)||!text)return;
+    if(!("speechSynthesis" in window)||!text){setStatus("Ready · Tap the microphone to speak again");return;}
     try{
       const u=new SpeechSynthesisUtterance(text);
       u.lang=lang==="ta"?"ta-IN":"en-IN";
@@ -772,7 +805,9 @@ document.getElementById("enquiryForm").addEventListener("submit",async e=>{
       u.onend=()=>setStatus("Ready · Tap the microphone to ask another question");
       setStatus("Speaking response…");
       window.speechSynthesis.speak(u);
-    }catch(e){}
+    }catch(e){
+      setStatus("Ready · Tap the microphone to speak again");
+    }
   }
   function addBubble(role,text,audioUri,lang){
     const div=document.createElement("div");
@@ -782,19 +817,56 @@ document.getElementById("enquiryForm").addEventListener("submit",async e=>{
       const btn=document.createElement("button");
       btn.type="button";
       btn.className="va-replay";
-      btn.textContent="▶ Replay Voice";
+      btn.textContent="▶ Play Voice";
       btn.onclick=()=>playVoice(audioUri,text,lang);
       div.appendChild(document.createElement("br"));
       div.appendChild(btn);
     }
     msgBox.appendChild(div);
     msgBox.scrollTop=msgBox.scrollHeight;
+    return div;
+  }
+
+  function forceStopRecording(suppressSubmit){
+    recSuppressSubmit=Boolean(suppressSubmit);
+    const activeMedia=mediaRec;
+    const activeRec=recObj;
+    if(activeMedia&&activeMedia.state==="recording"){
+      resetMicUi();
+      try{activeMedia.stop();}catch(e){}
+      return;
+    }
+    const captured=inputEl.value.trim();
+    resetMicUi();
+    if(activeRec){
+      recObj=null;
+      try{activeRec.stop();}catch(e){try{activeRec.abort();}catch(err){}}
+    }
+    if(mediaStream){mediaStream.getTracks().forEach(t=>t.stop());mediaStream=null;}
+    if(!recSuppressSubmit&&captured){
+      inputEl.value="";
+      askAssistant({message:captured});
+    }else if(!busy){
+      setStatus("Ready · Tap the microphone and speak naturally");
+    }
   }
 
   async function askAssistant(payload){
     if(busy)return;
     busy=true;
-    if(sendBtn)sendBtn.disabled=true;
+    if(sendBtn){sendBtn.disabled=true;sendBtn.textContent="Sending…";}
+    let preRenderedUser=false;
+    if(payload.message){
+      addBubble("user",payload.message);
+      history.push({role:"user",text:payload.message});
+      preRenderedUser=true;
+    }
+    const thinkingEl=document.createElement("div");
+    thinkingEl.className="va-msg ai";
+    thinkingEl.style.opacity="0.75";
+    thinkingEl.textContent=payload.audioBase64?"Transcribing your voice & preparing Tamil audio reply…":"Preparing answer & Tamil voice response…";
+    msgBox.appendChild(thinkingEl);
+    msgBox.scrollTop=msgBox.scrollHeight;
     setStatus(payload.audioBase64?"Transcribing voice & preparing audio reply…":"Thinking & generating native voice reply…");
     try{
       const res=await fetch("/api/voice/web-demo",{
@@ -809,11 +881,12 @@ document.getElementById("enquiryForm").addEventListener("submit",async e=>{
         }),
       });
       const data=await res.json();
+      if(thinkingEl.parentNode)thinkingEl.remove();
       if(!data.ok){
         setStatus(data.error||"Could not process voice request. Try typing below.");
         return;
       }
-      if(data.transcript){
+      if(!preRenderedUser&&data.transcript){
         addBubble("user",data.transcript);
         history.push({role:"user",text:data.transcript});
       }
@@ -837,14 +910,17 @@ document.getElementById("enquiryForm").addEventListener("submit",async e=>{
       }
       if(!data.audioUri)setStatus("Ready · Tap the microphone to speak again");
     }catch(err){
+      if(thinkingEl.parentNode)thinkingEl.remove();
       setStatus("Connection issue. Please try again or continue on WhatsApp.");
     }finally{
       busy=false;
-      if(sendBtn)sendBtn.disabled=false;
+      if(sendBtn){sendBtn.disabled=false;sendBtn.textContent="Send →";}
     }
   }
 
   function submitTyped(){
+    primeAudio();
+    if(recording)forceStopRecording(true);
     const q=inputEl.value.trim();
     if(!q||busy)return;
     inputEl.value="";
@@ -853,23 +929,24 @@ document.getElementById("enquiryForm").addEventListener("submit",async e=>{
 
   async function startAudioFallback(){
     if(!navigator.mediaDevices||!navigator.mediaDevices.getUserMedia){
+      resetMicUi();
       setStatus("Microphone unavailable in this browser. Type your question or tap a preset above.");
       return;
     }
     try{
       mediaStream=await navigator.mediaDevices.getUserMedia({audio:true});
       audioChunks=[];
-      const mime=MediaRecorder.isTypeSupported("audio/webm;codecs=opus")?"audio/webm;codecs=opus":(MediaRecorder.isTypeSupported("audio/webm")?"audio/webm":"");
+      const mime=window.MediaRecorder&&MediaRecorder.isTypeSupported("audio/webm;codecs=opus")?"audio/webm;codecs=opus":(window.MediaRecorder&&MediaRecorder.isTypeSupported("audio/webm")?"audio/webm":"");
       mediaRec=mime?new MediaRecorder(mediaStream,{mimeType:mime}):new MediaRecorder(mediaStream);
       mediaRec.ondataavailable=e=>{if(e.data&&e.data.size>0)audioChunks.push(e.data);};
       mediaRec.onstop=()=>{
-        recording=false;
-        micBtn.classList.remove("rec");
-        micBtn.textContent="🎙️";
-        if(autoStopTimer){clearTimeout(autoStopTimer);autoStopTimer=null;}
+        const suppress=recSuppressSubmit;
+        recSuppressSubmit=false;
+        resetMicUi();
         if(mediaStream){mediaStream.getTracks().forEach(t=>t.stop());mediaStream=null;}
-        const blob=new Blob(audioChunks,{type:mediaRec.mimeType||"audio/webm"});
-        if(blob.size<300){setStatus("Too short — tap mic and speak clearly.");return;}
+        if(suppress)return;
+        const blob=new Blob(audioChunks,{type:(mediaRec&&mediaRec.mimeType)||"audio/webm"});
+        if(blob.size<300){setStatus("Recording too short — tap mic, speak for 2–3 seconds, then tap ⏹.");return;}
         const r=new FileReader();
         r.onloadend=()=>{
           const b64=String(r.result||"").split(",")[1]||"";
@@ -878,16 +955,16 @@ document.getElementById("enquiryForm").addEventListener("submit",async e=>{
         r.readAsDataURL(blob);
       };
       recording=true;
+      recSuppressSubmit=false;
       micBtn.classList.add("rec");
       micBtn.textContent="⏹";
+      micBtn.setAttribute("aria-label","Stop recording and send");
       setStatus("Recording voice… Speak in Tamil or English, then tap ⏹ to send");
       mediaRec.start();
       autoStopTimer=setTimeout(()=>{if(mediaRec&&mediaRec.state==="recording")mediaRec.stop();},12000);
     }catch(err){
-      recording=false;
-      micBtn.classList.remove("rec");
-      micBtn.textContent="🎙️";
-      setStatus("Microphone permission denied. Please allow mic access or type below.");
+      resetMicUi();
+      setStatus("Microphone permission blocked or unavailable. Allow mic access or type below.");
     }
   }
 
@@ -895,17 +972,26 @@ document.getElementById("enquiryForm").addEventListener("submit",async e=>{
     stopAudio();
     const SR=window.SpeechRecognition||window.webkitSpeechRecognition;
     if(!SR){startAudioFallback();return;}
-    let finalText="",interimText="",fallbackTriggered=false;
+    let finalText="",interimText="",fallbackTriggered=false,gotResult=false;
     try{
-      recObj=new SR();
-      recObj.lang=vaLang==="ta"?"ta-IN":"en-IN";
-      recObj.interimResults=true;
-      recObj.maxAlternatives=1;
+      const sr=new SR();
+      recObj=sr;
+      recSuppressSubmit=false;
+      sr.lang=vaLang==="ta"?"ta-IN":"en-IN";
+      sr.interimResults=true;
+      sr.maxAlternatives=1;
       recording=true;
       micBtn.classList.add("rec");
       micBtn.textContent="⏹";
-      setStatus("Listening ("+(vaLang==="ta"?"Tamil / English":"English")+")… Speak now — words print live");
-      recObj.onresult=ev=>{
+      micBtn.setAttribute("aria-label","Stop listening");
+      setStatus("Listening ("+(vaLang==="ta"?"Tamil / English":"English")+")… Speak now — tap ⏹ to stop");
+      speechStallTimer=setTimeout(()=>{
+        if(recording&&!gotResult&&recObj===sr){
+          setStatus("Listening… Speak clearly or tap ⏹ to switch to direct voice recording");
+        }
+      },4000);
+      sr.onresult=ev=>{
+        gotResult=true;
         finalText="";interimText="";
         for(let i=0;i<ev.results.length;i++){
           const tr=ev.results[i][0]?.transcript||"";
@@ -914,58 +1000,64 @@ document.getElementById("enquiryForm").addEventListener("submit",async e=>{
         }
         inputEl.value=(finalText+" "+interimText).trim();
       };
-      recObj.onerror=ev=>{
+      sr.onerror=ev=>{
+        if(recObj!==sr)return;
         const errCode=ev&&ev.error;
         if((errCode==="network"||errCode==="service-not-allowed"||errCode==="audio-capture")&&!fallbackTriggered){
           fallbackTriggered=true;
-          recording=false;
-          micBtn.classList.remove("rec");
-          micBtn.textContent="🎙️";
-          try{recObj.abort();}catch(e){}
+          recObj=null;
+          resetMicUi();
+          try{sr.abort();}catch(e){}
           startAudioFallback();
           return;
         }
-        setStatus("Could not capture speech ("+(errCode||"error")+"). Tap mic again or type below.");
+        recObj=null;
+        resetMicUi();
+        setStatus("Mic stopped ("+(errCode||"retry")+"). Tap 🎙️ to try again or type below.");
       };
-      recObj.onend=()=>{
-        if(fallbackTriggered)return;
-        recording=false;
-        micBtn.classList.remove("rec");
-        micBtn.textContent="🎙️";
+      sr.onend=()=>{
+        if(fallbackTriggered||recObj!==sr)return;
+        recObj=null;
+        const suppress=recSuppressSubmit;
+        recSuppressSubmit=false;
+        resetMicUi();
         const captured=inputEl.value.trim();
-        if(captured){
+        if(!suppress&&captured){
           inputEl.value="";
           askAssistant({message:captured});
-        }else{
+        }else if(!busy){
           setStatus("Ready · Tap the microphone and speak naturally");
         }
       };
-      recObj.start();
+      sr.start();
     }catch(e){
-      recording=false;
-      micBtn.classList.remove("rec");
-      micBtn.textContent="🎙️";
+      recObj=null;
+      resetMicUi();
       startAudioFallback();
     }
   }
 
   micBtn.addEventListener("click",()=>{
+    primeAudio();
     if(busy)return;
     if(recording){
-      if(mediaRec&&mediaRec.state==="recording"){mediaRec.stop();return;}
-      if(recObj){try{recObj.stop();}catch(e){}return;}
+      forceStopRecording(false);
+      return;
     }
     startSpeech();
   });
   if(sendBtn)sendBtn.addEventListener("click",submitTyped);
   inputEl.addEventListener("keydown",e=>{if(e.key==="Enter"){e.preventDefault();submitTyped();}});
   document.querySelectorAll(".va-lang").forEach(b=>b.addEventListener("click",()=>{
+    primeAudio();
     document.querySelectorAll(".va-lang").forEach(x=>x.classList.remove("on"));
     b.classList.add("on");
     vaLang=b.dataset.valang==="en"?"en":"ta";
     setStatus("Language set to "+(vaLang==="ta"?"தமிழ் / Tanglish":"English")+" · Tap mic to speak");
   }));
   document.querySelectorAll(".va-chip").forEach(c=>c.addEventListener("click",()=>{
+    primeAudio();
+    if(recording)forceStopRecording(true);
     const q=c.dataset.q||c.textContent||"";
     if(q&&!busy)askAssistant({message:q});
   }));
@@ -1041,7 +1133,7 @@ if(!reduce){
   if(reduce)return;
   const h=document.querySelector(".headline3d"), hero=document.querySelector(".hero-stage");
   if(h&&hero){hero.addEventListener("mousemove",e=>{const x=(e.clientX/window.innerWidth-0.5),y=(e.clientY/window.innerHeight-0.5);h.style.transform='rotateX('+(y*-8)+'deg) rotateY('+(x*10)+'deg)';});}
-  document.querySelectorAll(".btn").forEach(btn=>{
+  document.querySelectorAll(".btn:not(.no-mag)").forEach(btn=>{
     btn.classList.add("magnetic");
     btn.addEventListener("mousemove",e=>{const r=btn.getBoundingClientRect();btn.style.transform='translate('+((e.clientX-r.left-r.width/2)*0.25)+'px,'+((e.clientY-r.top-r.height/2)*0.25)+'px)';});
     btn.addEventListener("mouseleave",()=>{btn.style.transform="";});
