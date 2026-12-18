@@ -33,6 +33,7 @@ export interface KnowledgeProduct {
   mrp?: number;
   hasImage?: boolean;
   imageVersion?: string | number;
+  imageUrl?: string;
   pack_size?: string;
   moq?: number | string;
   url: string;
@@ -87,6 +88,11 @@ function mapFirebaseProduct(
     mrp: Number(p.mrp) || 0,
     hasImage: p.hasImage,
     imageVersion: p.imageVersion,
+    ...(p.hasImage
+      ? {
+          imageUrl: `${SITE_ORIGIN}/api/meta/image/${encodeURIComponent(p.id)}?v=${encodeURIComponent(String(p.imageVersion || "1"))}${source === "wholesale" ? "&shop=wholesale" : ""}`,
+        }
+      : {}),
     pack_size: p.pack_size,
     moq: p.moq,
     url: `${base}?category=${encodeURIComponent(category)}`,
@@ -105,6 +111,7 @@ interface SupabaseCatalogueRow {
   wholesale_price?: number | null;
   compare_at_price?: number | null;
   stock_quantity?: number | null;
+  image_urls?: string[] | null;
   status?: string | null;
 }
 
@@ -118,6 +125,7 @@ interface SupabaseVariantRow {
   product_id: string;
   stock_quantity?: number | null;
   is_active?: boolean | null;
+  image_url?: string | null;
 }
 
 interface SupabaseWholesalePriceRow {
@@ -140,7 +148,7 @@ async function fetchSupabaseCatalogProducts(): Promise<KnowledgeProduct[]> {
   try {
     const [prodRes, catRes, varRes, wsSlabRes] = await Promise.all([
       fetch(
-        `${supaUrl}/rest/v1/catalogue_products?select=id,division_id,category_id,name,slug,short_description,description,retail_price,wholesale_price,compare_at_price,stock_quantity,status&limit=150`,
+        `${supaUrl}/rest/v1/catalogue_products?select=id,division_id,category_id,name,slug,short_description,description,retail_price,wholesale_price,compare_at_price,stock_quantity,image_urls,status&limit=150`,
         { headers, cache: "no-store" }
       ),
       fetch(`${supaUrl}/rest/v1/categories?select=id,name&limit=100`, {
@@ -148,7 +156,7 @@ async function fetchSupabaseCatalogProducts(): Promise<KnowledgeProduct[]> {
         cache: "no-store",
       }),
       fetch(
-        `${supaUrl}/rest/v1/product_variants?select=id,product_id,stock_quantity,is_active&limit=300`,
+        `${supaUrl}/rest/v1/product_variants?select=id,product_id,stock_quantity,is_active,image_url&limit=300`,
         { headers, cache: "no-store" }
       ).catch(() => null),
       fetch(
@@ -172,6 +180,7 @@ async function fetchSupabaseCatalogProducts(): Promise<KnowledgeProduct[]> {
     }
 
     const variantStockByProd = new Map<string, number>();
+    const variantImageByProd = new Map<string, string>();
     const prodIdByVariant = new Map<string, string>();
     if (varRes?.ok) {
       const vars = (await varRes.json().catch(() => null)) as SupabaseVariantRow[] | null;
@@ -181,6 +190,9 @@ async function fetchSupabaseCatalogProducts(): Promise<KnowledgeProduct[]> {
           prodIdByVariant.set(v.id, v.product_id);
           const qty = Math.max(0, Number(v.stock_quantity) || 0);
           variantStockByProd.set(v.product_id, (variantStockByProd.get(v.product_id) || 0) + qty);
+          if (typeof v.image_url === "string" && /^https?:\/\//i.test(v.image_url) && !variantImageByProd.has(v.product_id)) {
+            variantImageByProd.set(v.product_id, v.image_url.trim());
+          }
         }
       }
     }
@@ -223,6 +235,12 @@ async function fetchSupabaseCatalogProducts(): Promise<KnowledgeProduct[]> {
             : r.stock_quantity !== undefined && r.stock_quantity !== null
             ? Math.max(0, Number(r.stock_quantity) || 0)
             : undefined;
+        const primaryImg =
+          (Array.isArray(r.image_urls)
+            ? r.image_urls.find((u) => typeof u === "string" && /^https?:\/\//i.test(u))
+            : undefined)?.trim() ||
+          variantImageByProd.get(r.id) ||
+          undefined;
         return {
           id: r.id,
           source: "supabase",
@@ -235,6 +253,7 @@ async function fetchSupabaseCatalogProducts(): Promise<KnowledgeProduct[]> {
           ...(rawTiers.length > 0 ? { wholesaleTiers: rawTiers.slice(0, 4) } : {}),
           ...(lowestSlab ? { moq: lowestSlab.minQty } : {}),
           ...(stockQty !== undefined ? { stockQty } : {}),
+          ...(primaryImg ? { hasImage: true, imageUrl: primaryImg } : {}),
           mrp: Number(r.compare_at_price) || 0,
           url: `${SITE_ORIGIN}/${division}${slugPath}`,
         };

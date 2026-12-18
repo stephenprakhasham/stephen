@@ -4255,6 +4255,11 @@ export async function handleWhatsAppEngagementForCustomer(input: {
 
   if (!candidate) return { handled: false };
 
+  const alreadyPromoted =
+    candidate.outreachStage === "call_promoted" ||
+    candidate.status === "callback_requested" ||
+    candidate.status === "queued";
+
   const evaluation = evaluateWhatsAppClosingWillingness({
     text: input.customerText,
     interactiveId: input.interactiveId,
@@ -4264,6 +4269,19 @@ export async function handleWhatsAppEngagementForCustomer(input: {
     config,
     nowMs,
   });
+
+  // Never keep hijacking normal follow-up Q&A once a delayed/scheduled call is already queued:
+  // only honor opt-out, explicit callback time changes, or explicit confirmation/call buttons.
+  if (alreadyPromoted) {
+    const isExplicitCallbackOrAction =
+      evaluation.decision === "opt_out" ||
+      evaluation.decision === "schedule_callback" ||
+      String(input.interactiveId || "").toLowerCase() === "vo_call_me" ||
+      String(input.interactiveId || "").toLowerCase() === "vo_confirm";
+    if (!isExplicitCallbackOrAction) {
+      return { handled: false };
+    }
+  }
 
   if (evaluation.decision === "send_voice_intro") {
     const sent = await startWhatsAppVoiceOutreachForItem(candidate, {

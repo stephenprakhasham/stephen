@@ -84,6 +84,7 @@ async function prepareModules() {
     sales: await load("voice-sales.ts"),
     metaSocial: await load("meta-social.ts"),
     webVoice: await load("web-voice-demo.ts"),
+    waBot: await load("whatsapp-bot.ts"),
   };
 }
 
@@ -189,7 +190,7 @@ function createMemoryStore(initial = {}, opts = {}) {
 }
 
 async function runTests() {
-  const { provider, knowledge, waKnowledge, sales, metaSocial, webVoice } = await prepareModules();
+  const { provider, knowledge, waKnowledge, sales, metaSocial, webVoice, waBot } = await prepareModules();
 
   console.log("\n[1] Phone normalisation & IST calling window");
   checkEqual("10-digit Indian mobile", sales.normalizeIndianPhone("9876543210"), "919876543210");
@@ -1943,6 +1944,127 @@ async function runTests() {
       cleanedTamilSample.includes("₹4,999"),
     JSON.stringify({ dnRetailRedirect, cleanedTamilSample })
   );
+
+  // [21] Fix 1h delayed-call hijacking Q&A + Inbound WhatsApp Image-to-Catalog Search
+  console.log("\n[21] Delayed-Call Non-Hijack Guard & WhatsApp Inbound Image Search");
+  const prevFetch21 = globalThis.fetch;
+  const prevGemKey21 = process.env.GEMINI_API_KEY;
+  delete process.env.GEMINI_API_KEY;
+  globalThis.fetch = async (url) => {
+    const u = String(url);
+    if (u.includes("products.json") && !u.includes("wholesale")) {
+      return {
+        ok: true,
+        status: 200,
+        json: async () => ({
+          hd_star1: {
+            id: "hd_star1",
+            name: "LED Warm White Christmas Star",
+            category: "Chirstmas special",
+            price: 149,
+            mrp: 399,
+            hasImage: true,
+            status: "active",
+          },
+          hd_earbuds1: {
+            id: "hd_earbuds1",
+            name: "YAGA Pro TWS Wireless Earbuds",
+            category: "Electronics & Audio",
+            price: 599,
+            mrp: 1299,
+            hasImage: true,
+            status: "active",
+          },
+        }),
+      };
+    }
+    return { ok: false, status: 404, json: async () => null };
+  };
+  waKnowledge.clearKnowledgeCache();
+
+  const mem21 = createMemoryStore({
+    voice: {
+      queue: {
+        q_prasanna_cb: {
+          orderId: "lead_prasanna_1",
+          leadId: "prasanna_1",
+          entityType: "lead",
+          customerName: "prasanna",
+          customerPhone: "919876543288",
+          status: "callback_requested",
+          outreachStage: "call_promoted",
+          approvedOrderTotal: 0,
+          createdAt: dayIst - 60_000,
+          updatedAt: dayIst,
+        },
+        q_first_wait: {
+          orderId: "lead_first_1",
+          leadId: "first_1",
+          entityType: "lead",
+          customerName: "Karthik",
+          customerPhone: "919876543289",
+          status: "awaiting_wa_response",
+          outreachStage: "wa_voice",
+          approvedOrderTotal: 0,
+          createdAt: dayIst - 60_000,
+          updatedAt: dayIst,
+        },
+      },
+    },
+  });
+  sales.setVoiceStorageForTests(mem21.port);
+
+  const cbFollowupAsk = await waBot.handleIncomingWhatsAppMessage(
+    {
+      id: "m21_star_q",
+      from: "919876543288",
+      senderName: "prasanna",
+      text: "Christmas star price?",
+    },
+    { dryRun: true, logChat: false }
+  );
+  const firstWaitAsk = await waBot.handleIncomingWhatsAppMessage(
+    {
+      id: "m21_earbuds_q",
+      from: "919876543289",
+      senderName: "Karthik",
+      text: "earbuds rate?",
+    },
+    { dryRun: true, logChat: false }
+  );
+  const imgSearchRes = await waBot.handleIncomingWhatsAppMessage(
+    {
+      id: "m21_img_star",
+      from: "919876543288",
+      senderName: "prasanna",
+      text: "christmas star",
+      image: {
+        base64: Buffer.from("fakeimg").toString("base64"),
+        mimeType: "image/jpeg",
+        caption: "christmas star",
+      },
+    },
+    { dryRun: true, logChat: false }
+  );
+
+  check(
+    "Callback-scheduled & awaiting-response buyers still receive relevant product answers + image search photos",
+    cbFollowupAsk.action === "product_search" &&
+      !(cbFollowupAsk.replyText || "").includes("பதில் பதிவானது") &&
+      (cbFollowupAsk.replyText || "").includes("Christmas Star") &&
+      firstWaitAsk.action === "product_search" &&
+      !(firstWaitAsk.replyText || "").includes("பதில் பதிவானது") &&
+      (firstWaitAsk.replyText || "").includes("Earbuds") &&
+      imgSearchRes.action === "image_product_search" &&
+      imgSearchRes.matchedCount === 1 &&
+      (imgSearchRes.replyText || "").includes("LED Warm White Christmas Star") &&
+      !(imgSearchRes.replyText || "").includes("Earbuds") &&
+      imgSearchRes.sendResults.some((r) => r.data?.type === "image"),
+    JSON.stringify({ cbFollowupAsk, firstWaitAsk, imgSearchRes })
+  );
+
+  if (prevGemKey21 !== undefined) process.env.GEMINI_API_KEY = prevGemKey21;
+  globalThis.fetch = prevFetch21;
 
   sales.setVoiceStorageForTests(null);
   await fs.rm(TMP_DIR, { recursive: true, force: true });

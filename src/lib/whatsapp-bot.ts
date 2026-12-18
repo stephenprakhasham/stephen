@@ -40,6 +40,7 @@ import {
   pickDiverseMobileWholesaleItems,
   searchWholeSiteCatalog,
   searchWholeSiteCatalogWithMeta,
+  type KnowledgeProduct,
   type WholeSiteKnowledge,
 } from "@/lib/whatsapp-knowledge";
 
@@ -99,6 +100,12 @@ export interface IncomingWhatsAppMessage {
     id?: string;
     mimeType?: string;
     base64?: string;
+  };
+  image?: {
+    id?: string;
+    mimeType?: string;
+    base64?: string;
+    caption?: string;
   };
   adReferral?: {
     sourceId?: string;
@@ -1675,8 +1682,8 @@ async function askGeminiFallback(
 
   const preferred = process.env.GEMINI_MODEL?.trim();
   const models = preferred
-    ? [preferred, "gemini-3.5-flash-lite", "gemini-flash-lite-latest"]
-    : ["gemini-3.5-flash-lite", "gemini-flash-lite-latest", "gemini-3.5-flash"];
+    ? [preferred, "gemini-2.5-flash-lite", "gemini-flash-lite-latest", "gemini-2.5-flash"]
+    : ["gemini-2.5-flash-lite", "gemini-flash-lite-latest", "gemini-2.5-flash"];
 
   const shownProducts: Array<{ id: string; category?: string }> = [];
 
@@ -1722,12 +1729,11 @@ async function askGeminiFallback(
         return { sent: false, reason: "Product not found in catalog." };
       }
       shownProducts.push(target);
-      if ((target.source === "hot_deals" || target.source === "wholesale") && target.hasImage) {
-        const shopParam = target.source === "wholesale" ? "&shop=wholesale" : "";
-        const imgUrl = `${SITE_ORIGIN}/api/meta/image/${encodeURIComponent(target.id)}?v=${encodeURIComponent(String(target.imageVersion || "1"))}${shopParam}`;
+      const resolvedUrl = resolveKnowledgeProductImageUrl(target);
+      if (resolvedUrl) {
         const caption = `${target.name} — ${formatInr(target.price)}${target.moq ? ` (MOQ ${target.moq})` : ""}`;
         ctx.sendResults.push(
-          await sendWhatsAppImage(ctx.waId, imgUrl, caption, ctx.dryRun)
+          await sendWhatsAppImage(ctx.waId, resolvedUrl, caption, ctx.dryRun)
         );
         return {
           sent: true,
@@ -1970,6 +1976,121 @@ Rules:
     }
   }
   return null;
+}
+
+export function resolveKnowledgeProductImageUrl(p: KnowledgeProduct): string | null {
+  if (p.imageUrl && /^https?:\/\//i.test(p.imageUrl)) return p.imageUrl;
+  if ((p.source === "hot_deals" || p.source === "wholesale") && p.hasImage) {
+    const shopParam = p.source === "wholesale" ? "&shop=wholesale" : "";
+    return `${SITE_ORIGIN}/api/meta/image/${encodeURIComponent(p.id)}?v=${encodeURIComponent(String(p.imageVersion || "1"))}${shopParam}`;
+  }
+  return null;
+}
+
+export interface ImageProductIdentification {
+  keywords: string;
+  itemLabel: string;
+  categoryHint?: string;
+  wantsWholesale?: boolean;
+}
+
+export async function identifyProductFromImageWithGemini(options: {
+  base64: string;
+  mimeType?: string;
+  caption?: string;
+  categoryHints?: string[];
+}): Promise<ImageProductIdentification | null> {
+  const apiKey = process.env.GEMINI_API_KEY?.trim();
+  const caption = String(options.caption || "").trim();
+  if (!apiKey || !options.base64) {
+    return caption
+      ? {
+          keywords: caption,
+          itemLabel: caption,
+          wantsWholesale: /(wholesale|bulk|moq|dealer|ஹோல்சேல்|மொத்த)/i.test(caption),
+        }
+      : null;
+  }
+
+  const normalizedMime = (options.mimeType || "image/jpeg").split(";")[0].trim() || "image/jpeg";
+  const catsHint =
+    options.categoryHints && options.categoryHints.length > 0
+      ? `Store categories: ${options.categoryHints.slice(0, 20).join(", ")}.`
+      : "";
+  const prompt = [
+    "You are inspecting a customer's product photo sent on WhatsApp to YAGA Store (Hot Deals LED lights, Christmas stars/trees, photo frames, earbuds, neckbands, chargers, cables, kitchen items, bangles, fashion jewellery, wholesale accessories).",
+    catsHint,
+    caption ? `Customer caption: "${caption}".` : "No text caption provided.",
+    "Identify what physical product is shown in the image so we can match it in our catalog.",
+    "Return strictly JSON ONLY (no markdown):",
+    '{ "itemLabel": "<short English name of object seen, e.g. Wireless Earbuds / Christmas Star>", "keywords": "<2 to 5 best English search keywords for catalog search, e.g. earbuds tws bluetooth or christmas star led>", "categoryHint": "<best matching category name if clear>", "wantsWholesale": false }',
+  ].join("\n");
+
+  const preferred = process.env.GEMINI_MODEL?.trim();
+  const models = preferred
+    ? [preferred, "gemini-2.5-flash-lite", "gemini-flash-lite-latest", "gemini-2.5-flash"]
+    : ["gemini-2.5-flash-lite", "gemini-flash-lite-latest", "gemini-2.5-flash"];
+
+  for (const model of models) {
+    try {
+      const res = await fetch(
+        `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent?key=${encodeURIComponent(apiKey)}`,
+        {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          signal: AbortSignal.timeout(7000),
+          body: JSON.stringify({
+            contents: [
+              {
+                role: "user",
+                parts: [
+                  { text: prompt },
+                  { inlineData: { mimeType: normalizedMime, data: options.base64 } },
+                ],
+              },
+            ],
+            generationConfig: {
+              temperature: 0.1,
+              maxOutputTokens: 200,
+              ...(model.includes("2.5") ? { thinkingConfig: { thinkingBudget: 0 } } : {}),
+            },
+          }),
+        }
+      );
+      if (!res.ok) continue;
+      const data = (await res.json()) as {
+        candidates?: Array<{ content?: { parts?: Array<{ text?: string; thought?: boolean }> } }>;
+      };
+      const rawText = (data.candidates?.[0]?.content?.parts || [])
+        .filter((p) => !p.thought && typeof p.text === "string")
+        .map((p) => p.text)
+        .join("")
+        .trim();
+      if (!rawText) continue;
+      const cleanJson = rawText.replace(/^```json\s*/i, "").replace(/```$/i, "").trim();
+      const parsed = JSON.parse(cleanJson) as Partial<ImageProductIdentification>;
+      const keywords = String(parsed.keywords || parsed.itemLabel || caption).trim();
+      if (!keywords) continue;
+      return {
+        keywords,
+        itemLabel: String(parsed.itemLabel || keywords).trim(),
+        categoryHint: parsed.categoryHint ? String(parsed.categoryHint).trim() : undefined,
+        wantsWholesale:
+          Boolean(parsed.wantsWholesale) ||
+          /(wholesale|bulk|moq|dealer|ஹோல்சேல்|மொத்த)/i.test(caption),
+      };
+    } catch {
+      // try next fallback model
+    }
+  }
+
+  return caption
+    ? {
+        keywords: caption,
+        itemLabel: caption,
+        wantsWholesale: /(wholesale|bulk|moq|dealer|ஹோல்சேல்|மொத்த)/i.test(caption),
+      }
+    : null;
 }
 
 const ENQUIRY_AUTO_VOICE_ACTIONS = new Set([
@@ -2266,7 +2387,11 @@ async function routeIncomingWhatsAppMessage(
   await markWhatsAppRead(msg.id, dryRun).catch(() => {});
 
   if (shouldLog) {
-    await upsertLeadAndLog(msg, "in", text || msg.interactiveId || "", "customer");
+    const inboundLogText =
+      text ||
+      msg.interactiveId ||
+      (msg.image ? `[Image Search${msg.image.caption ? `: ${msg.image.caption}` : ""}]` : "");
+    await upsertLeadAndLog(msg, "in", inboundLogText, "customer");
   }
 
   // Track latest inbound timestamp (24h window) and reset the 3-touch 24h auto-reminder counter.
@@ -2314,6 +2439,8 @@ async function routeIncomingWhatsAppMessage(
   }
 
   // 4.5 Priority #1 WhatsApp-Voice -> 1h Delayed Auto-Call Gate
+  // Only short-circuit the reply when the buyer tapped a confirmation/call button or gave a pure confirmation/callback reply.
+  // Whenever the buyer sent a photo or asked an actual product/service question, update CRM/schedule quietly and let the bot answer their question!
   const explicitStaffAsk =
     cmd === "menu_agent" ||
     cmd === "menu_order" ||
@@ -2325,7 +2452,18 @@ async function routeIncomingWhatsAppMessage(
       interactiveId: msg.interactiveId,
       dryRun,
     }).catch(() => null);
-    if (waEngage?.handled) {
+    const isPureEngagementAck =
+      !msg.image &&
+      Boolean(
+        msg.interactiveId ||
+          waEngage?.decision === "opt_out" ||
+          waEngage?.decision === "schedule_callback" ||
+          waEngage?.decision === "close_zero_cost" ||
+          /^(yes|ok|okay|sure|confirm|confirmed|thanks?|thank\s*you|call\s*me|please\s*call|ஆமாம்|ஆம்|சரி|ஓகே|நன்றி|கால்\s*பண்ணு|கூப்பிடு)[!.\s]*$/i.test(
+            cmd
+          )
+      );
+    if (waEngage?.handled && isPureEngagementAck) {
       if (
         waEngage.decision === "promote_to_call" ||
         waEngage.decision === "close_zero_cost" ||
@@ -2359,6 +2497,99 @@ async function routeIncomingWhatsAppMessage(
         sendResults,
       };
     }
+  }
+
+  // 4.6 Inbound Image Search (Customer sends a product photo -> AI identifies item -> Fetch matching photos & details from live DB)
+  if (msg.image && (msg.image.base64 || msg.image.id)) {
+    const knowledge = await getWholeSiteKnowledge();
+    const imgMedia = msg.image.base64
+      ? { ok: true, base64: msg.image.base64, mimeType: msg.image.mimeType || "image/jpeg" }
+      : await downloadWhatsAppMedia(msg.image.id!, dryRun);
+
+    const catHints = Array.from(
+      new Set([
+        ...knowledge.hotDealsCategories.map((cat) => cat.name),
+        ...knowledge.wholesaleCategories.map((cat) => cat.name),
+      ])
+    );
+
+    const vision =
+      imgMedia.ok && imgMedia.base64
+        ? await identifyProductFromImageWithGemini({
+            base64: imgMedia.base64,
+            mimeType: imgMedia.mimeType,
+            caption: msg.image.caption || text,
+            categoryHints: catHints,
+          })
+        : msg.image.caption
+          ? { keywords: msg.image.caption, itemLabel: msg.image.caption, wantsWholesale: false }
+          : null;
+
+    if (!vision || !vision.keywords) {
+      const unclearText =
+        lang === "ta"
+          ? `📸 உங்கள் புகைப்படத்தைப் பெற்றோம்! சரியான பொருளைக் காட்ட, பொருளின் பெயரை (உதா: *Earbuds*, *Christmas Star*, *Charger*, *Bangles*) சிறிய message-ஆக அனுப்புங்க.`
+          : `📸 We received your image! To match the exact item, reply with the product name (e.g. *Earbuds*, *Christmas Star*, *Charger*, *Bangles*).`;
+      sendResults.push(await sendWhatsAppText(waId, unclearText, dryRun));
+      if (shouldLog) await upsertLeadAndLog(msg, "out", unclearText, "bot", "image_product_search");
+      return { action: "image_product_search", matchedCount: 0, replyText: unclearText, sendResults };
+    }
+
+    const searchInput = [vision.keywords, msg.image.caption || ""].filter(Boolean).join(" ").trim();
+    let imgMeta = searchWholeSiteCatalogWithMeta(searchInput, knowledge, {
+      scope: vision.wantsWholesale ? "wholesale" : "all",
+      limit: 5,
+    });
+    if (imgMeta.products.length === 0 && vision.categoryHint) {
+      imgMeta = searchWholeSiteCatalogWithMeta(vision.categoryHint, knowledge, {
+        scope: vision.wantsWholesale ? "wholesale" : "all",
+        limit: 5,
+      });
+    }
+    const matched = imgMeta.products.slice(0, 4);
+
+    if (matched.length > 0) {
+      let sentPhotoCount = 0;
+      for (const item of matched) {
+        if (sentPhotoCount >= 3) break;
+        const url = resolveKnowledgeProductImageUrl(item);
+        if (!url) continue;
+        const cap = `${item.name} — ${formatInr(item.price)}${item.mrp && item.mrp > item.price ? ` (Save ${formatInr(item.mrp - item.price)})` : ""}`;
+        sendResults.push(await sendWhatsAppImage(waId, url, cap, dryRun));
+        sentPhotoCount += 1;
+      }
+      await rememberLastShownProducts(waId, matched, dryRun);
+      if (matched[0]?.division) {
+        await rememberCustomerSegment(waId, { preferredDivision: matched[0].division }, dryRun);
+      }
+      const lines = matched.map((p, i) => formatKnowledgeProductLine(p, i, lang)).join("\n\n");
+      const header =
+        lang === "ta"
+          ? `📸 உங்கள் புகைப்படத்தின் படி *"${vision.itemLabel}"* தொடர்பான பொருட்கள்:`
+          : `📸 Matching items in our store for *"${vision.itemLabel}"*:`;
+      const replyText = `${header}\n\n${lines}\n\n${c.searchFooter}`;
+      sendResults.push(await sendWhatsAppText(waId, replyText, dryRun));
+      await sendWhatsAppButtons(
+        waId,
+        lang === "ta" ? "👇 அடுத்து என்ன பார்க்கலாம்?" : "👇 Quick next steps:",
+        [
+          { id: "menu_deals", title: "🔥 Hot Deals" },
+          { id: "menu_wholesale", title: "🏭 Wholesale" },
+          { id: "menu_shop", title: "💵 COD & Delivery" },
+        ],
+        dryRun
+      ).catch(() => null);
+      if (shouldLog) await upsertLeadAndLog(msg, "out", replyText, "bot", "image_product_search");
+      return { action: "image_product_search", matchedCount: matched.length, replyText, sendResults };
+    }
+
+    const noMatchText =
+      lang === "ta"
+        ? `📸 உங்கள் புகைப்படத்தில் *"${vision.itemLabel}"* போல் தெரிகிறது — ஆனால் தற்போது இந்த மாடல் ஸ்டாக்கில் இல்லை.\n\n🛍️ எங்களிடம் உள்ள பொருட்களைப் பார்க்க: ${SITE_ORIGIN}/yaga-hot-deals\n🏭 Wholesale: ${SITE_ORIGIN}/yagawholesale\n📞 ${STORE_PHONE}`
+        : `📸 Your image appears to show *"${vision.itemLabel}"*, which isn't currently stocked in our live catalog.\n\n🛍️ Browse live deals: ${SITE_ORIGIN}/yaga-hot-deals\n🏭 Wholesale: ${SITE_ORIGIN}/yagawholesale\n📞 ${STORE_PHONE}`;
+    sendResults.push(await sendWhatsAppText(waId, noMatchText, dryRun));
+    if (shouldLog) await upsertLeadAndLog(msg, "out", noMatchText, "bot", "image_product_search");
+    return { action: "image_product_search", matchedCount: 0, replyText: noMatchText, sendResults };
   }
 
   // 5. Human handoff
@@ -2408,6 +2639,17 @@ async function routeIncomingWhatsAppMessage(
       /chirstmas special|christmas special/i.test(p.category || "")
     );
     const top = xmas.slice(0, 5);
+    let xmasPhotoCount = 0;
+    for (const xp of top) {
+      if (xmasPhotoCount >= 2) break;
+      if (xp.hasImage) {
+        const xImg = `${SITE_ORIGIN}/api/meta/image/${encodeURIComponent(xp.id)}?v=${encodeURIComponent(String(xp.imageVersion || "1"))}`;
+        sendResults.push(
+          await sendWhatsAppImage(waId, xImg, `${xp.name} — ${formatInr(xp.price)}`, dryRun)
+        );
+        xmasPhotoCount += 1;
+      }
+    }
     const lines = top.map((p, i) => formatProductLine(p, i, lang)).join("\n\n");
     const xmasUrl = `${SITE_ORIGIN}/yaga-hot-deals?category=Chirstmas%20special`;
     const replyText =
@@ -2841,28 +3083,28 @@ async function routeIncomingWhatsAppMessage(
 
   if (
     !asksUnscriptedContact &&
-    !(hasGemini && wantsPhoto) &&
+    !(hasGemini && wantsPhoto && matchedProducts.length === 0) &&
     !weakPartialWithAi &&
     (!deferMultiTopicToAi || isBroadList) &&
     (matchedProducts.length > 0 || matchedBundles.length > 0)
   ) {
     const first = matchedProducts[0];
-    if (
-      !weakPartialQuery &&
-      first &&
-      (first.source === "hot_deals" || first.source === "wholesale") &&
-      first.hasImage
-    ) {
-      const shopParam = first.source === "wholesale" ? "&shop=wholesale" : "";
-      const imgUrl = `${SITE_ORIGIN}/api/meta/image/${encodeURIComponent(first.id)}?v=${encodeURIComponent(String(first.imageVersion || "1"))}${shopParam}`;
-      sendResults.push(
-        await sendWhatsAppImage(
-          waId,
-          imgUrl,
-          `${first.name} — ${formatInr(first.price)}`,
-          dryRun
-        )
-      );
+    if (!weakPartialQuery) {
+      let photoCount = 0;
+      for (const item of matchedProducts) {
+        if (photoCount >= 3) break;
+        const imgUrl = resolveKnowledgeProductImageUrl(item);
+        if (!imgUrl) continue;
+        sendResults.push(
+          await sendWhatsAppImage(
+            waId,
+            imgUrl,
+            `${item.name} — ${formatInr(item.price)}`,
+            dryRun
+          )
+        );
+        photoCount += 1;
+      }
     }
     await rememberLastShownProducts(waId, matchedProducts, dryRun);
     if (!weakPartialQuery && first?.division) {

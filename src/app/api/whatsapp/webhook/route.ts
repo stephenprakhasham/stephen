@@ -44,6 +44,11 @@ interface WebhookMessagePayload {
     mime_type?: string;
     voice?: boolean;
   };
+  image?: {
+    id?: string;
+    mime_type?: string;
+    caption?: string;
+  };
   referral?: {
     source_id?: string;
     source_type?: string;
@@ -166,6 +171,7 @@ export async function POST(req: Request) {
           let text = "";
           let interactiveId: string | undefined;
           let audio: { id?: string; mimeType?: string } | undefined;
+          let image: { id?: string; mimeType?: string; caption?: string } | undefined;
 
           if (m.type === "text") {
             text = m.text?.body || "";
@@ -176,6 +182,13 @@ export async function POST(req: Request) {
             text = br?.title || lr?.title || "";
           } else if (m.type === "audio" && m.audio?.id) {
             audio = { id: m.audio.id, mimeType: m.audio.mime_type };
+          } else if (m.type === "image" && m.image?.id) {
+            image = {
+              id: m.image.id,
+              mimeType: m.image.mime_type || "image/jpeg",
+              caption: m.image.caption,
+            };
+            text = m.image.caption || "";
           } else {
             text = "menu";
           }
@@ -202,6 +215,7 @@ export async function POST(req: Request) {
               text,
               interactiveId,
               audio,
+              image,
               adReferral,
             },
             { dryRun }
