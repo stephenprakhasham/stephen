@@ -4976,6 +4976,7 @@ async function runReelsAdminNow(dryRun){
       });
       const disData = await disRes.json().catch(()=>({}));
       if(disRes.ok && disData.ok){
+        let workerFailedReason = "";
         for(let tick = 1; tick <= 75; tick++){
           const elapsed = Math.round((Date.now() - startedAt) / 1000);
           showReelsNotice(`⚡ Motion Studio Pro Worker rendering 1080p Cinema V2 MP4 & auto-publishing to IG, FB & WhatsApp (${elapsed}s / ~5 min)… Safe to keep open or check back shortly.`);
@@ -4989,10 +4990,19 @@ async function runReelsAdminNow(dryRun){
               applyReelPublishResult(latest, pollData.history, pollData.pendingIg, "⚡ Motion Studio Pro Reel");
               return;
             }
+            const wr = pollData.latestWorkerRun;
+            if(wr && wr.createdAtMs >= startedAt - 20000 && wr.status === "completed" && wr.conclusion && wr.conclusion !== "success"){
+              workerFailedReason = wr.conclusion;
+              break;
+            }
           }
         }
-        showReelsNotice("⚡ Motion Studio Pro Worker is still finishing in GitHub Actions — refresh History in ~1 minute: " + (disData.actionsUrl || ""));
-        return;
+        if(workerFailedReason){
+          showReelsNotice("⚠️ GitHub Motion Studio Worker failed (" + workerFailedReason + ") — auto-switching to backup 30s+ Cloudinary Render & Publish…");
+        }else{
+          showReelsNotice("⚡ Motion Studio Pro Worker is still finishing in GitHub Actions — refresh History in ~1 minute: " + (disData.actionsUrl || ""));
+          return;
+        }
       }
     }
 

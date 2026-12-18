@@ -18,6 +18,7 @@ import {
   deleteReelSong,
   dispatchGitHubRenderWorkflow,
   getCustomReelQueue,
+  getLatestGitHubRenderRun,
   getMetaSocialStatus,
   getPendingInstagramReel,
   getPreparedReel,
@@ -60,7 +61,7 @@ export async function GET(req: Request) {
     return unauthorizedOrError(err);
   }
 
-  const [settings, history, candidates, pendingIg, songs, prepared, customQueue] = await Promise.all([
+  const [settings, history, candidates, pendingIg, songs, prepared, customQueue, latestWorkerRun] = await Promise.all([
     getReelsSettings(),
     listReelHistory(),
     listReelCandidates(),
@@ -68,6 +69,7 @@ export async function GET(req: Request) {
     listReelSongs(),
     getPreparedReel(),
     getCustomReelQueue(),
+    getLatestGitHubRenderRun().catch(() => null),
   ]);
   const nextCandidate = pickNextReelCandidate(
     candidates,
@@ -119,6 +121,7 @@ export async function GET(req: Request) {
     prepared,
     pendingIg,
     history,
+    latestWorkerRun,
   });
 }
 

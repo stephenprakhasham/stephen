@@ -2450,3 +2450,52 @@ export async function dispatchGitHubRenderWorkflow(options: {
     };
   }
 }
+
+export async function getLatestGitHubRenderRun(workflowFile = "daily-reels-render.yml"): Promise<{
+  id: number;
+  status: string;
+  conclusion: string | null;
+  createdAtMs: number;
+  updatedAtMs: number;
+  htmlUrl: string;
+} | null> {
+  const repo = process.env.GITHUB_REPO?.trim() || "";
+  const token = process.env.GITHUB_ACTIONS_TOKEN?.trim() || "";
+  if (!repo || !token) return null;
+  try {
+    const res = await fetch(
+      `https://api.github.com/repos/${repo}/actions/workflows/${workflowFile}/runs?per_page=1`,
+      {
+        headers: {
+          Accept: "application/vnd.github+json",
+          Authorization: `Bearer ${token}`,
+          "User-Agent": "YagaGroup-Platform",
+        },
+        signal: AbortSignal.timeout(4000),
+      }
+    );
+    if (!res.ok) return null;
+    const data = (await res.json()) as {
+      workflow_runs?: Array<{
+        id: number;
+        status: string;
+        conclusion: string | null;
+        created_at: string;
+        updated_at: string;
+        html_url: string;
+      }>;
+    };
+    const r = data.workflow_runs?.[0];
+    if (!r) return null;
+    return {
+      id: r.id,
+      status: r.status,
+      conclusion: r.conclusion,
+      createdAtMs: Date.parse(r.created_at) || 0,
+      updatedAtMs: Date.parse(r.updated_at) || 0,
+      htmlUrl: r.html_url,
+    };
+  } catch {
+    return null;
+  }
+}
