@@ -2017,6 +2017,51 @@ async function testCtwa72hAndHybridBroadcast(followup) {
   checkEqual("Bucket 2 CTWA ₹0 template sent = 2", bcRun.bucketStats.ctwa72hFepSent, 2);
   checkEqual("Bucket 3 paid template sent = 1", bcRun.bucketStats.reengageSent, 1);
   checkEqual("Voice TTS dry-run engine marked", bcRun.voiceEngineUsed, "dry_run_tts");
+
+  // CSV & Google Contacts Importer + Cross-Window Smart Routing
+  const rawCsv = [
+    "First Name,Last Name,Phone 1 - Value,City",
+    "Karthik,S,9111111001,Sendurai", // overlaps active 24h responder!
+    "Priya,K,+91 91111 11002 ::: 9876543210,Ariyalur", // overlaps 72h CTWA FEP!
+    '"Meena, R", ,09876543210,Trichy', // new 0-prefixed mobile -> 919876543210 (Cold CSV)
+    "Duplicate Priya, ,9111111002,Ariyalur", // duplicate phone dropped
+    "Opted Out, ,9111111005,Madurai", // optedOut user excluded in preview
+    "Invalid Short, ,12345,Chennai", // invalid phone skipped
+  ].join("\n");
+
+  const parsedCsv = followup.parseBulkContactsCsv(rawCsv);
+  checkEqual("CSV parser extracts 4 unique valid contacts", parsedCsv.stats.validCount, 4);
+  checkEqual("CSV parser drops duplicate mobile", parsedCsv.stats.duplicatesRemoved, 1);
+  checkEqual("CSV parser skips invalid short number", parsedCsv.stats.invalidCount, 1);
+  check(
+    "0-prefixed Indian mobile normalizes to 919876543210",
+    parsedCsv.contacts.some((c) => c.waId === "919876543210" && c.customTag === "Trichy"),
+    JSON.stringify(parsedCsv.contacts)
+  );
+
+  const csvPrev = await followup.previewCsvBroadcast({
+    now,
+    rawContacts: rawCsv,
+    chats,
+    buyerTails,
+    templateCategory: "marketing",
+  });
+  checkEqual("CSV preview excludes 1 opted-out user -> 3 ready", csvPrev.counts.totalReady, 3);
+  checkEqual("CSV overlap detects 1 in 0-24h free window", csvPrev.counts.active24h, 1);
+  checkEqual("CSV overlap detects 1 in 24-72h CTWA ₹0", csvPrev.counts.ctwa72hFep, 1);
+  checkEqual("CSV cold contact needing paid template = 1", csvPrev.counts.paidTemplateNeeded, 1);
+
+  const csvRun = await followup.runCsvBulkBroadcast({
+    now,
+    rawContacts: rawCsv,
+    chats,
+    buyerTails,
+    templateName: "yaga_vip_offer_reengage",
+    templateLanguage: "en",
+    templateBodyParams: ["{{name}}", "Festive Offers", "https://yagagroup.vercel.app/yaga-hot-deals"],
+    dryRun: true,
+  });
+  checkEqual("CSV broadcast dry-run sends to all 3 eligible contacts", csvRun.sent, 3);
 }
 
 // ---------------------------------------------------------------------------

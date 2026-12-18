@@ -14,6 +14,7 @@ import {
   fetchActiveProducts,
   listWhatsAppConversations,
   normalizePhoneTail,
+  rtdbDelete,
   rtdbGet,
   rtdbPatch,
   rtdbSet,
@@ -1006,19 +1007,13 @@ export interface HybridBroadcastResult {
   }>;
 }
 
-/**
- * Hybrid Smart-Router Bulk Broadcaster:
- * - Bucket 1 (active_24h): sends free-form text (+ optional image + Tamil voice note) under Service Free Tier.
- * - Bucket 2 (ctwa_72h_fep): sends Meta-approved template under ₹0 CTWA 72h Free Entry Point.
- * - Bucket 3 (reengage_expired): sends Meta-approved template (paid per delivered msg; replies unlock Bucket 1).
- */
-export async function runHybridBulkBroadcast(
-  options: HybridBroadcastRunOptions
+async function dispatchHybridBroadcastToRecipients(
+  recipients: Array<BroadcastAudienceMember & { customTag?: string }>,
+  now: number,
+  options: HybridBroadcastRunOptions,
+  auditExtras?: Record<string, unknown>
 ): Promise<HybridBroadcastResult> {
   const dryRun = Boolean(options.dryRun);
-  const preview = await previewBulkBroadcast(options);
-  const recipients = preview.recipients;
-  const now = preview.now;
   const broadcastId = `bc_${now}_${Math.random().toString(36).slice(2, 6)}`;
 
   const cfg = getCtwaTemplateConfig();
@@ -1070,7 +1065,11 @@ export async function runHybridBulkBroadcast(
   for (const recipient of recipients) {
     report.attempted += 1;
 
-    if (recipient.bucket === "active_24h") {
+    const useFreeForm =
+      recipient.bucket === "active_24h" &&
+      (Boolean(freeFormCopy || imageUrl || voiceScript) || !resolvedTplName);
+
+    if (useFreeForm) {
       if (!freeFormCopy && !imageUrl && !voiceScript) {
         report.failedCount += 1;
         report.results.push({
@@ -1079,7 +1078,8 @@ export async function runHybridBulkBroadcast(
           bucket: recipient.bucket,
           mode: "free_form_24h",
           ok: false,
-          error: "Enter broadcast message text, image URL, or Tamil voice script for 24h recipients.",
+          error:
+            "Enter broadcast message text, image URL, Tamil voice script, or select an Approved Template.",
         });
         continue;
       }
@@ -1089,7 +1089,9 @@ export async function runHybridBulkBroadcast(
       let loggedSummary = "";
 
       if (imageUrl) {
-        const caption = freeFormCopy ? personalizeBroadcastCopy(freeFormCopy, recipient).slice(0, 1024) : undefined;
+        const caption = freeFormCopy
+          ? personalizeBroadcastCopy(freeFormCopy, recipient).slice(0, 1024)
+          : undefined;
         const imgRes = await sendWhatsAppImage(recipient.waId, imageUrl, caption, dryRun);
         if (!imgRes.ok) {
           primaryOk = false;
@@ -1156,7 +1158,8 @@ export async function runHybridBulkBroadcast(
           bucket: recipient.bucket,
           mode,
           ok: false,
-          error: "Approved Meta template name required for >24h recipients (prevents error #131047).",
+          error:
+            "Approved Meta template name required for >24h / CSV recipients (prevents error #131047).",
         });
         continue;
       }
@@ -1164,8 +1167,11 @@ export async function runHybridBulkBroadcast(
       const tplName = resolvedTplName || "yaga_ctwa_day2_showcase";
       const friendlyName =
         recipient.name && recipient.name !== "WhatsApp Customer" ? recipient.name : "Friend";
+      const tagVal = recipient.customTag || "";
       const resolvedParams = (options.templateBodyParams || []).map((p) =>
-        p.replace(/\{\{\s*name\s*\}\}|\{\s*name\s*\}/gi, friendlyName)
+        p
+          .replace(/\{\{\s*name\s*\}\}|\{\s*name\s*\}/gi, friendlyName)
+          .replace(/\{\{\s*tag\s*\}\}|\{\s*tag\s*\}|\{\{\s*city\s*\}\}|\{\s*city\s*\}/gi, tagVal)
       );
 
       const tplRes = options.templateVideoMediaId
@@ -1189,6 +1195,8 @@ export async function runHybridBulkBroadcast(
         report.sent += 1;
         if (recipient.bucket === "ctwa_72h_fep") {
           report.bucketStats.ctwa72hFepSent += 1;
+        } else if (recipient.bucket === "active_24h") {
+          report.bucketStats.active24hSent += 1;
         } else {
           report.bucketStats.reengageSent += 1;
           report.estimatedPaidCostInr += options.templateCategory === "utility" ? 0.115 : 0.8631;
@@ -1203,7 +1211,9 @@ export async function runHybridBulkBroadcast(
             action:
               recipient.bucket === "ctwa_72h_fep"
                 ? "bulk_broadcast_72h_fep"
-                : "bulk_broadcast_reengage",
+                : auditExtras?.source === "csv_contacts"
+                  ? "bulk_broadcast_csv"
+                  : "bulk_broadcast_reengage",
           });
         }
       } else {
@@ -1240,8 +1250,558 @@ export async function runHybridBulkBroadcast(
       hadFreeForm: Boolean(freeFormCopy),
       hadVoiceNote: Boolean(voiceScript),
       hadImage: Boolean(imageUrl),
+      ...(auditExtras || {}),
     }).catch(() => {});
   }
 
   return report;
+}
+
+/**
+ * Hybrid Smart-Router Bulk Broadcaster:
+ * - Bucket 1 (active_24h): sends free-form text (+ optional image + Tamil voice note) under Service Free Tier.
+ * - Bucket 2 (ctwa_72h_fep): sends Meta-approved template under ₹0 CTWA 72h Free Entry Point.
+ * - Bucket 3 (reengage_expired): sends Meta-approved template (paid per delivered msg; replies unlock Bucket 1).
+ */
+export async function runHybridBulkBroadcast(
+  options: HybridBroadcastRunOptions
+): Promise<HybridBroadcastResult> {
+  const preview = await previewBulkBroadcast(options);
+  return dispatchHybridBroadcastToRecipients(preview.recipients, preview.now, options, {
+    source: "audience_buckets",
+  });
+}
+
+export interface MetaTemplateSummary {
+  id: string;
+  name: string;
+  status: string;
+  category: string;
+  language: string;
+  rejectedReason?: string;
+  bodyText: string;
+  placeholderCount: number;
+  hasVideoHeader: boolean;
+  hasImageHeader: boolean;
+}
+
+/** Fetches live Meta WhatsApp Business message templates (APPROVED / PENDING / REJECTED) from Graph API. */
+export async function fetchMetaMessageTemplates(): Promise<{
+  ok: boolean;
+  templates: MetaTemplateSummary[];
+  error?: string;
+}> {
+  const token = (process.env.WHATSAPP_TOKEN || "").trim();
+  const wabaId = (process.env.WHATSAPP_BUSINESS_ACCOUNT_ID || "").trim();
+  const ver = (process.env.WHATSAPP_GRAPH_VERSION || "v22.0").trim() || "v22.0";
+
+  if (!token || !wabaId) {
+    return {
+      ok: false,
+      templates: [],
+      error: "WHATSAPP_TOKEN or WHATSAPP_BUSINESS_ACCOUNT_ID is not configured.",
+    };
+  }
+
+  try {
+    const res = await fetch(
+      `https://graph.facebook.com/${encodeURIComponent(ver)}/${encodeURIComponent(wabaId)}/message_templates?fields=id,name,status,category,language,rejected_reason,components&limit=100`,
+      { headers: { Authorization: `Bearer ${token}` }, cache: "no-store" }
+    );
+    const json = (await res.json().catch(() => null)) as {
+      data?: Array<{
+        id?: string;
+        name?: string;
+        status?: string;
+        category?: string;
+        language?: string;
+        rejected_reason?: string;
+        components?: Array<{ type?: string; format?: string; text?: string }>;
+      }>;
+      error?: { message?: string };
+    } | null;
+
+    if (!res.ok || !json?.data) {
+      return {
+        ok: false,
+        templates: [],
+        error: json?.error?.message || `Meta Graph API returned HTTP ${res.status}`,
+      };
+    }
+
+    const templates: MetaTemplateSummary[] = json.data.map((t) => {
+      const comps = t.components || [];
+      const bodyComp = comps.find((c) => (c.type || "").toUpperCase() === "BODY");
+      const headerComp = comps.find((c) => (c.type || "").toUpperCase() === "HEADER");
+      const bodyText = bodyComp?.text || "";
+      let maxPlaceholder = 0;
+      for (const m of bodyText.matchAll(/\{\{\s*(\d+)\s*\}\}/g)) {
+        const idx = Number(m[1]) || 0;
+        if (idx > maxPlaceholder) maxPlaceholder = idx;
+      }
+      return {
+        id: String(t.id || ""),
+        name: String(t.name || ""),
+        status: String(t.status || "UNKNOWN").toUpperCase(),
+        category: String(t.category || "MARKETING").toUpperCase(),
+        language: String(t.language || "en"),
+        ...(t.rejected_reason && t.rejected_reason !== "NONE"
+          ? { rejectedReason: t.rejected_reason }
+          : {}),
+        bodyText,
+        placeholderCount: maxPlaceholder,
+        hasVideoHeader: (headerComp?.format || "").toUpperCase() === "VIDEO",
+        hasImageHeader: (headerComp?.format || "").toUpperCase() === "IMAGE",
+      };
+    });
+
+    const rank = (s: string) => (s === "APPROVED" ? 0 : s === "PENDING" ? 1 : 2);
+    templates.sort((a, b) => rank(a.status) - rank(b.status) || a.name.localeCompare(b.name));
+
+    return { ok: true, templates };
+  } catch (err) {
+    return {
+      ok: false,
+      templates: [],
+      error: err instanceof Error ? err.message : "Failed to fetch Meta templates.",
+    };
+  }
+}
+
+export interface CsvContactItem {
+  waId: string;
+  name: string;
+  phone: string;
+  customTag?: string;
+}
+
+export interface CsvParseResult {
+  contacts: CsvContactItem[];
+  stats: {
+    totalRows: number;
+    validCount: number;
+    invalidCount: number;
+    duplicatesRemoved: number;
+    selfExcluded: number;
+  };
+}
+
+function splitCsvLine(line: string): string[] {
+  const out: string[] = [];
+  let cur = "";
+  let inQuotes = false;
+  for (let i = 0; i < line.length; i += 1) {
+    const ch = line[i];
+    if (ch === '"') {
+      if (inQuotes && line[i + 1] === '"') {
+        cur += '"';
+        i += 1;
+      } else {
+        inQuotes = !inQuotes;
+      }
+    } else if ((ch === "," || ch === "\t") && !inQuotes) {
+      out.push(cur.trim());
+      cur = "";
+    } else {
+      cur += ch;
+    }
+  }
+  out.push(cur.trim());
+  return out;
+}
+
+/** Normalizes Indian/E.164 mobile strings into clean digits-only WhatsApp IDs. */
+export function normalizeCsvPhoneToWaId(rawPhone: string): string | null {
+  const firstSegment = String(rawPhone || "").split(":::")[0] || "";
+  const digits = firstSegment.replace(/\D/g, "");
+  if (!digits) return null;
+  if (digits.length === 10 && /^[6-9]/.test(digits)) {
+    return `91${digits}`;
+  }
+  if (digits.length === 11 && digits.startsWith("0") && /^[6-9]/.test(digits.slice(1))) {
+    return `91${digits.slice(1)}`;
+  }
+  if (digits.length === 12 && digits.startsWith("91") && /^[6-9]/.test(digits.slice(2))) {
+    return digits;
+  }
+  if (digits.length >= 10 && digits.length <= 15 && !/^0+$/.test(digits)) {
+    return digits;
+  }
+  return null;
+}
+
+/**
+ * Parses Google Contacts CSV exports, standard Name+Phone CSVs, or plain pasted phone lines
+ * into deduplicated WhatsApp-ready contacts.
+ */
+export function parseBulkContactsCsv(rawInput: string): CsvParseResult {
+  const businessTail = normalizePhoneTail(
+    process.env.NEXT_PUBLIC_YAGA_WHATSAPP || "919787608569"
+  );
+  const lines = String(rawInput || "")
+    .split(/\r?\n/)
+    .map((l) => l.trim())
+    .filter(Boolean);
+
+  if (!lines.length) {
+    return {
+      contacts: [],
+      stats: { totalRows: 0, validCount: 0, invalidCount: 0, duplicatesRemoved: 0, selfExcluded: 0 },
+    };
+  }
+
+  let startIdx = 0;
+  let nameIdx = -1;
+  let firstNameIdx = -1;
+  let lastNameIdx = -1;
+  let phoneIdx = -1;
+  let tagIdx = -1;
+
+  const firstCols = splitCsvLine(lines[0]).map((c) => c.toLowerCase());
+  const looksLikeHeader = firstCols.some((c) =>
+    /phone|mobile|whatsapp|contact|first\s*name|given\s*name|\bname\b/.test(c)
+  );
+
+  if (looksLikeHeader) {
+    startIdx = 1;
+    nameIdx = firstCols.findIndex((c) => /^(name|full\s*name|customer|customer\s*name)$/.test(c));
+    firstNameIdx = firstCols.findIndex((c) => /^(first\s*name|given\s*name)$/.test(c));
+    lastNameIdx = firstCols.findIndex((c) => /^(last\s*name|family\s*name)$/.test(c));
+    phoneIdx = firstCols.findIndex((c) =>
+      /(phone\s*1\s*-\s*value|mobile|whatsapp|phone\s*number|phone|number|contact)/.test(c)
+    );
+    tagIdx = firstCols.findIndex((c) => /(city|tag|group|division|notes|label|district)/.test(c));
+  }
+
+  const seen = new Set<string>();
+  const contacts: CsvContactItem[] = [];
+  let totalRows = 0;
+  let invalidCount = 0;
+  let duplicatesRemoved = 0;
+  let selfExcluded = 0;
+
+  for (let i = startIdx; i < lines.length; i += 1) {
+    const line = lines[i];
+    if (!line) continue;
+    totalRows += 1;
+
+    let rawName = "";
+    let rawPhone = "";
+    let rawTag = "";
+
+    const cols = splitCsvLine(line);
+    if (looksLikeHeader && phoneIdx >= 0) {
+      rawPhone = cols[phoneIdx] || "";
+      if (!normalizeCsvPhoneToWaId(rawPhone)) {
+        for (let c = 0; c < firstCols.length; c += 1) {
+          if (/phone|mobile/.test(firstCols[c]) && normalizeCsvPhoneToWaId(cols[c] || "")) {
+            rawPhone = cols[c] || "";
+            break;
+          }
+        }
+      }
+      if (nameIdx >= 0 && cols[nameIdx]) {
+        rawName = cols[nameIdx];
+      } else {
+        rawName = [cols[firstNameIdx] || "", cols[lastNameIdx] || ""]
+          .filter(Boolean)
+          .join(" ")
+          .trim();
+      }
+      if (tagIdx >= 0) rawTag = cols[tagIdx] || "";
+    } else if (cols.length >= 2) {
+      const c0Phone = normalizeCsvPhoneToWaId(cols[0]);
+      const c1Phone = normalizeCsvPhoneToWaId(cols[1]);
+      if (!c0Phone && c1Phone) {
+        rawName = cols[0];
+        rawPhone = cols[1];
+        rawTag = cols[2] || "";
+      } else if (c0Phone && !c1Phone) {
+        rawPhone = cols[0];
+        rawName = cols[1];
+        rawTag = cols[2] || "";
+      } else {
+        rawName = cols[0];
+        rawPhone = cols[1] || cols[0];
+        rawTag = cols[2] || "";
+      }
+    } else {
+      const dashSplit = line.match(/^(.+?)\s*[-:|]\s*(\+?\d[\d\s()-]{8,})$/);
+      if (dashSplit) {
+        rawName = dashSplit[1].trim();
+        rawPhone = dashSplit[2].trim();
+      } else {
+        rawPhone = line;
+      }
+    }
+
+    const waId = normalizeCsvPhoneToWaId(rawPhone);
+    if (!waId) {
+      invalidCount += 1;
+      continue;
+    }
+    if (normalizePhoneTail(waId) === businessTail) {
+      selfExcluded += 1;
+      continue;
+    }
+    if (seen.has(waId)) {
+      duplicatesRemoved += 1;
+      continue;
+    }
+    seen.add(waId);
+
+    contacts.push({
+      waId,
+      phone: waId,
+      name: rawName.replace(/\s+/g, " ").trim() || "Friend",
+      ...(rawTag ? { customTag: rawTag.trim() } : {}),
+    });
+  }
+
+  return {
+    contacts,
+    stats: {
+      totalRows,
+      validCount: contacts.length,
+      invalidCount,
+      duplicatesRemoved,
+      selfExcluded,
+    },
+  };
+}
+
+export interface CsvBroadcastPreview {
+  now: number;
+  parseStats: CsvParseResult["stats"];
+  optedOutExcluded: number;
+  buyersExcluded: number;
+  counts: {
+    totalReady: number;
+    active24h: number;
+    ctwa72hFep: number;
+    paidTemplateNeeded: number;
+  };
+  estimatedPaidTemplateCostInr: number;
+  recipients: Array<BroadcastAudienceMember & { customTag?: string }>;
+}
+
+/**
+ * Previews an uploaded/pasted CSV or mobile contact list, cross-checking against existing
+ * WhatsApp chats & buyers so opted-out numbers are suppressed and open 24h/72h windows cost ₹0.
+ */
+export async function previewCsvBroadcast(options: {
+  rawContacts?: string;
+  contacts?: CsvContactItem[];
+  onlyNonBuyers?: boolean;
+  templateCategory?: "marketing" | "utility";
+  maxRecipients?: number;
+  now?: number;
+  chats?: WhatsAppChatRecord[];
+  buyerTails?: Set<string>;
+}): Promise<CsvBroadcastPreview> {
+  const now = options.now ?? Date.now();
+  const parsed: CsvParseResult = options.contacts?.length
+    ? {
+        contacts: options.contacts,
+        stats: {
+          totalRows: options.contacts.length,
+          validCount: options.contacts.length,
+          invalidCount: 0,
+          duplicatesRemoved: 0,
+          selfExcluded: 0,
+        },
+      }
+    : parseBulkContactsCsv(options.rawContacts || "");
+
+  const [chats, buyerTails] = await Promise.all([
+    options.chats ? Promise.resolve(options.chats) : listWhatsAppConversations(),
+    options.buyerTails ? Promise.resolve(options.buyerTails) : fetchBuyerPhoneTails(),
+  ]);
+
+  const chatByTail = new Map<string, WhatsAppChatRecord>();
+  for (const ch of chats) {
+    const t = normalizePhoneTail(ch.profile.phone || ch.profile.waId);
+    if (t) chatByTail.set(t, ch);
+  }
+
+  let optedOutExcluded = 0;
+  let buyersExcluded = 0;
+  const recipients: Array<BroadcastAudienceMember & { customTag?: string }> = [];
+  const cap = Math.min(MAX_BROADCAST_BATCH, Math.max(1, Number(options.maxRecipients) || 250));
+
+  for (const item of parsed.contacts) {
+    const tail = normalizePhoneTail(item.phone || item.waId);
+    const existing = chatByTail.get(tail);
+    if (existing?.profile.optedOut) {
+      optedOutExcluded += 1;
+      continue;
+    }
+    const isBuyer = buyerTails.has(tail);
+    if (options.onlyNonBuyers && isBuyer) {
+      buyersExcluded += 1;
+      continue;
+    }
+
+    const lastInboundAt = existing ? resolveLastInboundTimestamp(existing) : 0;
+    const inboundAgeMs = lastInboundAt > 0 ? now - lastInboundAt : -1;
+    const adReferralAt = Number(existing?.profile.adReferralAt) || 0;
+    const ctwaAgeMs = adReferralAt > 0 ? now - adReferralAt : -1;
+    const inside24h = lastInboundAt > 0 && inboundAgeMs >= 0 && inboundAgeMs <= MAX_LEAD_AGE_MS;
+    const insideCtwa72h = adReferralAt > 0 && ctwaAgeMs >= 0 && ctwaAgeMs <= CTWA_FEP_WINDOW_MS;
+
+    let bucket: BroadcastBucket;
+    let costLabel: string;
+    if (inside24h) {
+      bucket = "active_24h";
+      costLabel = insideCtwa72h
+        ? "₹0 (CTWA 72h + 24h Active)"
+        : "₹0 (24h Service Tier 1,000/mo)";
+    } else if (insideCtwa72h) {
+      bucket = "ctwa_72h_fep";
+      costLabel = "₹0 (72h CTWA Free Entry Point)";
+    } else {
+      bucket = "reengage_expired";
+      costLabel =
+        options.templateCategory === "utility"
+          ? "₹0.115 + GST (Utility Template)"
+          : "₹0.8631 + GST (Marketing Template)";
+    }
+
+    recipients.push({
+      waId: item.waId,
+      name:
+        item.name !== "Friend"
+          ? item.name
+          : existing?.profile.name || "Friend",
+      phone: item.phone,
+      lang: existing?.profile.lang || "ta",
+      bucket,
+      isBuyer,
+      isCtwa: Boolean(adReferralAt > 0 || existing?.profile.ctwaClid),
+      adSourceId: existing?.profile.adSourceId,
+      adHeadline: existing?.profile.adHeadline,
+      campaignIntent: existing ? resolveCampaignIntent(existing.profile) : "hot_deals",
+      leadTier: existing?.profile.leadTier || "cold",
+      lastInboundAt,
+      hoursSinceInbound:
+        lastInboundAt > 0 ? Math.max(0, Math.round((inboundAgeMs / HOUR_MS) * 10) / 10) : -1,
+      ...(adReferralAt > 0 ? { adReferralAt } : {}),
+      ...(insideCtwa72h
+        ? {
+            hoursRemaining72h: Math.max(
+              0,
+              Math.round(((CTWA_FEP_WINDOW_MS - ctwaAgeMs) / HOUR_MS) * 10) / 10
+            ),
+          }
+        : {}),
+      costLabel,
+      ...(item.customTag ? { customTag: item.customTag } : {}),
+    });
+
+    if (recipients.length >= cap) break;
+  }
+
+  const paidUnitCost = options.templateCategory === "utility" ? 0.115 : 0.8631;
+  const paidCount = recipients.filter((r) => r.bucket === "reengage_expired").length;
+
+  return {
+    now,
+    parseStats: parsed.stats,
+    optedOutExcluded,
+    buyersExcluded,
+    counts: {
+      totalReady: recipients.length,
+      active24h: recipients.filter((r) => r.bucket === "active_24h").length,
+      ctwa72hFep: recipients.filter((r) => r.bucket === "ctwa_72h_fep").length,
+      paidTemplateNeeded: paidCount,
+    },
+    estimatedPaidTemplateCostInr: Math.round(paidCount * paidUnitCost * 100) / 100,
+    recipients,
+  };
+}
+
+export interface SavedContactList {
+  id: string;
+  name: string;
+  count: number;
+  createdAt: number;
+  contacts: CsvContactItem[];
+}
+
+/** Saves an uploaded/parsed mobile or CSV contact list in RTDB for one-click campaign reuse. */
+export async function saveBulkContactList(
+  name: string,
+  contacts: CsvContactItem[]
+): Promise<SavedContactList> {
+  const cleanName = String(name || "").trim().slice(0, 80) || "Imported Contacts";
+  const now = Date.now();
+  const id = `list_${now}_${Math.random().toString(36).slice(2, 6)}`;
+  const entry: SavedContactList = {
+    id,
+    name: cleanName,
+    count: contacts.length,
+    createdAt: now,
+    contacts: contacts.slice(0, MAX_BROADCAST_BATCH),
+  };
+  await rtdbSet(`whatsapp/contact_lists/${id}`, entry).catch(() => {});
+  return entry;
+}
+
+/** Lists saved CSV / mobile contact lists sorted newest-first. */
+export async function listSavedContactLists(): Promise<SavedContactList[]> {
+  const raw = await rtdbGet<Record<string, SavedContactList>>("whatsapp/contact_lists").catch(
+    () => null
+  );
+  return Object.values(raw || {})
+    .filter((l) => Boolean(l?.id && Array.isArray(l.contacts)))
+    .sort((a, b) => Number(b.createdAt || 0) - Number(a.createdAt || 0))
+    .slice(0, 20);
+}
+
+/** Deletes a saved contact list from RTDB. */
+export async function deleteSavedContactList(id: string): Promise<boolean> {
+  const clean = String(id || "").trim();
+  if (!clean) return false;
+  await rtdbDelete(`whatsapp/contact_lists/${clean}`).catch(() => {});
+  return true;
+}
+
+/**
+ * Dispatches a CSV / Mobile Contacts broadcast safely:
+ * enforces Approved Meta Templates on cold/>24h numbers while auto-routing any open 24h/72h
+ * window overlaps cleanly and logging all outbound messages into whatsapp/chats.
+ */
+export async function runCsvBulkBroadcast(
+  options: HybridBroadcastRunOptions & {
+    rawContacts?: string;
+    contacts?: CsvContactItem[];
+    listName?: string;
+    saveList?: boolean;
+  }
+): Promise<HybridBroadcastResult & { savedListId?: string }> {
+  const preview = await previewCsvBroadcast(options);
+  let savedListId: string | undefined;
+  if (options.saveList && options.listName && !options.dryRun && preview.recipients.length > 0) {
+    const saved = await saveBulkContactList(
+      options.listName,
+      preview.recipients.map((r) => ({
+        waId: r.waId,
+        name: r.name,
+        phone: r.phone,
+        ...(r.customTag ? { customTag: r.customTag } : {}),
+      }))
+    );
+    savedListId = saved.id;
+  }
+
+  const result = await dispatchHybridBroadcastToRecipients(
+    preview.recipients,
+    preview.now,
+    options,
+    {
+      source: "csv_contacts",
+      listName: options.listName || null,
+    }
+  );
+  return { ...result, ...(savedListId ? { savedListId } : {}) };
 }

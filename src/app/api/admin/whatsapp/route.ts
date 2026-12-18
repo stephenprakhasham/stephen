@@ -16,14 +16,20 @@ import {
   updateBotRule,
 } from "@/lib/whatsapp-bot";
 import {
+  deleteSavedContactList,
+  fetchMetaMessageTemplates,
   getCtwaTemplateConfig,
+  listSavedContactLists,
   preview24hAutoReminders,
   previewBulkBroadcast,
+  previewCsvBroadcast,
   run24hAutoReminders,
   run72hCtwaFollowups,
+  runCsvBulkBroadcast,
   runHybridBulkBroadcast,
   type BroadcastBucket,
   type CampaignIntent,
+  type CsvContactItem,
 } from "@/lib/whatsapp-followup";
 
 export const runtime = "nodejs";
@@ -102,6 +108,10 @@ export async function POST(req: Request) {
       | "run_72h_ctwa"
       | "preview_bulk_broadcast"
       | "run_bulk_broadcast"
+      | "list_meta_templates"
+      | "preview_csv_broadcast"
+      | "run_csv_broadcast"
+      | "delete_contact_list"
       | "add_rule"
       | "update_rule"
       | "delete_rule";
@@ -134,6 +144,10 @@ export async function POST(req: Request) {
     templateCategory?: "marketing" | "utility";
     day2TemplateOverride?: string;
     day3TemplateOverride?: string;
+    rawContacts?: string;
+    contacts?: CsvContactItem[];
+    listName?: string;
+    saveList?: boolean;
   } | null;
 
   if (!body?.action) {
@@ -325,7 +339,7 @@ export async function POST(req: Request) {
   }
 
   if (body.action === "preview_bulk_broadcast") {
-    const [preview, historyMap, reminderPreview] = await Promise.all([
+    const [preview, historyMap, reminderPreview, metaTemplates, savedLists] = await Promise.all([
       previewBulkBroadcast({
         buckets: body.buckets,
         onlyNonBuyers: body.onlyNonBuyers,
@@ -339,6 +353,8 @@ export async function POST(req: Request) {
       }),
       rtdbGet<Record<string, Record<string, unknown>>>("whatsapp/broadcasts").catch(() => null),
       preview24hAutoReminders().catch(() => null),
+      fetchMetaMessageTemplates().catch(() => ({ ok: false, templates: [] })),
+      listSavedContactLists().catch(() => []),
     ]);
     const history = Object.values(historyMap || {})
       .filter(Boolean)
@@ -348,9 +364,66 @@ export async function POST(req: Request) {
       ok: true,
       preview,
       ctwaTemplates: getCtwaTemplateConfig(),
+      metaTemplates: metaTemplates.templates || [],
+      savedLists,
       reminderPreview,
       history,
     });
+  }
+
+  if (body.action === "list_meta_templates") {
+    const [tplRes, savedLists] = await Promise.all([
+      fetchMetaMessageTemplates(),
+      listSavedContactLists().catch(() => []),
+    ]);
+    return NextResponse.json({
+      ok: tplRes.ok,
+      templates: tplRes.templates,
+      savedLists,
+      error: tplRes.error,
+    });
+  }
+
+  if (body.action === "preview_csv_broadcast") {
+    const [csvPreview, savedLists] = await Promise.all([
+      previewCsvBroadcast({
+        rawContacts: body.rawContacts,
+        contacts: body.contacts,
+        onlyNonBuyers: body.onlyNonBuyers,
+        templateCategory: body.templateCategory,
+        maxRecipients: body.maxRecipients,
+      }),
+      listSavedContactLists().catch(() => []),
+    ]);
+    return NextResponse.json({ ok: true, csvPreview, savedLists });
+  }
+
+  if (body.action === "run_csv_broadcast") {
+    const report = await runCsvBulkBroadcast({
+      rawContacts: body.rawContacts,
+      contacts: body.contacts,
+      listName: body.listName,
+      saveList: Boolean(body.saveList),
+      onlyNonBuyers: body.onlyNonBuyers,
+      maxRecipients: body.maxRecipients,
+      freeFormText: body.freeFormText,
+      imageUrl: body.imageUrl,
+      voiceText: body.voiceText,
+      templateName: body.templateName,
+      templateLanguage: body.templateLanguage || body.languageCode,
+      templateBodyParams: body.templateBodyParams,
+      templateVideoMediaId: body.templateVideoMediaId,
+      templateCategory: body.templateCategory,
+      dryRun: body.dryRun === true,
+    });
+    const savedLists = await listSavedContactLists().catch(() => []);
+    return NextResponse.json({ ok: true, report, savedLists });
+  }
+
+  if (body.action === "delete_contact_list") {
+    const deleted = await deleteSavedContactList(body.id || "");
+    const savedLists = await listSavedContactLists().catch(() => []);
+    return NextResponse.json({ ok: deleted, savedLists });
   }
 
   if (body.action === "run_bulk_broadcast") {

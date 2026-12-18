@@ -1560,12 +1560,18 @@ if (window.self === window.top) {
         <div id="bcAuthBanner" class="hidden" role="alert"></div>
         <div class="reel-card" style="margin-bottom:12px">
           <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:10px">
-            <strong style="font-size:13.5px;color:#1e293b">Click buckets below to include/exclude from Broadcast</strong>
+            <strong style="font-size:13.5px;color:#1e293b">Choose Audience Source: Chatbot Buckets or .CSV / Mobile Contacts</strong>
             <div style="display:flex;gap:8px;flex-wrap:wrap">
-              <button type="button" id="bcToggleGuideBtn" class="wa-rem-btn">📋 Meta 72h Template Guide</button>
-              <button type="button" id="bcRefreshBtn" class="wa-rem-btn">🔄 Refresh Audience</button>
+              <button type="button" id="bcSyncMetaTplBtn" class="wa-rem-btn">🔄 Sync Meta Templates</button>
+              <button type="button" id="bcToggleGuideBtn" class="wa-rem-btn">📋 Template Status</button>
+              <button type="button" id="bcRefreshBtn" class="wa-rem-btn">↻ Refresh</button>
             </div>
           </div>
+          <div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:10px">
+            <button type="button" id="bcModeBucketsBtn" class="admin-action">📊 Chatbot &amp; 72h Ad Buckets</button>
+            <button type="button" id="bcModeCsvBtn" class="wa-rem-btn">📥 Upload .CSV / Mobile Contacts</button>
+          </div>
+          <div id="bcBucketsWrap">
           <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:10px;margin-bottom:10px">
             <button type="button" id="bcCard24h" data-bc-bucket="active_24h" style="text-align:left;padding:12px;border-radius:10px;border:2px solid #16a34a;background:#f0fdf4;cursor:pointer">
               <div style="display:flex;justify-content:space-between;align-items:center">
@@ -1596,15 +1602,42 @@ if (window.self === window.top) {
               <button type="button" id="bcCtwaRunBtn" class="admin-action">Run Due 72h CTWA Now</button>
             </div>
           </div>
+          </div>
+          <div id="bcCsvWrap" class="hidden" style="display:grid;gap:10px;border-top:1px solid #e2e8f0;padding-top:10px">
+            <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px">
+              <strong style="font-size:13px">📥 Upload .CSV or Paste Mobile Contacts (Google CSV / Excel / Numbers)</strong>
+              <select id="bcSavedListSelect" style="width:auto;padding:6px 8px;font-size:12px"><option value="">📂 Load Saved Contact List…</option></select>
+            </div>
+            <div style="display:flex;flex-wrap:wrap;gap:10px;align-items:center;font-size:12px">
+              <label style="padding:6px 12px;border-radius:8px;border:1px dashed #2563eb;background:#eff6ff;color:#1d4ed8;font-weight:700;cursor:pointer">
+                📄 Choose .CSV / .TXT File
+                <input id="bcCsvFileInput" type="file" accept=".csv,.txt" style="display:none">
+              </label>
+              <span id="bcCsvFileLabel" style="color:#15803d;font-weight:700"></span>
+              <label style="display:flex;gap:5px;align-items:center"><input type="checkbox" id="bcCsvNoBuyers"> Exclude Past Buyers</label>
+              <select id="bcCsvMaxRec" style="width:auto;padding:6px 8px">
+                <option value="25">Batch Max 25</option>
+                <option value="50">Batch Max 50</option>
+                <option value="100" selected>Batch Max 100</option>
+                <option value="250">Batch Max 250</option>
+              </select>
+            </div>
+            <textarea id="bcCsvText" rows="5" style="width:100%;font-family:monospace;font-size:12px" placeholder="Paste mobile numbers or CSV rows here:&#10;Name,Phone,City&#10;Karthik,9876543210,Sendurai&#10;Priya,+91 91234 56789,Ariyalur"></textarea>
+            <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;font-size:12px">
+              <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">
+                <label style="display:flex;gap:5px;align-items:center"><input type="checkbox" id="bcSaveListCheck"> Save list on Send</label>
+                <input id="bcSaveListName" type="text" placeholder="List name (e.g. Sendurai VIPs)" style="width:200px;padding:6px 8px">
+              </div>
+              <button type="button" id="bcCsvPreviewBtn" class="admin-action">🔍 Parse Contacts &amp; Calculate Cost</button>
+            </div>
+            <div id="bcCsvSummaryBox" class="hidden" style="padding:10px 12px;border-radius:8px;background:#f8fafc;border:1px solid #e2e8f0;font-size:12px"></div>
+            <div id="bcSavedListChips" style="display:flex;flex-wrap:wrap;gap:6px;font-size:11.5px"></div>
+          </div>
         </div>
 
         <div id="bcTemplateGuide" class="reel-card hidden" style="margin-bottom:12px;background:#fefce8;border-color:#fde047">
-          <strong style="font-size:13.5px;color:#854d0e;display:block;margin-bottom:6px">📋 One-Time Meta Business Manager Templates (Copy-Paste Setup — ₹0 in 72h CTWA Window)</strong>
-          <div style="font-size:12px;color:#422006;display:grid;gap:6px">
-            <div><strong>1. <code>yaga_ctwa_day2_showcase</code> (Day 2 @ 36h):</strong><br><code>வணக்கம் {{1}}! நேற்று நீங்கள் பார்த்த {{2}} இப்போது சிறப்பு விலையில் தயாராக உள்ளது. ஆர்டர் &amp; டெலிவரி விவரங்களுக்கு: {{3}}</code></div>
-            <div><strong>2. <code>yaga_ctwa_day3_final_offer</code> (Day 3 @ 60h):</strong><br><code>Hi {{1}}! Final hours for your 72h Meta Ad special: {{2}}. Claim before offer ends: {{3}}</code></div>
-            <div>Add approved names in Vercel Env: <code>WHATSAPP_CTWA_TEMPLATE_DAY2</code> &amp; <code>WHATSAPP_CTWA_TEMPLATE_DAY3</code> (or type template name below).</div>
-          </div>
+          <strong style="font-size:13.5px;color:#854d0e;display:block;margin-bottom:6px">📋 Live Meta Templates Status</strong>
+          <div id="bcMetaTemplatesList" style="font-size:12px;color:#422006;display:grid;gap:6px">Click "🔄 Sync Meta Templates" to load live statuses.</div>
         </div>
 
         <div class="reel-card" style="margin-bottom:12px">
@@ -1653,20 +1686,24 @@ if (window.self === window.top) {
           </div>
 
           <div class="reel-card">
-            <strong style="font-size:13px;color:#1d4ed8;display:block;margin-bottom:6px">🔵🟡 Bucket 2 &amp; 3 Composer (&gt;24h Approved Meta Template)</strong>
+            <strong style="font-size:13px;color:#1d4ed8;display:block;margin-bottom:6px">🔵🟡 Approved Meta Template (24–72h Ad, 72h+ &amp; CSV Contacts)</strong>
+            <select id="bcMetaTplSelect" style="width:100%;margin-bottom:6px;background:#eff6ff;border-color:#93c5fd;font-weight:700">
+              <option value="">-- Select from Live Meta Templates --</option>
+            </select>
             <div style="display:grid;grid-template-columns:2fr 1fr;gap:8px;margin-bottom:6px">
-              <input id="bcTplName" type="text" placeholder="Meta Template Name (e.g. yaga_ctwa_day2_showcase)">
+              <input id="bcTplName" type="text" placeholder="Meta Template Name (e.g. yaga_vip_offer_reengage)">
               <input id="bcTplLang" type="text" value="en" placeholder="Lang (en / ta)">
             </div>
-            <input id="bcTplParams" type="text" value="{{name}}, Today's Special Offer" style="width:100%;margin-bottom:6px" placeholder="Comma-separated body params ({{1}}, {{2}}…)">
+            <div id="bcTplBodyPreview" class="hidden" style="padding:7px 9px;border-radius:6px;background:#f8fafc;border:1px solid #e2e8f0;font-size:11.5px;margin-bottom:6px"></div>
+            <input id="bcTplParams" type="text" value="{{name}}, Today's Special Offer, https://yagagroup.vercel.app/yaga-hot-deals" style="width:100%;margin-bottom:6px" placeholder="Comma params ({{1}}, {{2}}, {{3}}… supports {{name}} & {{tag}})">
             <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-bottom:6px">
               <input id="bcTplVideoId" type="text" placeholder="Optional Video Media ID">
               <select id="bcTplCategory">
-                <option value="marketing">Marketing (~₹0.863 if 72h+)</option>
-                <option value="utility">Utility (~₹0.115 if 72h+)</option>
+                <option value="marketing">Marketing (₹0.8631 if &gt;72h / CSV)</option>
+                <option value="utility">Utility (₹0.1150 if &gt;72h / CSV)</option>
               </select>
             </div>
-            <div style="font-size:11.5px;color:#475569">Contacts in <strong>24h–72h CTWA FEP</strong> pay <strong>₹0</strong> even for Marketing templates. Only Bucket 3 (72h+) incurs template fees.</div>
+            <div style="font-size:11.5px;color:#475569">Only <strong>APPROVED</strong> templates can be sent to &gt;24h / CSV numbers. Contacts inside <strong>24h–72h CTWA FEP</strong> pay <strong>₹0</strong>.</div>
           </div>
         </div>
 
@@ -3623,7 +3660,7 @@ function renderWaReminderPanel(preview, noteText){
 }
 
 const bcSelectedBuckets = new Set(["active_24h", "ctwa_72h_fep"]);
-let bcLastPreview = null, bcWired = false, bcSearchTimer = null, bcDay3TplEnv = "";
+let bcLastPreview = null, bcCsvPreview = null, bcSourceMode = "buckets", bcMetaTemplatesCache = [], bcSavedListsCache = [], bcWired = false, bcSearchTimer = null, bcDay3TplEnv = "";
 const BC_PRESETS = {
   hot: {
     text: "வணக்கம் {{name}}! Yaga Mart-ல் இன்றைய லிமிடெட் ஸ்டாக் சலுகைகள் LIVE ஆகிவிட்டன 🎉 விலை & ஆர்டர் விவரம் பெற இங்கே ரிப்ளை செய்யுங்கள்: https://yagagroup.vercel.app/yaga-hot-deals",
@@ -3674,9 +3711,190 @@ function bcShowStatus(msg){
   el.textContent = msg;
 }
 
+function bcSetSourceMode(mode){
+  bcSourceMode = mode === "csv" ? "csv" : "buckets";
+  if($("bcModeBucketsBtn")) $("bcModeBucketsBtn").className = bcSourceMode === "buckets" ? "admin-action" : "wa-rem-btn";
+  if($("bcModeCsvBtn")) $("bcModeCsvBtn").className = bcSourceMode === "csv" ? "admin-action" : "wa-rem-btn";
+  if($("bcBucketsWrap")) $("bcBucketsWrap").classList.toggle("hidden", bcSourceMode !== "buckets");
+  if($("bcCsvWrap")){
+    $("bcCsvWrap").classList.toggle("hidden", bcSourceMode !== "csv");
+    $("bcCsvWrap").style.display = bcSourceMode === "csv" ? "grid" : "none";
+  }
+  const active = bcSourceMode === "csv" ? ((bcCsvPreview && bcCsvPreview.recipients) || []) : ((bcLastPreview && bcLastPreview.recipients) || []);
+  bcRenderRecipientsTable(active);
+}
+
+function bcRenderMetaTemplatesUi(list){
+  bcMetaTemplatesCache = Array.isArray(list) ? list : [];
+  const sel = $("bcMetaTplSelect");
+  if(sel){
+    const prev = sel.value || ($("bcTplName") && $("bcTplName").value) || "";
+    sel.innerHTML = '<option value="">-- Select from Live Meta Templates (' + bcMetaTemplatesCache.length + ') --</option>' +
+      bcMetaTemplatesCache.map((t)=>'<option value="' + esc(t.name) + '">[' + esc(t.status) + '] ' + esc(t.name) + ' (' + esc(t.language) + ' · ' + esc(t.category) + ')</option>').join("");
+    if(prev && bcMetaTemplatesCache.some((t)=>t.name === prev)) sel.value = prev;
+  }
+  if($("bcMetaTemplatesList")){
+    $("bcMetaTemplatesList").innerHTML = bcMetaTemplatesCache.length
+      ? bcMetaTemplatesCache.map((t)=>'<div style="display:flex;justify-content:space-between;flex-wrap:wrap;gap:6px"><span><strong><code>' + esc(t.name) + '</code></strong> (' + esc(t.language) + ' · ' + esc(t.category) + ' · ' + esc(t.placeholderCount || 0) + ' params)</span><span style="font-weight:700;color:' + (t.status === "APPROVED" ? "#15803d" : t.status === "PENDING" ? "#b45309" : "#b91c1c") + '">' + esc(t.status) + '</span></div>').join("")
+      : '<div>No templates found yet on Meta WABA.</div>';
+  }
+  if($("bcTplName")){
+    const activeTpl = bcMetaTemplatesCache.find((t)=>t.name === $("bcTplName").value.trim());
+    const box = $("bcTplBodyPreview");
+    if(box){
+      if(activeTpl && activeTpl.bodyText){
+        box.classList.remove("hidden");
+        box.innerHTML = '<strong>Template Body (' + esc(activeTpl.status) + '):</strong> ' + esc(activeTpl.bodyText);
+      }else{
+        box.classList.add("hidden");
+      }
+    }
+  }
+}
+
+function bcRenderSavedListsUi(lists){
+  bcSavedListsCache = Array.isArray(lists) ? lists : [];
+  const sel = $("bcSavedListSelect");
+  if(sel){
+    sel.innerHTML = '<option value="">📂 Load Saved Contact List…</option>' +
+      bcSavedListsCache.map((l)=>'<option value="' + esc(l.id) + '">' + esc(l.name) + ' (' + esc(l.count) + ' contacts)</option>').join("");
+  }
+  const chips = $("bcSavedListChips");
+  if(chips){
+    chips.innerHTML = bcSavedListsCache.map((l)=>'<span style="padding:3px 8px;border-radius:999px;background:#f1f5f9;display:inline-flex;gap:6px;align-items:center"><button type="button" data-bc-load-list="' + esc(l.id) + '" style="border:0;background:transparent;cursor:pointer;font-weight:700">📂 ' + esc(l.name) + ' (' + esc(l.count) + ')</button><button type="button" data-bc-del-list="' + esc(l.id) + '" style="border:0;background:transparent;cursor:pointer;color:#b91c1c">✕</button></span>').join("");
+  }
+}
+
+function bcRenderRecipientsTable(rows){
+  const list = Array.isArray(rows) ? rows : [];
+  if($("bcDryN")) $("bcDryN").textContent = String(list.length);
+  if($("bcSendN")) $("bcSendN").textContent = String(list.length);
+  if($("bcSendNowBtn")) $("bcSendNowBtn").innerHTML = '🚀 Send ' + (bcSourceMode === "csv" ? "CSV" : "Hybrid") + ' Broadcast (<span id="bcSendN">' + esc(list.length) + '</span>)';
+  if($("bcSummaryLine")){
+    const cost = bcSourceMode === "csv" ? ((bcCsvPreview && bcCsvPreview.estimatedPaidTemplateCostInr) || 0) : ((bcLastPreview && bcLastPreview.estimatedPaidTemplateCostInr) || 0);
+    $("bcSummaryLine").innerHTML = '<strong>Matched Recipients: ' + esc(list.length) + '</strong> · Est. Paid Template Cost: <strong>₹' + esc(cost) + '</strong>';
+  }
+  const tbody = $("bcRecTable");
+  if(!tbody) return;
+  tbody.innerHTML = list.length ? list.map((r)=>{
+    const bLabel = r.bucket === "active_24h"
+      ? '<span style="padding:2px 7px;border-radius:999px;font-size:11px;font-weight:700;background:#dcfce7;color:#166534">0–24h Free-form</span>'
+      : r.bucket === "ctwa_72h_fep"
+        ? '<span style="padding:2px 7px;border-radius:999px;font-size:11px;font-weight:700;background:#dbeafe;color:#1d4ed8">24–72h Ad (' + esc(r.hoursRemaining72h || 0) + 'h left)</span>'
+        : '<span style="padding:2px 7px;border-radius:999px;font-size:11px;font-weight:700;background:#fef3c7;color:#92400e">' + (bcSourceMode === "csv" ? "Cold CSV Template" : "72h+ Expired") + '</span>';
+    return '<tr style="border-bottom:1px solid #f1f5f9">' +
+      '<td style="padding:6px"><strong>' + esc(r.name) + '</strong><div style="font-size:11px;color:#64748b">' + esc(r.waId) + ' · ' + (r.hoursSinceInbound >= 0 ? esc(r.hoursSinceInbound) + 'h ago' : 'CSV Contact') + (r.isBuyer ? ' · 🛒 Buyer' : '') + '</div></td>' +
+      '<td style="padding:6px">' + bLabel + '</td>' +
+      '<td style="padding:6px">' + esc(r.campaignIntent) + ' · ' + esc(String(r.leadTier || "").toUpperCase()) + '</td>' +
+      '<td style="padding:6px;font-size:11.5px">' + esc(r.customTag || (r.isCtwa ? (r.adHeadline || r.adSourceId || "Meta CTWA Ad") : "Organic / CSV")) + '</td>' +
+      '<td style="padding:6px;font-size:11.5px">' + esc(r.costLabel) + '</td>' +
+    '</tr>';
+  }).join("") : '<tr><td colspan="5" style="padding:12px;text-align:center;color:#64748b">No recipients ready yet.</td></tr>';
+}
+
+async function bcPreviewCsvAdmin(){
+  const raw = ($("bcCsvText") && $("bcCsvText").value) || "";
+  if(!raw.trim()){ bcCsvPreview = null; bcRenderRecipientsTable([]); return; }
+  bcShowStatus("Parsing contacts…");
+  const data = await waPost({
+    action: "preview_csv_broadcast",
+    rawContacts: raw,
+    onlyNonBuyers: !!($("bcCsvNoBuyers") && $("bcCsvNoBuyers").checked),
+    templateCategory: ($("bcTplCategory") && $("bcTplCategory").value) || "marketing",
+    maxRecipients: Number(($("bcCsvMaxRec") && $("bcCsvMaxRec").value) || 100)
+  });
+  if(!data || !data.ok || !data.csvPreview){ bcShowStatus((data && data.error) || "Could not parse contacts."); return; }
+  bcCsvPreview = data.csvPreview;
+  if(data.savedLists) bcRenderSavedListsUi(data.savedLists);
+  const ps = bcCsvPreview.parseStats || {}, cn = bcCsvPreview.counts || {};
+  if($("bcCsvSummaryBox")){
+    $("bcCsvSummaryBox").classList.remove("hidden");
+    $("bcCsvSummaryBox").innerHTML =
+      '<div><strong>Parsed:</strong> ' + esc(ps.validCount || 0) + ' valid · ' + esc(ps.duplicatesRemoved || 0) + ' duplicates removed · ' + esc(ps.invalidCount || 0) + ' invalid skipped · ' + esc(bcCsvPreview.optedOutExcluded || 0) + ' opted-out excluded</div>' +
+      '<div><strong>Smart Routing:</strong> <span style="color:#15803d;font-weight:700">' + esc(cn.active24h || 0) + ' in 0–24h (₹0)</span> · <span style="color:#1d4ed8;font-weight:700">' + esc(cn.ctwa72hFep || 0) + ' in 24–72h Ad (₹0)</span> · <span style="color:#b45309;font-weight:700">' + esc(cn.paidTemplateNeeded || 0) + ' Cold CSV (Est. ₹' + esc(bcCsvPreview.estimatedPaidTemplateCostInr || 0) + ')</span></div>';
+  }
+  bcShowStatus("");
+  if(bcSourceMode === "csv") bcRenderRecipientsTable(bcCsvPreview.recipients || []);
+}
+
 function wireBroadcastControls(){
   if(bcWired) return;
   bcWired = true;
+  if($("bcModeBucketsBtn")) $("bcModeBucketsBtn").onclick = ()=>bcSetSourceMode("buckets");
+  if($("bcModeCsvBtn")) $("bcModeCsvBtn").onclick = ()=>bcSetSourceMode("csv");
+  if($("bcSyncMetaTplBtn")){
+    $("bcSyncMetaTplBtn").onclick = async ()=>{
+      bcShowStatus("Syncing templates from Meta Graph API…");
+      const data = await waPost({ action: "list_meta_templates" });
+      if(data && data.templates){
+        bcRenderMetaTemplatesUi(data.templates);
+        const appN = data.templates.filter((t)=>t.status === "APPROVED").length;
+        bcShowStatus("Synced " + data.templates.length + " Meta templates (" + appN + " APPROVED).");
+      }else{
+        bcShowStatus((data && data.error) || "Template sync failed.");
+      }
+    };
+  }
+  if($("bcMetaTplSelect")){
+    $("bcMetaTplSelect").onchange = ()=>{
+      const val = $("bcMetaTplSelect").value;
+      if(!val) return;
+      if($("bcTplName")) $("bcTplName").value = val;
+      const m = bcMetaTemplatesCache.find((t)=>t.name === val);
+      if(m){
+        if($("bcTplLang")) $("bcTplLang").value = m.language || "en";
+        if($("bcTplCategory")) $("bcTplCategory").value = m.category === "UTILITY" ? "utility" : "marketing";
+      }
+      bcRenderMetaTemplatesUi(bcMetaTemplatesCache);
+    };
+  }
+  if($("bcCsvFileInput")){
+    $("bcCsvFileInput").onchange = (ev)=>{
+      const file = ev.target && ev.target.files && ev.target.files[0];
+      if(!file) return;
+      if($("bcCsvFileLabel")) $("bcCsvFileLabel").textContent = "Loaded: " + file.name;
+      if($("bcSaveListName") && !$("bcSaveListName").value) $("bcSaveListName").value = file.name.replace(/\.(csv|txt)$/i, "");
+      const reader = new FileReader();
+      reader.onload = ()=>{
+        if($("bcCsvText")) $("bcCsvText").value = String(reader.result || "");
+        bcPreviewCsvAdmin();
+      };
+      reader.readAsText(file);
+    };
+  }
+  if($("bcCsvPreviewBtn")) $("bcCsvPreviewBtn").onclick = ()=>bcPreviewCsvAdmin();
+  if($("bcSavedListSelect")){
+    $("bcSavedListSelect").onchange = ()=>{
+      const id = $("bcSavedListSelect").value;
+      const found = bcSavedListsCache.find((l)=>l.id === id);
+      if(!found) return;
+      const lines = ["Name,Phone,Tag"].concat(found.contacts.map((c)=>c.name + "," + c.phone + "," + (c.customTag || ""))).join("\n");
+      if($("bcCsvText")) $("bcCsvText").value = lines;
+      if($("bcCsvFileLabel")) $("bcCsvFileLabel").textContent = "Saved: " + found.name;
+      bcPreviewCsvAdmin();
+    };
+  }
+  if($("bcSavedListChips")){
+    $("bcSavedListChips").onclick = async (ev)=>{
+      const loadBtn = ev.target && ev.target.closest ? ev.target.closest("[data-bc-load-list]") : null;
+      if(loadBtn){
+        const id = loadBtn.getAttribute("data-bc-load-list");
+        const found = bcSavedListsCache.find((l)=>l.id === id);
+        if(found && $("bcCsvText")){
+          $("bcCsvText").value = ["Name,Phone,Tag"].concat(found.contacts.map((c)=>c.name + "," + c.phone + "," + (c.customTag || ""))).join("\n");
+          if($("bcCsvFileLabel")) $("bcCsvFileLabel").textContent = "Saved: " + found.name;
+          bcPreviewCsvAdmin();
+        }
+        return;
+      }
+      const delBtn = ev.target && ev.target.closest ? ev.target.closest("[data-bc-del-list]") : null;
+      if(delBtn){
+        if(!confirm("Delete this saved contact list?")) return;
+        const data = await waPost({ action: "delete_contact_list", id: delBtn.getAttribute("data-bc-del-list") });
+        if(data && data.savedLists) bcRenderSavedListsUi(data.savedLists);
+      }
+    };
+  }
   document.querySelectorAll("[data-bc-bucket]").forEach((card)=>{
     card.onclick = ()=>{
       const key = card.getAttribute("data-bc-bucket");
@@ -3731,10 +3949,19 @@ async function refreshBroadcastAdmin(){
 
   const cfg = data.ctwaTemplates || {}, rem = data.reminderPreview || {};
   bcDay3TplEnv = cfg.day3Template || "";
-  if(cfg.day2Template && $("bcTplName") && !$("bcTplName").value){
-    $("bcTplName").value = cfg.day2Template;
-    if($("bcTplLang")) $("bcTplLang").value = cfg.day2Lang || "en";
+  if(!$("bcTplName").value){
+    const firstApp = (data.metaTemplates || []).find((t)=>t.status === "APPROVED");
+    if(firstApp){
+      $("bcTplName").value = firstApp.name;
+      if($("bcTplLang")) $("bcTplLang").value = firstApp.language || "en";
+      if($("bcTplCategory")) $("bcTplCategory").value = firstApp.category === "UTILITY" ? "utility" : "marketing";
+    }else if(cfg.day2Template){
+      $("bcTplName").value = cfg.day2Template;
+      if($("bcTplLang")) $("bcTplLang").value = cfg.day2Lang || "en";
+    }
   }
+  bcRenderMetaTemplatesUi(data.metaTemplates || []);
+  bcRenderSavedListsUi(data.savedLists || []);
   if($("bcCtwaDripStatus")){
     const tplBadge = cfg.day2Configured
       ? '<span style="color:#15803d;font-weight:700">Templates Active (' + esc(cfg.day2Template) + ')</span>'
@@ -3755,30 +3982,10 @@ async function refreshBroadcastAdmin(){
     adSel.value = prevVal;
   }
 
-  if($("bcSummaryLine")){
-    $("bcSummaryLine").innerHTML =
-      '<strong>Matched Recipients: ' + esc(c.filteredTotal || 0) + '</strong> · Opted-Out Excluded: ' +
-      esc(c.optedOutExcluded || 0) + ' · Est. Paid Template Cost (Bucket 3 only): <strong>₹' +
-      esc(p.estimatedPaidTemplateCostInr || 0) + '</strong>';
-  }
-
-  const tbody = $("bcRecTable");
-  if(tbody){
-    const rows = p.recipients || [];
-    tbody.innerHTML = rows.length ? rows.map((r)=>{
-      const bLabel = r.bucket === "active_24h"
-        ? '<span style="padding:2px 7px;border-radius:999px;font-size:11px;font-weight:700;background:#dcfce7;color:#166534">0–24h Free-form</span>'
-        : r.bucket === "ctwa_72h_fep"
-          ? '<span style="padding:2px 7px;border-radius:999px;font-size:11px;font-weight:700;background:#dbeafe;color:#1d4ed8">24–72h Ad (' + esc(r.hoursRemaining72h || 0) + 'h left)</span>'
-          : '<span style="padding:2px 7px;border-radius:999px;font-size:11px;font-weight:700;background:#fef3c7;color:#92400e">72h+ Expired</span>';
-      return '<tr style="border-bottom:1px solid #f1f5f9">' +
-        '<td style="padding:6px"><strong>' + esc(r.name) + '</strong><div style="font-size:11px;color:#64748b">' + esc(r.waId) + ' · ' + esc(r.hoursSinceInbound) + 'h ago' + (r.isBuyer ? ' · 🛒 Buyer' : '') + '</div></td>' +
-        '<td style="padding:6px">' + bLabel + '</td>' +
-        '<td style="padding:6px">' + esc(r.campaignIntent) + ' · ' + esc(String(r.leadTier || "").toUpperCase()) + '</td>' +
-        '<td style="padding:6px;font-size:11.5px">' + esc(r.isCtwa ? (r.adHeadline || r.adSourceId || "Meta CTWA Ad") : "Organic / Bot") + '</td>' +
-        '<td style="padding:6px;font-size:11.5px">' + esc(r.costLabel) + '</td>' +
-      '</tr>';
-    }).join("") : '<tr><td colspan="5" style="padding:12px;text-align:center;color:#64748b">No recipients match these filters.</td></tr>';
+  if(bcSourceMode === "buckets"){
+    bcRenderRecipientsTable(p.recipients || []);
+  }else if(bcCsvPreview){
+    bcRenderRecipientsTable(bcCsvPreview.recipients || []);
   }
 
   const hCard = $("bcHistoryCard"), hList = $("bcHistoryList");
@@ -3816,19 +4023,22 @@ async function runCtwa72hDripAdmin(dryRun){
 }
 
 async function executeBroadcastAdmin(dryRun){
-  const list = (bcLastPreview && bcLastPreview.recipients) || [];
-  if(!list.length){ bcShowStatus("No recipients match current filters."); return; }
+  const list = bcSourceMode === "csv" ? ((bcCsvPreview && bcCsvPreview.recipients) || []) : ((bcLastPreview && bcLastPreview.recipients) || []);
+  if(!list.length){
+    bcShowStatus(bcSourceMode === "csv" ? "Upload a .CSV or paste numbers and click Parse Contacts first." : "No recipients match current filters.");
+    return;
+  }
+  const estCost = bcSourceMode === "csv" ? ((bcCsvPreview && bcCsvPreview.estimatedPaidTemplateCostInr) || 0) : ((bcLastPreview && bcLastPreview.estimatedPaidTemplateCostInr) || 0);
   if(!dryRun){
     const n24 = list.filter((r)=>r.bucket === "active_24h").length;
     const n72 = list.filter((r)=>r.bucket === "ctwa_72h_fep").length;
     const nExp = list.filter((r)=>r.bucket === "reengage_expired").length;
-    if(!confirm("Send Hybrid WhatsApp Broadcast to " + list.length + " contact(s)?\n• 24h Free-Form: " + n24 + "\n• 72h CTWA ₹0 Template: " + n72 + "\n• 72h+ Paid Template: " + nExp + " (Est. ₹" + (bcLastPreview.estimatedPaidTemplateCostInr || 0) + ")")) return;
+    if(!confirm("Send " + (bcSourceMode === "csv" ? "CSV / Mobile Contacts" : "Hybrid WhatsApp") + " Broadcast to " + list.length + " contact(s)?\n• 24h Free-Form: " + n24 + "\n• 72h CTWA ₹0 Template: " + n72 + "\n• >24h / CSV Paid Template: " + nExp + " (Est. ₹" + estCost + ")")) return;
   }
   bcShowStatus(dryRun ? "Running Dry-Run test…" : "Sending broadcast…");
   const paramsRaw = ($("bcTplParams") && $("bcTplParams").value) || "";
   const bodyParams = paramsRaw.split(",").map((s)=>s.trim()).filter(Boolean);
-  const data = await waPost(Object.assign({
-    action: "run_bulk_broadcast",
+  const commonFields = {
     dryRun: !!dryRun,
     freeFormText: ($("bcFreeText") && $("bcFreeText").value) || "",
     imageUrl: ($("bcImageUrl") && $("bcImageUrl").value.trim()) || undefined,
@@ -3836,11 +4046,25 @@ async function executeBroadcastAdmin(dryRun){
     templateName: ($("bcTplName") && $("bcTplName").value.trim()) || undefined,
     templateLanguage: ($("bcTplLang") && $("bcTplLang").value.trim()) || "en",
     templateBodyParams: bodyParams,
-    templateVideoMediaId: ($("bcTplVideoId") && $("bcTplVideoId").value.trim()) || undefined
-  }, bcGetFilters()));
+    templateVideoMediaId: ($("bcTplVideoId") && $("bcTplVideoId").value.trim()) || undefined,
+    templateCategory: ($("bcTplCategory") && $("bcTplCategory").value) || "marketing"
+  };
+  const payload = bcSourceMode === "csv"
+    ? Object.assign({
+        action: "run_csv_broadcast",
+        rawContacts: ($("bcCsvText") && $("bcCsvText").value) || "",
+        onlyNonBuyers: !!($("bcCsvNoBuyers") && $("bcCsvNoBuyers").checked),
+        maxRecipients: Number(($("bcCsvMaxRec") && $("bcCsvMaxRec").value) || 100),
+        saveList: !!($("bcSaveListCheck") && $("bcSaveListCheck").checked),
+        listName: ($("bcSaveListName") && $("bcSaveListName").value.trim()) || ($("bcCsvFileLabel") && $("bcCsvFileLabel").textContent.replace(/^Loaded:\s*/i, "")) || "CSV Contacts"
+      }, commonFields)
+    : Object.assign({ action: "run_bulk_broadcast" }, bcGetFilters(), commonFields);
+
+  const data = await waPost(payload);
   if(!data || !data.ok || !data.report){ bcShowStatus((data && data.error) || "Broadcast failed."); return; }
+  if(data.savedLists) bcRenderSavedListsUi(data.savedLists);
   const r = data.report, bs = r.bucketStats || {};
-  bcShowStatus((r.dryRun ? "[Dry-Run] " : "") + "Broadcast complete: " + r.sent + "/" + r.attempted + " sent (24h Free-Form: " + (bs.active24hSent || 0) + " · 72h CTWA ₹0: " + (bs.ctwa72hFepSent || 0) + " · Paid Re-engage: " + (bs.reengageSent || 0) + ")" + (r.skippedNoTemplate ? " · " + r.skippedNoTemplate + " skipped (need approved template)" : "") + (r.failedCount ? " · " + r.failedCount + " failed" : "") + ".");
+  bcShowStatus((r.dryRun ? "[Dry-Run] " : "") + (bcSourceMode === "csv" ? "CSV " : "") + "Broadcast complete: " + r.sent + "/" + r.attempted + " sent (24h Free-Form: " + (bs.active24hSent || 0) + " · 72h CTWA ₹0: " + (bs.ctwa72hFepSent || 0) + " · Template: " + (bs.reengageSent || 0) + ")" + (r.skippedNoTemplate ? " · " + r.skippedNoTemplate + " skipped (need APPROVED Meta template)" : "") + (r.failedCount ? " · " + r.failedCount + " failed" : "") + ".");
   if($("bcRunResults")){
     $("bcRunResults").innerHTML = (r.results || []).slice(0, 30).map((x)=>{
       return '<div style="display:flex;justify-content:space-between;padding:3px 0;border-bottom:1px solid #f1f5f9"><span>' + (x.ok ? "✅ " : "❌ ") + esc(x.name) + ' (' + esc(x.waId) + ') · <code>' + esc(x.mode) + '</code></span><span style="color:' + (x.ok ? "#15803d" : "#b91c1c") + '">' + esc(x.ok ? "Sent" : x.error || "Failed") + '</span></div>';
