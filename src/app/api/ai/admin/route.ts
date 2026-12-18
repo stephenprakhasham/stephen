@@ -21,6 +21,13 @@ import {
   listLearningCandidates,
   rejectLearningCandidate,
 } from "@/server/ai/learning";
+import {
+  approveAndExecuteAdminProposal,
+  listAdminProposals,
+  listAiAuditLogs,
+  proposeFirebaseProductChange,
+  rejectAdminProposal,
+} from "@/server/ai/proposals";
 import { processWithIntelligentAi } from "@/server/ai/orchestrator";
 
 export const runtime = "nodejs";
@@ -42,11 +49,13 @@ export async function GET(req: Request) {
     return unauthorizedOrError(err);
   }
 
-  const [knowledge, learningQueue, handoffsRaw, evalRunsRaw] = await Promise.all([
+  const [knowledge, learningQueue, handoffsRaw, evalRunsRaw, proposals, auditLogs] = await Promise.all([
     listAllKnowledgeForAdmin().catch(() => []),
     listLearningCandidates().catch(() => []),
     rtdbGet<Record<string, Record<string, unknown>>>("ai_handoffs").catch(() => null),
     rtdbGet<Record<string, Record<string, unknown>>>("ai_evaluation_runs").catch(() => null),
+    listAdminProposals().catch(() => []),
+    listAiAuditLogs().catch(() => []),
   ]);
 
   const handoffs = Object.values(handoffsRaw || {})
@@ -72,11 +81,14 @@ export async function GET(req: Request) {
       totalKnowledgeCount: knowledge.length,
       pendingLearningCount: learningQueue.filter((l) => l.status === "pending").length,
       openHandoffCount: handoffs.filter((h) => h.status === "open").length,
+      pendingProposalCount: proposals.filter((p) => p.status === "pending").length,
     },
     knowledge,
     learningQueue,
     handoffs,
     evaluations,
+    proposals,
+    auditLogs,
   });
 }
 
@@ -97,7 +109,10 @@ export async function POST(req: Request) {
       | "publish_learning"
       | "reject_learning"
       | "resolve_handoff"
-      | "test_sandbox";
+      | "test_sandbox"
+      | "propose_write"
+      | "approve_proposal"
+      | "reject_proposal";
     id?: string;
     title?: string;
     content?: string;
@@ -109,6 +124,12 @@ export async function POST(req: Request) {
     status?: "draft" | "approved" | "archived";
     targetVersion?: number;
     testQuery?: string;
+    shop?: "hot_deals" | "wholesale";
+    productId?: string;
+    field?: "price" | "mrp" | "stockQty" | "status";
+    newValue?: number | string;
+    reason?: string;
+    expectedHash?: string;
   } | null;
 
   if (!body?.action) {
@@ -224,6 +245,55 @@ export async function POST(req: Request) {
       schemaVersion: SCHEMA_VERSION,
     }).catch(() => {});
     return NextResponse.json({ ok: true, simulation: sim });
+  }
+
+  if (body.action === "propose_write") {
+    if (!body.productId || !body.field || body.newValue === undefined) {
+      return NextResponse.json(
+        { ok: false, error: "productId, field and newValue are required." },
+        { status: 400 }
+      );
+    }
+    const created = await proposeFirebaseProductChange({
+      shop: body.shop === "wholesale" ? "wholesale" : "hot_deals",
+      productId: body.productId.trim(),
+      field: body.field,
+      newValue: body.newValue,
+      reason: body.reason || "Admin panel proposal",
+      actor,
+    });
+    if (!created.ok) {
+      return NextResponse.json({ ok: false, error: created.error }, { status: 400 });
+    }
+    const proposals = await listAdminProposals();
+    return NextResponse.json({ ok: true, proposal: created.proposal, proposals });
+  }
+
+  if (body.action === "approve_proposal") {
+    if (!body.id) return NextResponse.json({ ok: false, error: "id required." }, { status: 400 });
+    const execRes = await approveAndExecuteAdminProposal({
+      proposalId: body.id,
+      reviewer: actor,
+      expectedHash: body.expectedHash,
+    });
+    const [proposals, auditLogs] = await Promise.all([
+      listAdminProposals(),
+      listAiAuditLogs(),
+    ]);
+    return NextResponse.json({
+      ok: execRes.ok,
+      result: execRes,
+      error: execRes.error,
+      proposals,
+      auditLogs,
+    });
+  }
+
+  if (body.action === "reject_proposal") {
+    if (!body.id) return NextResponse.json({ ok: false, error: "id required." }, { status: 400 });
+    await rejectAdminProposal(body.id, actor);
+    const proposals = await listAdminProposals();
+    return NextResponse.json({ ok: true, proposals });
   }
 
   return NextResponse.json({ ok: false, error: "Unsupported action." }, { status: 400 });

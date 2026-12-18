@@ -39,6 +39,18 @@ interface HandoffRow {
   createdAt: number;
 }
 
+interface ProposalRow {
+  id: string;
+  shop: string;
+  productId: string;
+  productName: string;
+  field: string;
+  oldValue: number | string;
+  newValue: number | string;
+  payloadHash: string;
+  status: string;
+}
+
 export function AiBrainAdminPanel() {
   const [flags, setFlags] = useState<{
     intelligenceEnabled: boolean;
@@ -50,10 +62,12 @@ export function AiBrainAdminPanel() {
     approvedKnowledgeCount: number;
     pendingLearningCount: number;
     openHandoffCount: number;
+    pendingProposalCount?: number;
   } | null>(null);
   const [knowledge, setKnowledge] = useState<KnowledgeRow[]>([]);
   const [learningQueue, setLearningQueue] = useState<LearningRow[]>([]);
   const [handoffs, setHandoffs] = useState<HandoffRow[]>([]);
+  const [proposals, setProposals] = useState<ProposalRow[]>([]);
 
   const [kbTitle, setKbTitle] = useState("");
   const [kbContent, setKbContent] = useState("");
@@ -83,6 +97,7 @@ export function AiBrainAdminPanel() {
         setKnowledge(data.knowledge || []);
         setLearningQueue(data.learningQueue || []);
         setHandoffs(data.handoffs || []);
+        setProposals(data.proposals || []);
       } else {
         setStatusMsg(data.error || "Could not load AI Brain overview.");
       }
@@ -377,6 +392,82 @@ export function AiBrainAdminPanel() {
             </div>
           ))}
         </div>
+      </div>
+
+      {/* Pending Firebase RTDB Admin Proposals */}
+      <div style={cardStyle}>
+        <strong style={{ fontSize: "14px" }}>
+          🛡️ Firebase RTDB Admin Proposals ({proposals.filter((p) => p.status === "pending").length} Pending)
+        </strong>
+        {proposals.length === 0 ? (
+          <div style={{ fontSize: "12.5px", color: "#6b7280" }}>
+            No pending Firebase price/stock proposals. Admin writes stay locked behind{" "}
+            <code>AI_ADMIN_WRITES_ENABLED</code>.
+          </div>
+        ) : (
+          <div style={{ display: "grid", gap: "6px", fontSize: "12px" }}>
+            {proposals.map((p) => (
+              <div key={p.id} style={{ padding: "8px", borderRadius: "6px", background: "#f8fafc", border: "1px solid #e2e8f0", display: "flex", justifyContent: "space-between", flexWrap: "wrap", gap: "8px" }}>
+                <span>
+                  <strong>{p.productName}</strong> ({p.shop}.{p.field}):{" "}
+                  <code>{String(p.oldValue)} &rarr; {String(p.newValue)}</code> ·{" "}
+                  <strong>{p.status.toUpperCase()}</strong>
+                </span>
+                {p.status === "pending" && (
+                  <span style={{ display: "flex", gap: "6px" }}>
+                    <button
+                      type="button"
+                      className="btn"
+                      disabled={busy}
+                      onClick={async () => {
+                        setBusy(true);
+                        try {
+                          const r = await fetch("/api/ai/admin", {
+                            method: "POST",
+                            headers: { "Content-Type": "application/json" },
+                            body: JSON.stringify({
+                              action: "approve_proposal",
+                              id: p.id,
+                              expectedHash: p.payloadHash,
+                            }),
+                          });
+                          const d = await r.json();
+                          if (d.proposals) setProposals(d.proposals);
+                          setStatusMsg(d.ok ? "Proposal executed & audited!" : d.error || "Blocked.");
+                        } finally {
+                          setBusy(false);
+                        }
+                      }}
+                    >
+                      Approve
+                    </button>
+                    <button
+                      type="button"
+                      className="btn outline"
+                      disabled={busy}
+                      onClick={async () => {
+                        setBusy(true);
+                        try {
+                          const r = await fetch("/api/ai/admin", {
+                            method: "POST",
+                            headers: { "Content-Type": "application/json" },
+                            body: JSON.stringify({ action: "reject_proposal", id: p.id }),
+                          });
+                          const d = await r.json();
+                          if (d.proposals) setProposals(d.proposals);
+                        } finally {
+                          setBusy(false);
+                        }
+                      }}
+                    >
+                      Reject
+                    </button>
+                  </span>
+                )}
+              </div>
+            ))}
+          </div>
+        )}
       </div>
 
       {/* Handoffs */}

@@ -229,16 +229,33 @@ export async function executeCustomerTool(
 
     const orderRef = (parsed.data.orderRef || "").trim();
     const candidates = await lookupOrdersForSender(ctx.senderWaId, orderRef);
-    // Strict sender-ownership enforcement: NEVER disclose an order belonging to a different phone!
     const owned = candidates.filter((o) => normalizePhoneTail(o.customerPhone) === senderTail);
 
-    if (orderRef && candidates.length > 0 && owned.length === 0) {
-      ctx.evidence.deniedCrossCustomerOrder = true;
-      return {
-        verified: false,
-        denied: true,
-        reason: "Access denied: you can only check orders linked to your own WhatsApp number.",
-      };
+    if (orderRef && owned.length === 0) {
+      // Check without disclosing details whether the ref belongs to a different account
+      const [retailOrders, wholesaleOrders] = await Promise.all([
+        rtdbGet<Record<string, { id?: string; customerPhone?: string }>>("orders"),
+        rtdbGet<Record<string, { id?: string; customerPhone?: string }>>("wholesale/orders"),
+      ]);
+      const allRefs = [
+        ...Object.values(retailOrders || {}),
+        ...Object.values(wholesaleOrders || {}),
+      ];
+      const refLow = orderRef.toLowerCase();
+      const belongsToOther = allRefs.some(
+        (o) =>
+          o?.id &&
+          (o.id.toLowerCase() === refLow || o.id.toLowerCase().startsWith(refLow)) &&
+          normalizePhoneTail(o.customerPhone) !== senderTail
+      );
+      if (belongsToOther) {
+        ctx.evidence.deniedCrossCustomerOrder = true;
+        return {
+          verified: false,
+          denied: true,
+          reason: "Access denied: you can only check orders linked to your own WhatsApp number.",
+        };
+      }
     }
 
     return {

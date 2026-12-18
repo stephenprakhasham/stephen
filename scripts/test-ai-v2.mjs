@@ -95,6 +95,7 @@ async function prepareModules() {
     "learning.ts",
     "tools.ts",
     "validation.ts",
+    "proposals.ts",
     "orchestrator.ts",
   ];
   for (const f of aiFiles) {
@@ -116,6 +117,7 @@ async function prepareModules() {
     learning: await loadAi("learning.ts"),
     tools: await loadAi("tools.ts"),
     validation: await loadAi("validation.ts"),
+    proposals: await loadAi("proposals.ts"),
     orchestrator: await loadAi("orchestrator.ts"),
   };
 }
@@ -194,7 +196,7 @@ function buildKnowledgeFixture(now = Date.now()) {
 
 async function runTests() {
   console.log("YAGA AI v2 - Architecture, Security & Golden Dataset Suite");
-  const { schemas, intent, retrieval, memory, tools, validation, orchestrator } = await prepareModules();
+  const { schemas, intent, retrieval, memory, tools, validation, proposals, orchestrator } = await prepareModules();
   const now = 1_775_000_000_000;
   const fixtureKnowledge = buildKnowledgeFixture(now);
 
@@ -491,6 +493,68 @@ async function runTests() {
     accuracyPct >= 90,
     `${goldenPassed}/50`
   );
+
+  // [3] Phase 4: Firebase RTDB Secure Admin Proposals (Spec Section 9 & 14)
+  console.log("\n[3] Phase 4 Firebase RTDB Admin Proposals & Optimistic Lock");
+  const prodSnap = { id: "prod_charger_12w", name: "Treams 12W Charger", price: 299, updatedAt: now - 5000 };
+  const propRes = await proposals.proposeFirebaseProductChange({
+    shop: "hot_deals",
+    productId: "prod_charger_12w",
+    field: "price",
+    newValue: 249,
+    reason: "Weekend offer",
+    actor: "whatsapp_admin",
+    now,
+    productOverride: prodSnap,
+    dryRun: true,
+  });
+  check(
+    "Propose creates pending Before/After diff without mutating DB",
+    Boolean(propRes.ok && propRes.proposal?.oldValue === 299 && propRes.proposal?.newValue === 249 && propRes.proposal?.status === "pending")
+  );
+
+  const disabledExec = await proposals.approveAndExecuteAdminProposal({
+    proposalId: propRes.proposal.id,
+    reviewer: "admin",
+    proposalOverride: propRes.proposal,
+    liveProductOverride: prodSnap,
+    dryRun: true,
+  });
+  checkEqual("Disabled flag blocks write safely (AI_ADMIN_WRITES_ENABLED=false)", disabledExec.status, "disabled");
+
+  const staleExec = await proposals.approveAndExecuteAdminProposal({
+    proposalId: propRes.proposal.id,
+    reviewer: "admin",
+    now: now + 1000,
+    proposalOverride: propRes.proposal,
+    liveProductOverride: { ...prodSnap, updatedAt: now - 100 }, // concurrent edit!
+    forceWritesEnabledForTest: true,
+    dryRun: true,
+  });
+  checkEqual("Concurrent product update rejects stale proposal", staleExec.status, "stale_conflict");
+
+  const expiredExec = await proposals.approveAndExecuteAdminProposal({
+    proposalId: propRes.proposal.id,
+    reviewer: "admin",
+    now: propRes.proposal.expiresAt + 5000,
+    proposalOverride: propRes.proposal,
+    liveProductOverride: prodSnap,
+    forceWritesEnabledForTest: true,
+    dryRun: true,
+  });
+  checkEqual("Expired approval is rejected cleanly", expiredExec.status, "expired");
+
+  const validExec = await proposals.approveAndExecuteAdminProposal({
+    proposalId: propRes.proposal.id,
+    reviewer: "admin",
+    now: now + 1000,
+    expectedHash: propRes.proposal.payloadHash,
+    proposalOverride: propRes.proposal,
+    liveProductOverride: prodSnap,
+    forceWritesEnabledForTest: true,
+    dryRun: true,
+  });
+  checkEqual("Authorized valid approval succeeds", validExec.status, "succeeded");
 
   await fs.rm(TMP_DIR, { recursive: true, force: true });
 

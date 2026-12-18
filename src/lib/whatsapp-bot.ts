@@ -1042,16 +1042,18 @@ export async function lookupOrdersForSender(
     ...Object.values(wholesaleOrders || {}),
   ].filter((o): o is FirebaseOrder => Boolean(o && o.id));
 
+  const senderTail = normalizePhoneTail(senderPhone);
+  if (!senderTail) return [];
+
   const uuidMatch = text.match(
     /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/i
   );
   if (uuidMatch) {
     const idTarget = uuidMatch[0].toLowerCase();
-    return all.filter((o) => o.id.toLowerCase() === idTarget);
+    return all.filter(
+      (o) => o.id.toLowerCase() === idTarget && normalizePhoneTail(o.customerPhone) === senderTail
+    );
   }
-
-  const senderTail = normalizePhoneTail(senderPhone);
-  if (!senderTail) return [];
 
   return all
     .filter((o) => normalizePhoneTail(o.customerPhone) === senderTail)
