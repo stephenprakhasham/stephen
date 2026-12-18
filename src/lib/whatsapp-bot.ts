@@ -1028,7 +1028,7 @@ export function searchProducts(query: string, products: FirebaseProduct[]): Fire
   return scored.slice(0, 3).map((x) => x.product);
 }
 
-async function lookupOrdersForSender(
+export async function lookupOrdersForSender(
   senderPhone: string,
   text: string
 ): Promise<FirebaseOrder[]> {
@@ -3237,7 +3237,33 @@ async function routeIncomingWhatsAppMessage(
     };
   }
 
-  // 11. Grounded Gemini AI with Tool Calling (Owner Rules + Full Catalog + Send Photos + Chat History)
+  // 11. YAGA AI v2 Orchestrator (behind AI_INTELLIGENCE_ENABLED feature flag) OR Grounded Gemini AI
+  const aiV2Flag = (process.env.AI_INTELLIGENCE_ENABLED || "").trim().toLowerCase();
+  if (aiV2Flag === "1" || aiV2Flag === "true" || aiV2Flag === "yes") {
+    try {
+      const { processWithIntelligentAi } = await import("@/server/ai/orchestrator");
+      const v2 = await processWithIntelligentAi({
+        messageId: msg.id,
+        senderWaId: waId,
+        senderName: msg.senderName,
+        text,
+        dryRun,
+        knowledgeOverride: knowledge,
+      });
+      if (v2.deduplicated) {
+        return { action: "deduplicated", replyText: "", sendResults };
+      }
+      if (v2.replyText) {
+        sendResults.push(await sendWhatsAppText(waId, v2.replyText, dryRun));
+        if (shouldLog) await upsertLeadAndLog(msg, "out", v2.replyText, "bot", "ai_v2_orchestrator");
+        return { action: "ai_v2_orchestrator", matchedCount: 0, replyText: v2.replyText, sendResults };
+      }
+    } catch (err) {
+      console.warn("[whatsapp-bot] AI v2 fallback triggered:", err instanceof Error ? err.message : err);
+    }
+  }
+
+  // Grounded Gemini AI with Tool Calling (Owner Rules + Full Catalog + Send Photos + Chat History)
   const [history, rules, profileMeta] = await Promise.all([
     getRecentChatHistory(waId),
     listBotRules(),

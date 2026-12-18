@@ -99,6 +99,66 @@
       "$category": {
         ".write": "auth != null && auth.uid === 'Nl9YeBmXE6W4Pmg9t2RXvu4X0v72'"
       }
+    },
+    "ai_config": {
+      ".read": "auth != null && auth.uid === 'Nl9YeBmXE6W4Pmg9t2RXvu4X0v72'",
+      ".write": "auth != null && auth.uid === 'Nl9YeBmXE6W4Pmg9t2RXvu4X0v72'"
+    },
+    "ai_knowledge": {
+      ".read": "auth != null && auth.uid === 'Nl9YeBmXE6W4Pmg9t2RXvu4X0v72'",
+      ".write": "auth != null && auth.uid === 'Nl9YeBmXE6W4Pmg9t2RXvu4X0v72'",
+      ".indexOn": ["status", "division", "locale", "updatedAt"]
+    },
+    "ai_knowledge_versions": {
+      ".read": "auth != null && auth.uid === 'Nl9YeBmXE6W4Pmg9t2RXvu4X0v72'",
+      ".write": "auth != null && auth.uid === 'Nl9YeBmXE6W4Pmg9t2RXvu4X0v72'"
+    },
+    "ai_conversations": {
+      ".read": "auth != null && auth.uid === 'Nl9YeBmXE6W4Pmg9t2RXvu4X0v72'",
+      ".write": "auth != null && auth.uid === 'Nl9YeBmXE6W4Pmg9t2RXvu4X0v72'"
+    },
+    "ai_customer_memory": {
+      ".read": "auth != null && auth.uid === 'Nl9YeBmXE6W4Pmg9t2RXvu4X0v72'",
+      ".write": "auth != null && auth.uid === 'Nl9YeBmXE6W4Pmg9t2RXvu4X0v72'",
+      ".indexOn": ["updatedAt", "expiresAt"]
+    },
+    "ai_learning_queue": {
+      ".read": "auth != null && auth.uid === 'Nl9YeBmXE6W4Pmg9t2RXvu4X0v72'",
+      ".write": "auth != null && auth.uid === 'Nl9YeBmXE6W4Pmg9t2RXvu4X0v72'",
+      ".indexOn": ["status", "createdAt", "division", "normalizedKey"]
+    },
+    "ai_feedback": {
+      ".read": "auth != null && auth.uid === 'Nl9YeBmXE6W4Pmg9t2RXvu4X0v72'",
+      ".write": "auth != null && auth.uid === 'Nl9YeBmXE6W4Pmg9t2RXvu4X0v72'"
+    },
+    "ai_admin_proposals": {
+      ".read": "auth != null && auth.uid === 'Nl9YeBmXE6W4Pmg9t2RXvu4X0v72'",
+      ".write": "auth != null && auth.uid === 'Nl9YeBmXE6W4Pmg9t2RXvu4X0v72'",
+      ".indexOn": ["status", "createdAt"]
+    },
+    "ai_audit_logs": {
+      ".read": "auth != null && auth.uid === 'Nl9YeBmXE6W4Pmg9t2RXvu4X0v72'",
+      ".write": "auth != null && auth.uid === 'Nl9YeBmXE6W4Pmg9t2RXvu4X0v72'",
+      ".indexOn": ["createdAt"]
+    },
+    "ai_inbound_events": {
+      ".read": "auth != null && auth.uid === 'Nl9YeBmXE6W4Pmg9t2RXvu4X0v72'",
+      ".write": "auth != null && auth.uid === 'Nl9YeBmXE6W4Pmg9t2RXvu4X0v72'"
+    },
+    "ai_outbound_jobs": {
+      ".read": "auth != null && auth.uid === 'Nl9YeBmXE6W4Pmg9t2RXvu4X0v72'",
+      ".write": "auth != null && auth.uid === 'Nl9YeBmXE6W4Pmg9t2RXvu4X0v72'",
+      ".indexOn": ["status", "createdAt"]
+    },
+    "ai_handoffs": {
+      ".read": "auth != null && auth.uid === 'Nl9YeBmXE6W4Pmg9t2RXvu4X0v72'",
+      ".write": "auth != null && auth.uid === 'Nl9YeBmXE6W4Pmg9t2RXvu4X0v72'",
+      ".indexOn": ["status", "createdAt"]
+    },
+    "ai_evaluation_runs": {
+      ".read": "auth != null && auth.uid === 'Nl9YeBmXE6W4Pmg9t2RXvu4X0v72'",
+      ".write": "auth != null && auth.uid === 'Nl9YeBmXE6W4Pmg9t2RXvu4X0v72'",
+      ".indexOn": ["createdAt"]
     }
   }
 }

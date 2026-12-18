@@ -4,9 +4,10 @@ import { useState } from "react";
 import { WhatsAppInbox } from "@/components/admin/WhatsAppInbox";
 import { ReelsAutoPostPanel } from "@/components/admin/ReelsAutoPostPanel";
 import { WhatsAppBulkBroadcastPanel } from "@/components/admin/WhatsAppBulkBroadcastPanel";
+import { AiBrainAdminPanel } from "@/components/admin/AiBrainAdminPanel";
 
 export function WhatsAppAdminTabs() {
-  const [tab, setTab] = useState<"whatsapp" | "broadcast" | "reels">("whatsapp");
+  const [tab, setTab] = useState<"whatsapp" | "ai" | "broadcast" | "reels">("whatsapp");
 
   return (
     <div style={{ display: "grid", gap: "16px" }}>
@@ -28,6 +29,13 @@ export function WhatsAppAdminTabs() {
         </button>
         <button
           type="button"
+          className={tab === "ai" ? "btn" : "btn outline"}
+          onClick={() => setTab("ai")}
+        >
+          🧠 AI Brain &amp; Learning
+        </button>
+        <button
+          type="button"
           className={tab === "broadcast" ? "btn" : "btn outline"}
           onClick={() => setTab("broadcast")}
         >
@@ -44,6 +52,8 @@ export function WhatsAppAdminTabs() {
 
       {tab === "whatsapp" ? (
         <WhatsAppInbox />
+      ) : tab === "ai" ? (
+        <AiBrainAdminPanel />
       ) : tab === "broadcast" ? (
         <WhatsAppBulkBroadcastPanel />
       ) : (

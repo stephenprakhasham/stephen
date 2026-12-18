@@ -5,6 +5,7 @@ import {
   run72hCtwaFollowups,
 } from "@/lib/whatsapp-followup";
 import { runReelsSlotWatchdog } from "@/lib/social-reels";
+import { purgeExpiredAiMemory } from "@/server/ai/memory";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -18,7 +19,7 @@ function isAuthorizedCron(req: NextRequest): boolean {
 /**
  * Hourly trigger (Vercel Cron or external cron-job.org / GitHub Action) that sends
  * due 24h free-window reminders (8h / 16h / 22.5h), runs Day 2/3 CTWA 72h FEP template
- * follow-ups (36h / 60h), and triggers the Daily Reels Auto-Recovery Watchdog.
+ * follow-ups (36h / 60h), purges expired 30-day AI memory, and runs the Reels Watchdog.
  */
 export async function GET(req: NextRequest) {
   if (!isAuthorizedCron(req)) {
@@ -30,7 +31,7 @@ export async function GET(req: NextRequest) {
   }
 
   const dryRun = req.nextUrl.searchParams.get("dryRun") === "1";
-  const [report, ctwa72hReport, reelsWatchdog] = await Promise.all([
+  const [report, ctwa72hReport, reelsWatchdog, aiMemoryPurge] = await Promise.all([
     run24hAutoReminders({
       trigger: "cron",
       dryRun,
@@ -56,7 +57,10 @@ export async function GET(req: NextRequest) {
       action: "dispatch_failed",
       detail: err instanceof Error ? err.message : "Watchdog error",
     })),
+    dryRun
+      ? Promise.resolve({ checked: 0, purged: 0 })
+      : purgeExpiredAiMemory().catch(() => ({ checked: 0, purged: 0 })),
   ]);
 
-  return NextResponse.json({ ...report, ctwa72hReport, reelsWatchdog });
+  return NextResponse.json({ ...report, ctwa72hReport, reelsWatchdog, aiMemoryPurge });
 }
