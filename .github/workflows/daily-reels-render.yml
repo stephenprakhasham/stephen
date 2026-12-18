@@ -2,8 +2,8 @@ name: YAGA Daily 6AM Reels Pro Renderer
 
 on:
   schedule:
-    # 00:10 UTC = 05:40 AM IST daily (renders 30s+ Path A MP4 ready for 06:00 AM publish)
-    - cron: "10 0 * * *"
+    # 00:10 UTC = 05:40 AM IST & 10:10 UTC = 03:40 PM IST (fallback prepare for 6 AM & 4 PM)
+    - cron: "10 0,10 * * *"
   workflow_dispatch:
     inputs:
       mode:

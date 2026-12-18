@@ -1553,12 +1553,12 @@ if (window.self === window.top) {
       </div>
       <div id="tab-reels" class="admin-tab-panel">
         <div class="admin-page-head">
-          <h2>6:00 AM Reels Auto-Post (Instagram · Facebook · WhatsApp)</h2>
-          <p>Auto-converts your website products &amp; banners into vertical 9:16 MP4 Reels via Cloudinary and publishes daily at 6:00 AM IST.</p>
+          <h2>2× Daily Reels Auto-Post — 6:00 AM &amp; 4:00 PM IST (IG · FB · WA)</h2>
+          <p>Auto-converts your website products &amp; banners into vertical 9:16 MP4 Reels and publishes twice daily at 6:00 AM &amp; 4:00 PM IST.</p>
         </div>
-        <div id="reelsConfigBar" class="wa-config" aria-label="6AM Reels connection status"></div>
+        <div id="reelsConfigBar" class="wa-config" aria-label="Daily Reels connection status"></div>
         <div style="margin:0 0 12px;padding:10px 12px;border-radius:10px;background:#f8fafc;border:1px solid #e2e8f0;display:flex;flex-wrap:wrap;gap:8px;align-items:center;font-size:12px">
-          <strong style="color:#0f172a">🎯 Active 6AM Pages:</strong>
+          <strong style="color:#0f172a">🎯 Active Auto-Post Pages (6 AM &amp; 4 PM):</strong>
           <a href="https://www.facebook.com/555212711009597" target="_blank" rel="noopener" style="color:#1d4ed8;font-weight:700;text-decoration:none">FB · Yaga's Mart ↗</a>
           <a href="https://www.facebook.com/profile.php?id=61556547815395&amp;sk=reels_tab" target="_blank" rel="noopener" style="color:#1d4ed8;font-weight:700;text-decoration:none">FB · Yaga Traders ↗</a>
           <a href="https://www.facebook.com/profile.php?id=61597316174846" target="_blank" rel="noopener" style="color:#1d4ed8;font-weight:700;text-decoration:none">FB · Yaga Jewel Collection ↗</a>
@@ -1571,10 +1571,10 @@ if (window.self === window.top) {
         <div class="reel-grid">
           <form id="reelsSettingsForm" class="reel-card">
             <div class="reel-card-head">
-              <strong>🎬 Daily 6:00 AM Schedule</strong>
+              <strong>🎬 Daily 2× Schedule (6 AM &amp; 4 PM)</strong>
               <label style="display:inline-flex;align-items:center;gap:6px;font-size:12.5px;font-weight:700;cursor:pointer;white-space:nowrap;margin:0">
                 <input id="reelEnabled" type="checkbox" style="width:16px;height:16px;accent-color:#FF6B35;margin:0">
-                Enabled Daily 6:00 AM IST
+                Enabled 2× Daily (6 AM &amp; 4 PM IST)
               </label>
             </div>
             <label style="display:grid;gap:4px;font-size:13px;font-weight:700">
@@ -1597,7 +1597,7 @@ if (window.self === window.top) {
               </div>
             </div>
             <label style="display:grid;gap:4px;font-size:13px;font-weight:700">
-              <span>WhatsApp 6:00 AM Delivery</span>
+              <span>WhatsApp Delivery (6 AM &amp; 4 PM)</span>
               <select id="reelWaMode">
                 <option value="owner_forward">Send Playable MP4 Video to Owner WhatsApp</option>
                 <option value="active_24h">Owner + Active 24h Window Customers (₹0)</option>
@@ -1715,7 +1715,7 @@ if (window.self === window.top) {
           </form>
           <div class="reel-card">
             <div class="reel-card-head">
-              <strong>🚀 Instant Publish &amp; 6:00 AM Preview</strong>
+              <strong>🚀 Instant Publish &amp; Next Auto-Post Preview</strong>
               <button type="button" id="reelRefreshBtn" class="btn-secondary" style="padding:6px 11px;font-size:12px;white-space:nowrap">↻ Refresh</button>
             </div>
             <div style="display:grid;gap:8px;padding:10px;border-radius:10px;background:#f0fdf4;border:1px solid #86efac">
@@ -1725,17 +1725,16 @@ if (window.self === window.top) {
               </label>
               <button type="button" id="reelRunNowBtn" class="admin-action" style="width:100%;padding:12px 16px;font-size:14px;font-weight:800;background:linear-gradient(110deg,#16a34a,#15803d)!important">🚀 Generate &amp; Post 30s Reel Now</button>
               <div style="display:flex;gap:8px;flex-wrap:wrap">
-                <button type="button" id="reelDispatchWorkerBtn" class="btn-secondary hidden" style="flex:1">⚡ Pre-Render Pro Reel (6 AM)</button>
+                <button type="button" id="reelDispatchWorkerBtn" class="btn-secondary hidden" style="flex:1">⚡ Pre-Render Pro Reel</button>
                 <button type="button" id="reelFinalizeIgBtn" class="btn-secondary hidden" style="flex:1">Finalize Pending IG</button>
               </div>
             </div>
             <div id="reelsNextPreview" style="font-size:13px;color:#6f6b70">Loading preview…</div>
             <div style="padding:10px;border-radius:10px;background:#f8fafc;border:1px solid #e2e8f0;font-size:12px;color:#334155;line-height:1.55">
-              <b>cron-job.org Active 30s+ 4-Stage Schedule (Asia/Kolkata):</b><br>
-              5:50 AM → <code>/api/social/cron/daily-reels?stage=prepare</code> (Voice + 3×10.5s segments)<br>
-              5:52 AM → <code>/api/social/cron/daily-reels?stage=stitch</code> (Bake static 30s+ master MP4)<br>
-              6:00 AM → <code>/api/social/cron/daily-reels?stage=publish</code> (Instagram + Facebook + WhatsApp)<br>
-              6:02 AM → <code>/api/social/cron/daily-reels?stage=ig-finalize</code> (Safety finalize if IG still encoding)
+              <b>2× Daily Auto-Post Schedule (Asia/Kolkata):</b><br>
+              🌅 <b>5:53 AM</b> → <code>/api/social/cron/daily-reels?stage=dispatch-worker&amp;mode=publish</code> (Motion Studio renders &amp; posts ~6:00 AM)<br>
+              🌇 <b>3:53 PM</b> → <code>/api/social/cron/daily-reels?stage=dispatch-worker&amp;mode=publish</code> (Motion Studio renders &amp; posts ~4:00 PM)<br>
+              ✅ Backup IG Finalize → 6:05 AM &amp; 4:05 PM <code>?stage=ig-finalize</code>
             </div>
           </div>
         </div>
@@ -1783,7 +1782,7 @@ if (window.self === window.top) {
                 No custom media queued — auto-selecting catalog deals.
               </div>
               <div style="display:flex;gap:8px;flex-wrap:wrap">
-                <button type="button" id="reelSaveCustomQueueBtn" class="btn-secondary" style="flex:1;font-weight:700">📅 Save Queue for 6:00 AM</button>
+                <button type="button" id="reelSaveCustomQueueBtn" class="btn-secondary" style="flex:1;font-weight:700">📅 Save Queue for Next Auto-Post</button>
                 <button type="button" id="reelPostCustomNowBtn" class="admin-action" style="flex:1.2;font-weight:800;background:linear-gradient(110deg,#7c3aed,#4f46e5)!important">🚀 Render &amp; Post Hybrid Reel Now</button>
               </div>
             </div>

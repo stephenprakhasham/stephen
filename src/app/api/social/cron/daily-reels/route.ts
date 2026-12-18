@@ -5,6 +5,7 @@ import { safeTokenMatch } from "@/lib/whatsapp-cloud";
 import { synthesizeGoogleChirp3TamilMp3 } from "@/lib/audio-mixer";
 import {
   dispatchGitHubRenderWorkflow,
+  getReelsSettings,
   runDailyReelsPipeline,
 } from "@/lib/social-reels";
 
@@ -63,9 +64,24 @@ async function handleCron(req: NextRequest) {
   }
 
   if (stageParam === "dispatch-worker") {
-    const dis = await dispatchGitHubRenderWorkflow({
-      mode: dryRun ? "dry_run" : "prepare",
-    });
+    const force = req.nextUrl.searchParams.get("force") === "1";
+    if (!dryRun && !force) {
+      const settings = await getReelsSettings();
+      if (!settings.enabled) {
+        return NextResponse.json({
+          ok: true,
+          skipped: true,
+          reason: "Daily Reels Auto-Post is paused in admin settings.",
+        });
+      }
+    }
+    const modeParam = req.nextUrl.searchParams.get("mode");
+    const mode: "prepare" | "dry_run" | "publish" = dryRun
+      ? "dry_run"
+      : modeParam === "publish"
+        ? "publish"
+        : "prepare";
+    const dis = await dispatchGitHubRenderWorkflow({ mode });
     return NextResponse.json(dis, { status: dis.ok ? 200 : 500 });
   }
 
