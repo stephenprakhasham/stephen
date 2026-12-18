@@ -39,7 +39,7 @@ export const digitalServices = [
   "AI Reels & Posters (₹499)",
   "Daily Auto-Posting (IG, FB & WhatsApp)",
   "Social Media Packs (₹2,500 & ₹4,999)",
-  "WhatsApp AI Sales Bot & Voice Notes",
+  "Official WhatsApp API Bot & Voice Notes",
   "AI Voice Calling & Lead Follow-Up",
   "Meta Ads, Server-Side CAPI & Comment-to-DM",
   "Business Websites (₹2,999 & ₹6,999)",

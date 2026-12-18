@@ -79,8 +79,8 @@ async function main() {
         imageUrl: path.join(PROJECT_ROOT, "public/digital-marketing/ad-kit/slide-2-ai-reels.png"),
       },
       {
-        title: "WhatsApp AI Bot",
-        category: "24/7 Tamil Sales",
+        title: "WhatsApp API Bot",
+        category: "Official Cloud AI",
         price: 4999,
         imageUrl: path.join(PROJECT_ROOT, "public/digital-marketing/ad-kit/slide-5-whatsapp-bot.png"),
       },
@@ -130,7 +130,7 @@ async function main() {
       captionBeats: [
         "AI REELS JUST ₹499!",
         "2× DAILY IG FB WA AUTO-POST",
-        "24/7 TAMIL WHATSAPP AI BOT",
+        "OFFICIAL WHATSAPP API BOT",
         "WEBSITES STARTING ₹2,999!",
         "DM NEXUS FOR FREE DEMO!",
       ],
@@ -153,7 +153,7 @@ async function main() {
           method: "POST",
           headers: { "Content-Type": "application/json", "x-yaga-worker-key": wkey },
           body: JSON.stringify({
-            text: "உங்க பிசினஸ் ஆன்லைனில் பத்து மடங்கு வளர வேண்டுமா? YagaDigiNexus-ல ஏ ஐ ரீல்ஸ் நானூற்று தொண்ணூற்று ஒன்பது ரூபாய் முதல்! டெய்லி ஆட்டோ போஸ்ட், தமிழ் வாட்ஸ்அப் ஏ ஐ பாட், மெட்டா ஆட்ஸ், மற்றும் வெப்சைட் வெறும் இரண்டாயிரத்து தொள்ளாயிரத்து தொண்ணூற்று ஒன்பது ரூபாய் முதல்! இன்றே ஃப்ரீ டெமோ பெற 97876 08569-க்கு வாட்ஸ்அப் பண்ணுங்க!",
+            text: "உங்க பிசினஸ் ஆன்லைனில் பத்து மடங்கு வளர வேண்டுமா? YagaDigiNexus-ல ஏ ஐ ரீல்ஸ் நானூற்று தொண்ணூற்று ஒன்பது ரூபாய் முதல்! டெய்லி ஆட்டோ போஸ்ட், அஃபிஷியல் வாட்ஸ்அப் ஏபிஐ பாட், மெட்டா ஆட்ஸ், மற்றும் வெப்சைட் வெறும் இரண்டாயிரத்து தொள்ளாயிரத்து தொண்ணூற்று ஒன்பது ரூபாய் முதல்! இன்றே ஃப்ரீ டெமோ பெற 97876 08569-க்கு வாட்ஸ்அப் பண்ணுங்க!",
             voiceName: "ta-IN-Chirp3-HD-Aoede",
             speakingRate: 1.15,
           }),

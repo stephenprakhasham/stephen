@@ -52,7 +52,7 @@ export const DIGITAL_PACKAGES = [
   { name: "AI Reels & Posters (30s Cinema V5 + Tamil Voice)", price: "₹499 / reel" },
   { name: "Daily Auto-Posting (2× Daily IG · FB · WhatsApp)", price: "Custom / Package" },
   { name: "Social Media Packs (5 AI Reels + 5 Posts + Management)", price: "₹2,500 · ₹4,999" },
-  { name: "WhatsApp AI Bot (24/7 Tamil/English Catalog + Orders)", price: "Starting ₹4,999" },
+  { name: "WhatsApp API Bot (24/7 Official Cloud AI + Tamil + Orders)", price: "Starting ₹4,999" },
   { name: "AI Voice Calling (Auto Order & Lead Callback)", price: "Custom Quote" },
   { name: "Meta Ads & Auto-DM (CAPI Tracking + Catalog + Comment Bot)", price: "Custom Budget" },
   { name: "Business Websites (Starter ₹2,999 · Company ₹6,999)", price: "₹2,999 · ₹6,999" },
