@@ -234,6 +234,21 @@ footer p{color:var(--muted);font-size:.85rem}
 .proof-grid{display:grid;grid-template-columns:1fr;gap:16px;margin-top:26px}
 @media(min-width:700px){.proof-grid{grid-template-columns:1fr 1fr}}
 .proof-card{background:linear-gradient(135deg,rgba(23,28,43,.95),rgba(16,20,34,.95));border:1px solid rgba(230,179,122,.28);border-radius:18px;padding:22px;display:flex;flex-direction:column;justify-content:space-between;gap:12px}
+/* Owner Command Center Architecture Flow */
+.bi-flow{display:grid;grid-template-columns:1fr;gap:14px;margin-bottom:26px}
+@media(min-width:900px){.bi-flow{grid-template-columns:repeat(4,1fr);gap:18px}}
+.bi-node{position:relative;background:var(--card);border:1px solid rgba(230,179,122,.26);border-radius:16px;padding:20px;display:flex;flex-direction:column;justify-content:space-between;gap:10px}
+.bi-node .bi-num{font-family:var(--mono);font-size:.76rem;font-weight:700;letter-spacing:.12em;color:var(--gold);text-transform:uppercase}
+.bi-node h3{font-size:1.08rem;font-weight:700;color:var(--white);margin:2px 0 4px}
+.bi-node p{font-size:.84rem;color:var(--muted);line-height:1.55}
+.bi-tag{align-self:flex-start;font-family:var(--mono);font-size:.72rem;font-weight:600;padding:4px 10px;border-radius:999px;background:rgba(220,151,80,.12);border:1px solid rgba(220,151,80,.3);color:var(--gold-l)}
+@media(min-width:900px){
+  .bi-node:not(:last-child)::after{content:"→";position:absolute;right:-15px;top:50%;transform:translateY(-50%);color:var(--gold);font-weight:800;font-size:1rem;z-index:2;background:var(--bg2);width:22px;height:22px;display:grid;place-items:center;border-radius:50%;border:1px solid rgba(220,151,80,.35)}
+}
+.bi-kpi-grid{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-top:10px}
+.bi-kpi{padding:10px 12px;border-radius:10px;background:rgba(255,255,255,.05);border:1px solid rgba(255,255,255,.08)}
+.bi-kpi span{display:block;font-size:.72rem;color:var(--muted);text-transform:uppercase;letter-spacing:.06em}
+.bi-kpi strong{display:block;font-family:var(--mono);font-size:.98rem;color:var(--white);margin-top:3px}
 .form-status{margin-top:10px;padding:10px 14px;border-radius:10px;font-size:.85rem;font-weight:700;display:none}
 .form-status.ok{display:block;background:rgba(22,163,74,.18);border:1px solid rgba(74,222,128,.45);color:#bbf7d0}
 </style>
@@ -247,7 +262,8 @@ footer p{color:var(--muted);font-size:.85rem}
       <a href="#home">Overview</a>
       <a href="#services">Solutions</a>
       <a href="#pricing">Pricing</a>
-      <a href="#whatsapp-bot">WhatsApp API Bot</a>
+      <a href="#whatsapp-bot">WhatsApp Bot</a>
+      <a href="#owner-bi">Owner BI</a>
       <a href="#videos">Portfolio</a>
       <a href="#contact">Contact</a>
     </nav>
@@ -257,7 +273,7 @@ footer p{color:var(--muted);font-size:.85rem}
     </div>
   </div>
   <nav class="mobile-drawer" id="mobileDrawer">
-    <a href="#home">Overview</a><a href="#services">Solutions</a><a href="#pricing">Pricing</a><a href="#whatsapp-bot">WhatsApp API Bot</a><a href="#videos">Portfolio</a><a href="#contact">Contact</a>
+    <a href="#home">Overview</a><a href="#services">Solutions</a><a href="#pricing">Pricing</a><a href="#whatsapp-bot">WhatsApp Bot</a><a href="#owner-bi">Owner BI</a><a href="#videos">Portfolio</a><a href="#contact">Contact</a>
   </nav>
 </header>
 
@@ -409,6 +425,7 @@ footer p{color:var(--muted);font-size:.85rem}
         </div>
         <div style="display:flex;gap:10px;flex-wrap:wrap">
           <a href="https://wa.me/919787608569?text=Hello%20REF%3ADIGITAL%20I%20would%20like%20to%20test%20the%20Official%20WhatsApp%20API%20Bot" target="_blank" rel="noopener" class="btn btn-gold">Test Live WhatsApp API Bot →</a>
+          <a href="#owner-bi" class="btn btn-outline">See Owner BI Flow ↓</a>
           <a href="#contact" data-pick="WhatsApp API Bot (Starting ₹4,999)" class="btn btn-outline svc-pick">Deploy for Your Business</a>
         </div>
       </div>
@@ -423,6 +440,87 @@ footer p{color:var(--muted);font-size:.85rem}
           </div>
         </div>
         <div style="font-size:.85rem;color:#86efac;font-weight:700">Starting ₹4,999 · 100% Official Meta Cloud API Policy Compliant</div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<section class="alt" id="owner-bi">
+  <div class="container">
+    <div class="sec-head">
+      <div class="eyebrow">Executive Telemetry · Owner Command Center</div>
+      <h2>Monitor Revenue, Orders &amp; Inventory From One Verified WhatsApp Thread.</h2>
+      <p>Skip manual spreadsheets and admin logins. Authorized business owners send a text or voice query via WhatsApp and receive real-time sales, pending COD confirmations, lead pipeline health, and stock alerts in seconds.</p>
+    </div>
+
+    <div class="bi-flow">
+      <div class="bi-node">
+        <div>
+          <div class="bi-num">Step 01 · Input</div>
+          <h3>Authorized Founder Query</h3>
+          <p>Owner sends <code style="color:var(--gold-l)">#report</code>, <code style="color:var(--gold-l)">#orders</code>, or a Tamil/English voice note from a whitelisted mobile number.</p>
+        </div>
+        <span class="bi-tag">Phone Whitelist</span>
+      </div>
+      <div class="bi-node">
+        <div>
+          <div class="bi-num">Step 02 · Security Gate</div>
+          <h3>Role-Based Verification</h3>
+          <p>Official Meta Cloud API webhook verifies sender privileges (<code style="color:var(--gold-l)">isBotAdminPhone</code>) and isolates internal data from buyers.</p>
+        </div>
+        <span class="bi-tag">Zero Public Exposure</span>
+      </div>
+      <div class="bi-node">
+        <div>
+          <div class="bi-num">Step 03 · Live Sync</div>
+          <h3>Storefront &amp; CRM Query</h3>
+          <p>Reads live orders, COD verification queue, Hot/Warm CRM leads, and SKU inventory across Firebase and Supabase.</p>
+        </div>
+        <span class="bi-tag">Real-Time DB Bridge</span>
+      </div>
+      <div class="bi-node">
+        <div>
+          <div class="bi-num">Step 04 · Output</div>
+          <h3>Executive Brief &amp; Control</h3>
+          <p>Returns a structured KPI report — or applies live <code style="color:var(--gold-l)">#rule</code> updates instantly across your website and customer bot.</p>
+        </div>
+        <span class="bi-tag">24/7 Instant Action</span>
+      </div>
+    </div>
+
+    <div class="proof-grid">
+      <div class="proof-card">
+        <div>
+          <div class="meta">01 · Executive Capabilities</div>
+          <h3 style="margin:6px 0">What Founders Query &amp; Control Anytime</h3>
+          <ul class="check" style="margin-top:10px">
+            <li><span class="c">✓</span> <b>Live Sales &amp; COD Status:</b> Query <code style="color:var(--gold-l)">#report</code> or <code style="color:var(--gold-l)">#orders</code> for daily revenue and pending confirmations</li>
+            <li><span class="c">✓</span> <b>CRM Pipeline Visibility:</b> Check <code style="color:var(--gold-l)">#leads</code> for Hot, Warm &amp; Cold volume plus overdue callbacks</li>
+            <li><span class="c">✓</span> <b>Inventory &amp; Reel Health:</b> Run <code style="color:var(--gold-l)">#stock</code> for low-stock SKUs and automated reel publishing status</li>
+            <li><span class="c">✓</span> <b>Voice-Driven Rule Control:</b> Issue <code style="color:var(--gold-l)">#rule</code> or voice instructions to update offers across Web &amp; Bot</li>
+          </ul>
+        </div>
+        <div style="display:flex;gap:10px;flex-wrap:wrap">
+          <a href="#contact" data-pick="Owner WhatsApp BI &amp; Command Center" class="btn btn-gold svc-pick">Deploy Owner Command Center →</a>
+          <a href="#pricing" class="btn btn-outline">Included in Bot &amp; Enterprise</a>
+        </div>
+      </div>
+
+      <div class="proof-card" style="background:linear-gradient(155deg,#121629,#181f38);border-color:rgba(230,179,122,.4)">
+        <div>
+          <div class="meta" style="color:var(--gold-l)">02 · Sample Executive Report Output (Demo Preview)</div>
+          <h3 style="margin:6px 0;color:#fff">Instant KPI Snapshot in WhatsApp</h3>
+          <div style="padding:10px 14px;border-radius:12px;background:rgba(255,255,255,.06);font-size:.84rem;margin-top:10px">
+            <b>Whitelisted Founder (•••• ••4874):</b> <code style="color:var(--gold-l)">#report</code> — Share today's sales, pending COD &amp; low-stock alerts.
+          </div>
+          <div class="bi-kpi-grid">
+            <div class="bi-kpi"><span>Today's Revenue</span><strong>₹42,850 · 18 Orders</strong></div>
+            <div class="bi-kpi"><span>Pending COD</span><strong>3 Awaiting Confirm</strong></div>
+            <div class="bi-kpi"><span>CRM Lead Tier</span><strong>5 Hot · 9 Warm Leads</strong></div>
+            <div class="bi-kpi"><span>Inventory &amp; Reels</span><strong>2 Low Stock · 2× Active</strong></div>
+          </div>
+        </div>
+        <div style="font-size:.82rem;color:var(--gold-l);font-weight:600">Role-Based Whitelisting · Private Backend Telemetry · Zero Customer Visibility</div>
       </div>
     </div>
   </div>
@@ -490,7 +588,7 @@ footer p{color:var(--muted);font-size:.85rem}
             <div><label>Full Name *</label><input id="fName" required placeholder="Your full name"></div>
             <div><label>WhatsApp / Phone Number *</label><input id="fMobile" required type="tel" placeholder="10-digit WhatsApp number"></div>
           </div>
-          <div style="margin-bottom:12px"><label>Primary Service Interest *</label><select id="fService"><option>AI Video &amp; Offer Creative (₹499)</option><option>Automated Social Publishing</option><option>Social &amp; YouTube Retainers (₹2,500 / ₹4,999)</option><option>WhatsApp API Bot (Starting ₹4,999)</option><option>AI Voice Sales Agents</option><option>Meta Ads, CAPI &amp; Auto-DM</option><option>Google Ads &amp; SEO Setup (₹4,499)</option><option>Websites &amp; Starter Store (₹2,999 / ₹6,999)</option><option>Enterprise D2C &amp; B2B Store (₹14,999+)</option></select></div>
+          <div style="margin-bottom:12px"><label>Primary Service Interest *</label><select id="fService"><option>AI Video &amp; Offer Creative (₹499)</option><option>Automated Social Publishing</option><option>Social &amp; YouTube Retainers (₹2,500 / ₹4,999)</option><option>WhatsApp API Bot (Starting ₹4,999)</option><option>Owner WhatsApp BI &amp; Command Center</option><option>AI Voice Sales Agents</option><option>Meta Ads, CAPI &amp; Auto-DM</option><option>Google Ads &amp; SEO Setup (₹4,499)</option><option>Websites &amp; Starter Store (₹2,999 / ₹6,999)</option><option>Enterprise D2C &amp; B2B Store (₹14,999+)</option></select></div>
           <button type="submit" id="fSubmitBtn" class="btn btn-gold" style="width:100%">Request Consultation via WhatsApp →</button>
           <div id="enquiryStatus" class="form-status"></div>
         </form>

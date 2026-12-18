@@ -1724,6 +1724,53 @@ async function testDailyReelsAutoPost(audioMixer, cloudinary, metaSocial, skills
   );
 }
 
+async function testOwnerBusinessReports(bot) {
+  console.log("\n[17] Owner Business Intelligence Reports (#report / #orders / #leads / #stock)");
+  const ownerWa = "917406624874";
+  const buyerWa = "919000000777";
+
+  const sumRes = await bot.handleIncomingWhatsAppMessage(
+    { id: `bi_sum_${Date.now()}`, from: ownerWa, text: "#report" },
+    { dryRun: true, logChat: false }
+  );
+  check(
+    "Verified owner #report returns live Executive Business Brief",
+    sumRes.action === "admin_report_summary" &&
+      (sumRes.replyText || "").includes("YAGA Executive Business Brief") &&
+      (sumRes.replyText || "").includes("Today's Sales"),
+    sumRes.action
+  );
+
+  const ordRes = await bot.handleIncomingWhatsAppMessage(
+    { id: `bi_ord_${Date.now()}`, from: ownerWa, text: "#orders" },
+    { dryRun: true, logChat: false }
+  );
+  checkEqual("Verified owner #orders routes to admin_report_orders", ordRes.action, "admin_report_orders");
+
+  const leadRes = await bot.handleIncomingWhatsAppMessage(
+    { id: `bi_lead_${Date.now()}`, from: ownerWa, text: "#leads" },
+    { dryRun: true, logChat: false }
+  );
+  checkEqual("Verified owner #leads routes to admin_report_leads", leadRes.action, "admin_report_leads");
+
+  const stockRes = await bot.handleIncomingWhatsAppMessage(
+    { id: `bi_stock_${Date.now()}`, from: ownerWa, text: "#stock" },
+    { dryRun: true, logChat: false }
+  );
+  checkEqual("Verified owner #stock routes to admin_report_stock", stockRes.action, "admin_report_stock");
+
+  const unauthRes = await bot.handleIncomingWhatsAppMessage(
+    { id: `bi_unauth_${Date.now()}`, from: buyerWa, text: "#report" },
+    { dryRun: true, logChat: false }
+  );
+  check(
+    "Unverified buyer sending #report is blocked from admin brief",
+    unauthRes.action !== "admin_report_summary" &&
+      !(unauthRes.replyText || "").includes("YAGA Executive Business Brief"),
+    unauthRes.action
+  );
+}
+
 // ---------------------------------------------------------------------------
 // Runner
 // ---------------------------------------------------------------------------
@@ -1757,6 +1804,7 @@ async function main() {
   await testOwnerRulesAndPrecision(knowledge, bot, followup, store, metaSocial);
   await testVoiceInstructions(cloud, knowledge, bot);
   await testDailyReelsAutoPost(audioMixer, cloudinary, metaSocial, skills, reels, cloud);
+  await testOwnerBusinessReports(bot);
 
   console.log("\n" + "-".repeat(60));
   console.log(`Assertions passed: ${passed}`);

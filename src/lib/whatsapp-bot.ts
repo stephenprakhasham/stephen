@@ -306,6 +306,119 @@ export async function deleteBotRule(idOrOneBasedIndex: string | number): Promise
   return target;
 }
 
+export type OwnerReportTopic = "summary" | "orders" | "leads" | "stock";
+
+function toIstDateKey(ms: number): string {
+  return new Intl.DateTimeFormat("en-CA", {
+    timeZone: "Asia/Kolkata",
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+  }).format(new Date(ms));
+}
+
+function formatInrReport(amount: number): string {
+  return `₹${Math.round(Number(amount) || 0).toLocaleString("en-IN")}`;
+}
+
+export async function buildOwnerBusinessReport(
+  topic: OwnerReportTopic,
+  nowMs = Date.now()
+): Promise<string> {
+  const todayKey = toIstDateKey(nowMs);
+  const [ordersMap, leadsMap, queueMap, reelsSched, rules, knowledge] = await Promise.all([
+    rtdbGet<Record<string, HotDealsOrder | null>>("orders"),
+    rtdbGet<Record<string, Record<string, unknown> | null>>("leads"),
+    rtdbGet<Record<string, { status?: string; customerName?: string; total?: number; humanHandoffRequired?: boolean; resolvedByHuman?: boolean } | null>>("voice/queue"),
+    rtdbGet<{ lastRunAt?: number; lastStatus?: string; lastSlot?: string }>("marketing/reelsSchedule"),
+    listBotRules(true),
+    getWholeSiteKnowledge().catch(() => null),
+  ]);
+
+  const orders = Object.values(ordersMap || {})
+    .filter((o): o is HotDealsOrder => Boolean(o && o.id))
+    .sort((a, b) => (Number(b.createdAt) || 0) - (Number(a.createdAt) || 0));
+
+  const todayOrders = orders.filter((o) => toIstDateKey(Number(o.createdAt) || 0) === todayKey);
+  const todayRevenue = todayOrders.reduce((sum, o) => sum + (Number(o.total) || 0), 0);
+  const pendingCod = orders.filter((o) => (o.status || "new") === "new");
+  const confirmedOrders = orders.filter((o) => o.status === "confirmed");
+
+  const leads = Object.values(leadsMap || {})
+    .filter((l): l is Record<string, unknown> => Boolean(l && typeof l === "object"))
+    .sort((a, b) => (Number(b.createdAt) || 0) - (Number(a.createdAt) || 0));
+  const todayLeads = leads.filter((l) => toIstDateKey(Number(l.createdAt) || 0) === todayKey);
+  const hotLeads = leads.filter((l) => l.tier === "hot" || l.leadTier === "hot");
+  const warmLeads = leads.filter((l) => l.tier === "warm" || l.leadTier === "warm");
+
+  const queueItems = Object.values(queueMap || {}).filter(Boolean);
+  const humanFollowUps = queueItems.filter(
+    (q) => q && (q.status === "human_follow_up" || q.humanHandoffRequired) && !q.resolvedByHuman
+  );
+
+  const allProducts = knowledge?.allProducts || [];
+  const lowStockItems = allProducts.filter((p) => p.stockQty !== undefined && p.stockQty <= 5);
+  const outOfStockCount = lowStockItems.filter((p) => (p.stockQty ?? 0) <= 0).length;
+
+  if (topic === "orders") {
+    const recentLines = orders.slice(0, 5).map((o, i) => {
+      const status = (o.status || "new").toUpperCase();
+      return `${i + 1}. *${o.customerName || "Customer"}* · ${formatInrReport(Number(o.total) || 0)} · ${status} (\`${o.id.slice(0, 14)}\`)`;
+    });
+    return (
+      `📦 *Owner Orders Report (${todayKey})*\n\n` +
+      `• *Today:* ${todayOrders.length} orders · ${formatInrReport(todayRevenue)}\n` +
+      `• *Pending COD (new):* ${pendingCod.length}\n` +
+      `• *Confirmed Total:* ${confirmedOrders.length} / ${orders.length}\n\n` +
+      (recentLines.length > 0 ? `*Latest Orders:*\n${recentLines.join("\n")}` : `_No orders recorded yet._`)
+    );
+  }
+
+  if (topic === "leads") {
+    const recentLeadLines = leads.slice(0, 5).map((l, i) => {
+      const name = String(l.name || l.customerName || "Lead");
+      const phone = String(l.phone || l.waId || "").slice(-10);
+      const tier = String(l.tier || l.leadTier || "warm").toUpperCase();
+      const summary = String(l.productSummary || l.source || "Enquiry").slice(0, 32);
+      return `${i + 1}. [${tier}] *${name}* (${phone || "N/A"}) — ${summary}`;
+    });
+    return (
+      `🎯 *Owner Leads & CRM Report (${todayKey})*\n\n` +
+      `• *Today's New Leads:* ${todayLeads.length} (Total: ${leads.length})\n` +
+      `• *Pipeline:* 🔥 ${hotLeads.length} Hot · 🟡 ${warmLeads.length} Warm\n` +
+      `• *Human Callbacks Due:* ${humanFollowUps.length}\n\n` +
+      (recentLeadLines.length > 0 ? `*Latest Leads:*\n${recentLeadLines.join("\n")}` : `_No CRM leads recorded yet._`)
+    );
+  }
+
+  if (topic === "stock") {
+    const lowLines = lowStockItems.slice(0, 6).map((p, i) =>
+      `${i + 1}. *${p.name}* (${p.division}) — ${p.stockQty === 0 ? "OUT OF STOCK" : `${p.stockQty} left`}`
+    );
+    return (
+      `📊 *Owner Inventory & Catalog Report (${todayKey})*\n\n` +
+      `• *Active Catalog:* ${allProducts.length} SKUs (Hot Deals: ${knowledge?.hotDeals.length ?? 0} · Wholesale: ${knowledge?.wholesale.length ?? 0} · Supabase: ${knowledge?.supabaseCatalog.length ?? 0})\n` +
+      `• *Low/Out-of-Stock (≤5 qty):* ${lowStockItems.length} (${outOfStockCount} at 0)\n\n` +
+      (lowLines.length > 0 ? `*Restock Attention:*\n${lowLines.join("\n")}` : `✅ All tracked inventory SKUs have healthy stock (>5 units).`)
+    );
+  }
+
+  const reelsText = reelsSched?.lastRunAt
+    ? `${reelsSched.lastStatus || "ran"} (${toIstDateKey(reelsSched.lastRunAt)})`
+    : "Ready (6 AM & 4 PM IST)";
+  const activeRulesCount = rules.filter((r) => r.active !== false).length;
+
+  return (
+    `📈 *YAGA Executive Business Brief (${todayKey})*\n\n` +
+    `💰 *Today's Sales:* ${formatInrReport(todayRevenue)} (${todayOrders.length} orders)\n` +
+    `📦 *Pending COD Confirmations:* ${pendingCod.length} (${confirmedOrders.length} confirmed total)\n` +
+    `🎯 *Leads Pipeline:* ${todayLeads.length} today · ${hotLeads.length} Hot · ${humanFollowUps.length} callbacks due\n` +
+    `🛒 *Catalog & Stock:* ${allProducts.length} active SKUs · ${lowStockItems.length} low-stock alerts\n` +
+    `🤖 *Automation:* ${activeRulesCount} active bot rules · Reels: ${reelsText}\n\n` +
+    `_Quick Commands:_ \`#orders\`, \`#leads\`, \`#stock\`, \`#list\`, \`#help\``
+  );
+}
+
 async function tryHandleAdminRuleCommand(
   waId: string,
   text: string,
@@ -314,6 +427,16 @@ async function tryHandleAdminRuleCommand(
   const trimmed = text.trim();
   if (!trimmed.startsWith("#")) return { handled: false };
   if (!isBotAdminPhone(waId)) return { handled: false };
+
+  const reportMatch = trimmed.match(/^#(report|summary|status|today|orders|leads|stock)\b/i);
+  if (reportMatch) {
+    const cmdWord = reportMatch[1].toLowerCase();
+    const topic: OwnerReportTopic =
+      cmdWord === "orders" ? "orders" : cmdWord === "leads" ? "leads" : cmdWord === "stock" ? "stock" : "summary";
+    const replyText = await buildOwnerBusinessReport(topic);
+    const sendResults = [await sendWhatsAppText(waId, replyText, dryRun)];
+    return { handled: true, action: `admin_report_${topic}`, replyText, sendResults };
+  }
 
   const addMatch = trimmed.match(/^#(?:rule|add|train|instruction)\s+([\s\S]+)$/i);
   if (addMatch) {
@@ -383,8 +506,12 @@ async function tryHandleAdminRuleCommand(
 
   if (/^#help\b/i.test(trimmed)) {
     const replyText =
-      `🛠️ *Owner Bot Commands (917406624874):*\n` +
-      `• \`#rule <instruction>\` — Add a new rule\n` +
+      `🛠️ *Owner Bot Commands (Executive BI & Rules):*\n` +
+      `• \`#report\` / \`#today\` — Live Sales, COD, Leads & Stock Brief\n` +
+      `• \`#orders\` — Today's Revenue & Latest Orders\n` +
+      `• \`#leads\` — Hot/Warm Leads & Callback Queue\n` +
+      `• \`#stock\` — Catalog Count & Low-Stock Alerts\n` +
+      `• \`#rule <instruction>\` — Add a new bot rule\n` +
       `• \`#list\` — Show all saved rules\n` +
       `• \`#edit <no> <new text>\` — Edit rule\n` +
       `• \`#pause <no>\` / \`#enable <no>\` — Toggle rule\n` +
@@ -1723,9 +1850,10 @@ async function askGeminiFallback(
 }
 
 export interface VoiceUnderstandingResult {
-  intent: "add_rule" | "list_rules" | "edit_rule" | "delete_rule" | "test_query" | "unclear";
+  intent: "add_rule" | "list_rules" | "edit_rule" | "delete_rule" | "business_report" | "test_query" | "unclear";
   transcript: string;
   ruleText?: string;
+  reportTopic?: OwnerReportTopic;
   deleteIndex?: number;
   editIndex?: number;
 }
@@ -1745,18 +1873,20 @@ export async function understandVoiceWithGemini(options: {
 The owner may speak in Tamil, English, Hindi, or mixed Tanglish/Hinglish.
 Listen carefully and return ONLY valid JSON with these keys:
 {
-  "intent": "add_rule" | "list_rules" | "edit_rule" | "delete_rule" | "unclear",
+  "intent": "add_rule" | "list_rules" | "edit_rule" | "delete_rule" | "business_report" | "unclear",
   "transcript": "accurate word-for-word transcription in the spoken language",
   "ruleText": "clean, concise instruction sentence that the WhatsApp customer bot must obey in future replies (translate Tamil/Hindi clearly or keep key Tamil/English terms, email, prices, timings)",
+  "reportTopic": "summary" | "orders" | "leads" | "stock" | null,
   "editIndex": number or null,
   "deleteIndex": number or null
 }
 Rules:
 1. If there is only silence, background noise, or no clear spoken words, return intent="unclear", transcript="", ruleText="". NEVER invent speech.
-2. If the owner explicitly asks to view/list saved rules, return intent="list_rules".
-3. If the owner asks to delete rule number N, return intent="delete_rule" with deleteIndex=N.
-4. If the owner asks to edit rule number N, return intent="edit_rule" with editIndex=N and ruleText set to the new rule.
-5. For any spoken business instruction, store policy, email, delivery note, holiday, discount, price note, or guidance to remember, return intent="add_rule" with ruleText cleanly summarizing what the bot should follow.`
+2. If the owner asks for live business status, today's sales/revenue, pending COD orders, customer leads, or low stock/inventory, return intent="business_report" and set reportTopic to "orders", "leads", "stock", or "summary".
+3. If the owner explicitly asks to view/list saved rules, return intent="list_rules".
+4. If the owner asks to delete rule number N, return intent="delete_rule" with deleteIndex=N.
+5. If the owner asks to edit rule number N, return intent="edit_rule" with editIndex=N and ruleText set to the new rule.
+6. For any spoken business instruction, store policy, email, delivery note, holiday, discount, price note, or guidance to remember, return intent="add_rule" with ruleText cleanly summarizing what the bot should follow.`
     : `Listen carefully to this customer voice note (spoken Tamil, Tanglish, or English mixed — including words like COD, Cash on Delivery, Confirm, OK, Price, Delivery, Cancel, Human).
 Transcribe the EXACT spoken words accurately in Tamil script or English as spoken.
 Return ONLY JSON: { "transcript": "exact spoken text or empty string if silent/noise" }. Never invent words.`;
@@ -1815,6 +1945,7 @@ Return ONLY JSON: { "transcript": "exact spoken text or empty string if silent/n
         intent: parsed.intent || (transcript ? "add_rule" : "unclear"),
         transcript,
         ruleText: parsed.ruleText ? String(parsed.ruleText).trim() : transcript,
+        reportTopic: parsed.reportTopic || undefined,
         editIndex: typeof parsed.editIndex === "number" ? parsed.editIndex : undefined,
         deleteIndex: typeof parsed.deleteIndex === "number" ? parsed.deleteIndex : undefined,
       };
@@ -1961,6 +2092,17 @@ async function routeIncomingWhatsAppMessage(
           sendResults.push(await sendWhatsAppText(waId, replyText, dryRun));
           if (shouldLog) await upsertLeadAndLog(msg, "out", replyText, "bot", "admin_voice_unclear");
           return { action: "admin_voice_unclear", replyText, sendResults };
+        }
+
+        if (parsed.intent === "business_report") {
+          const topicFlag = parsed.reportTopic && ["orders", "leads", "stock"].includes(parsed.reportTopic)
+            ? `#${parsed.reportTopic}`
+            : "#report";
+          const reportCmd = await tryHandleAdminRuleCommand(waId, topicFlag, dryRun);
+          if (reportCmd.handled) {
+            if (shouldLog) await upsertLeadAndLog(msg, "out", reportCmd.replyText, "bot", reportCmd.action);
+            return { action: reportCmd.action, replyText: reportCmd.replyText, sendResults: reportCmd.sendResults };
+          }
         }
 
         if (parsed.intent === "list_rules") {
