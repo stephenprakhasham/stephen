@@ -1416,6 +1416,7 @@ if (window.self === window.top) {
         <button class="admin-tab" type="button" data-tab="leads">🧾 <span>Leads</span></button>
         <button class="admin-tab" type="button" data-tab="team">👥 <span>Team</span></button>
         <button class="admin-tab" type="button" data-tab="whatsapp">💬 <span>WhatsApp Bot</span></button>
+        <button class="admin-tab" type="button" data-tab="broadcast">📢 <span>Bulk Broadcast</span></button>
         <button class="admin-tab" type="button" data-tab="reels">🎬 <span>6AM Reels</span></button>
         <button class="admin-tab" type="button" data-tab="followups">📋 <span>Follow-Ups</span></button>
         <button class="admin-tab" type="button" data-tab="voice">📞 <span>AI Voice</span></button>
@@ -1549,6 +1550,159 @@ if (window.self === window.top) {
               <button type="submit" class="admin-action" id="waReplySend">Send Reply</button>
             </form>
           </div>
+        </div>
+      </div>
+      <div id="tab-broadcast" class="admin-tab-panel">
+        <div class="admin-page-head">
+          <h2>📢 Smart Hybrid Bulk Broadcast (0–24h · 24–72h Ad FEP · 72h+)</h2>
+          <p>Zero <code>#131047</code> errors: 0–24h responders receive Free-Form Text/Photo/Tamil Voice (1,000/mo Free Tier, then ₹0.115/msg); 24–72h Meta Ad Leads receive Approved Templates at ₹0 FEP.</p>
+        </div>
+        <div id="bcAuthBanner" class="hidden" role="alert"></div>
+        <div class="reel-card" style="margin-bottom:12px">
+          <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:10px">
+            <strong style="font-size:13.5px;color:#1e293b">Click buckets below to include/exclude from Broadcast</strong>
+            <div style="display:flex;gap:8px;flex-wrap:wrap">
+              <button type="button" id="bcToggleGuideBtn" class="wa-rem-btn">📋 Meta 72h Template Guide</button>
+              <button type="button" id="bcRefreshBtn" class="wa-rem-btn">🔄 Refresh Audience</button>
+            </div>
+          </div>
+          <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:10px;margin-bottom:10px">
+            <button type="button" id="bcCard24h" data-bc-bucket="active_24h" style="text-align:left;padding:12px;border-radius:10px;border:2px solid #16a34a;background:#f0fdf4;cursor:pointer">
+              <div style="display:flex;justify-content:space-between;align-items:center">
+                <strong style="color:#166534;font-size:13px">🟢 Bucket 1: 0–24h Active</strong>
+                <span id="bcCount24h" style="font-weight:800;font-size:18px;color:#15803d">0</span>
+              </div>
+              <div style="font-size:11.5px;color:#334155;margin-top:4px">Replied &le;23.5h ago (incl. 72h+ responders!). Free-Form + Image + Voice Note. <b>1,000/mo ₹0</b>, then ₹0.115.</div>
+            </button>
+            <button type="button" id="bcCard72h" data-bc-bucket="ctwa_72h_fep" style="text-align:left;padding:12px;border-radius:10px;border:2px solid #2563eb;background:#eff6ff;cursor:pointer">
+              <div style="display:flex;justify-content:space-between;align-items:center">
+                <strong style="color:#1d4ed8;font-size:13px">🔵 Bucket 2: 24–72h Ad FEP</strong>
+                <span id="bcCount72h" style="font-weight:800;font-size:18px;color:#1d4ed8">0</span>
+              </div>
+              <div style="font-size:11.5px;color:#334155;margin-top:4px">FB/IG Click-to-WhatsApp Ad leads inside 72h. Approved Template at <b>₹0 Unlimited FEP</b>!</div>
+            </button>
+            <button type="button" id="bcCardExp" data-bc-bucket="reengage_expired" style="text-align:left;padding:12px;border-radius:10px;border:1px solid #cbd5e1;background:#fff;cursor:pointer">
+              <div style="display:flex;justify-content:space-between;align-items:center">
+                <strong style="color:#b45309;font-size:13px">🟡 Bucket 3: 72h+ Expired</strong>
+                <span id="bcCountExp" style="font-weight:800;font-size:18px;color:#b45309">0</span>
+              </div>
+              <div style="font-size:11.5px;color:#334155;margin-top:4px">Past 24h &amp; 72h windows. Paid Template (~₹0.863 Marketing / ₹0.115 Utility). Replies move to Bucket 1!</div>
+            </button>
+          </div>
+          <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;padding:10px 12px;border-radius:8px;background:#f8fafc;border:1px solid #e2e8f0;font-size:12px">
+            <div id="bcCtwaDripStatus"><strong>⚡ Auto 72h CTWA Drip (Hourly Cron):</strong> Loading…</div>
+            <div style="display:flex;gap:6px;flex-wrap:wrap">
+              <button type="button" id="bcCtwaDryBtn" class="wa-rem-btn">Dry-Run 72h Drip</button>
+              <button type="button" id="bcCtwaRunBtn" class="admin-action">Run Due 72h CTWA Now</button>
+            </div>
+          </div>
+        </div>
+
+        <div id="bcTemplateGuide" class="reel-card hidden" style="margin-bottom:12px;background:#fefce8;border-color:#fde047">
+          <strong style="font-size:13.5px;color:#854d0e;display:block;margin-bottom:6px">📋 One-Time Meta Business Manager Templates (Copy-Paste Setup — ₹0 in 72h CTWA Window)</strong>
+          <div style="font-size:12px;color:#422006;display:grid;gap:6px">
+            <div><strong>1. <code>yaga_ctwa_day2_showcase</code> (Day 2 @ 36h):</strong><br><code>வணக்கம் {{1}}! நேற்று நீங்கள் பார்த்த {{2}} இப்போது சிறப்பு விலையில் தயாராக உள்ளது. ஆர்டர் &amp; டெலிவரி விவரங்களுக்கு: {{3}}</code></div>
+            <div><strong>2. <code>yaga_ctwa_day3_final_offer</code> (Day 3 @ 60h):</strong><br><code>Hi {{1}}! Final hours for your 72h Meta Ad special: {{2}}. Claim before offer ends: {{3}}</code></div>
+            <div>Add approved names in Vercel Env: <code>WHATSAPP_CTWA_TEMPLATE_DAY2</code> &amp; <code>WHATSAPP_CTWA_TEMPLATE_DAY3</code> (or type template name below).</div>
+          </div>
+        </div>
+
+        <div class="reel-card" style="margin-bottom:12px">
+          <strong style="font-size:13px;display:block;margin-bottom:8px">🎯 Audience Filters</strong>
+          <div style="display:flex;flex-wrap:wrap;gap:10px;align-items:center;font-size:12.5px">
+            <label style="display:flex;gap:5px;align-items:center"><input type="checkbox" id="bcOnlyNonBuyers" checked> Only Non-Buyers</label>
+            <label style="display:flex;gap:5px;align-items:center"><input type="checkbox" id="bcOnlyCtwa"> Only Meta Ad (CTWA) Leads</label>
+            <select id="bcDivision" style="width:auto;padding:6px 8px">
+              <option value="all">All Divisions</option>
+              <option value="hot_deals">Yaga Hot Deals</option>
+              <option value="digital">YagaDigiNexus (Agency)</option>
+              <option value="wholesale">Yaga Wholesale</option>
+              <option value="jewellery">Yaga Jewellery</option>
+              <option value="mobiles">Mobiles &amp; Accessories</option>
+            </select>
+            <select id="bcLeadTier" style="width:auto;padding:6px 8px">
+              <option value="all">All Lead Tiers</option>
+              <option value="hot">🔥 Hot Leads</option>
+              <option value="warm">🌤️ Warm Leads</option>
+              <option value="cold">❄️ Cold Leads</option>
+            </select>
+            <select id="bcAdSource" style="width:auto;padding:6px 8px">
+              <option value="">All Meta Ads</option>
+            </select>
+            <input id="bcSearch" type="search" placeholder="Search name or phone…" style="flex:1;min-width:150px;max-width:240px;padding:6px 8px">
+            <select id="bcMaxRec" style="width:auto;padding:6px 8px">
+              <option value="25">Max 25</option>
+              <option value="50">Max 50</option>
+              <option value="100" selected>Max 100</option>
+              <option value="250">Max 250</option>
+            </select>
+          </div>
+        </div>
+
+        <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(290px,1fr));gap:12px;margin-bottom:12px">
+          <div class="reel-card">
+            <strong style="font-size:13px;color:#166534;display:block;margin-bottom:6px">🟢 Bucket 1 Composer (0–24h Free-Form + Voice Note)</strong>
+            <div style="display:flex;flex-wrap:wrap;gap:6px;margin-bottom:8px">
+              <button type="button" class="wa-rem-btn" data-bc-preset="hot">🔥 Hot Deals</button>
+              <button type="button" class="wa-rem-btn" data-bc-preset="digital">🚀 DigiNexus ₹499</button>
+              <button type="button" class="wa-rem-btn" data-bc-preset="wholesale">🏭 Wholesale Stock</button>
+            </div>
+            <textarea id="bcFreeText" rows="4" style="width:100%;margin-bottom:6px" placeholder="Tamil/English message (supports {{name}}). STOP footer added automatically.">வணக்கம் {{name}}! Yaga Mart-ல் இன்றைய லிமிடெட் ஸ்டாக் சலுகைகள் LIVE ஆகிவிட்டன 🎉 விலை &amp; ஆர்டர் விவரம் பெற இங்கே ரிப்ளை செய்யுங்கள்: https://yagagroup.vercel.app/yaga-hot-deals</textarea>
+            <input id="bcImageUrl" type="url" style="width:100%;margin-bottom:6px" placeholder="Optional Image URL (https://…jpg/.png)">
+            <textarea id="bcVoiceText" rows="2" style="width:100%" placeholder="Optional Tamil Voice Note script (synthesized once as playable MP3 for 0–24h contacts)"></textarea>
+          </div>
+
+          <div class="reel-card">
+            <strong style="font-size:13px;color:#1d4ed8;display:block;margin-bottom:6px">🔵🟡 Bucket 2 &amp; 3 Composer (&gt;24h Approved Meta Template)</strong>
+            <div style="display:grid;grid-template-columns:2fr 1fr;gap:8px;margin-bottom:6px">
+              <input id="bcTplName" type="text" placeholder="Meta Template Name (e.g. yaga_ctwa_day2_showcase)">
+              <input id="bcTplLang" type="text" value="en" placeholder="Lang (en / ta)">
+            </div>
+            <input id="bcTplParams" type="text" value="{{name}}, Today's Special Offer" style="width:100%;margin-bottom:6px" placeholder="Comma-separated body params ({{1}}, {{2}}…)">
+            <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-bottom:6px">
+              <input id="bcTplVideoId" type="text" placeholder="Optional Video Media ID">
+              <select id="bcTplCategory">
+                <option value="marketing">Marketing (~₹0.863 if 72h+)</option>
+                <option value="utility">Utility (~₹0.115 if 72h+)</option>
+              </select>
+            </div>
+            <div style="font-size:11.5px;color:#475569">Contacts in <strong>24h–72h CTWA FEP</strong> pay <strong>₹0</strong> even for Marketing templates. Only Bucket 3 (72h+) incurs template fees.</div>
+          </div>
+        </div>
+
+        <div class="reel-card" style="margin-bottom:12px">
+          <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:10px">
+            <div id="bcSummaryLine" style="font-size:13px">Loading recipients…</div>
+            <div style="display:flex;gap:8px;flex-wrap:wrap">
+              <button type="button" id="bcDryRunBtn" class="wa-rem-btn">🧪 Dry-Run Test (<span id="bcDryN">0</span>)</button>
+              <button type="button" id="bcSendNowBtn" class="admin-action">🚀 Send Hybrid Broadcast (<span id="bcSendN">0</span>)</button>
+            </div>
+          </div>
+          <div id="bcStatusOut" class="hidden" style="margin-top:8px;padding:9px 12px;border-radius:8px;background:#f1f5f9;font-size:12.5px;font-weight:600"></div>
+          <div id="bcRunResults" style="margin-top:6px;max-height:170px;overflow-y:auto;font-size:12px"></div>
+        </div>
+
+        <div class="reel-card" style="margin-bottom:12px">
+          <strong style="font-size:13px;display:block;margin-bottom:6px">👥 Matched Recipients Preview</strong>
+          <div style="overflow-x:auto;max-height:260px;overflow-y:auto">
+            <table style="width:100%;border-collapse:collapse;font-size:12px">
+              <thead>
+                <tr style="text-align:left;border-bottom:1px solid #e2e8f0;color:#64748b">
+                  <th style="padding:6px">Contact</th>
+                  <th style="padding:6px">Window Bucket</th>
+                  <th style="padding:6px">Division / Tier</th>
+                  <th style="padding:6px">Ad Source</th>
+                  <th style="padding:6px">Meta Cost</th>
+                </tr>
+              </thead>
+              <tbody id="bcRecTable"></tbody>
+            </table>
+          </div>
+        </div>
+
+        <div id="bcHistoryCard" class="reel-card hidden">
+          <strong style="font-size:13px;display:block;margin-bottom:6px">📊 Recent Broadcast History</strong>
+          <div id="bcHistoryList" style="display:grid;gap:6px;font-size:12px"></div>
         </div>
       </div>
       <div id="tab-reels" class="admin-tab-panel">
@@ -3079,7 +3233,7 @@ $("cancel").onclick=()=>{$("productModal").classList.add("hidden");resetForm()};
 $("filter").onchange=()=>{adminProductPage=1;renderAdmin()};$("categoryFilter").onchange=()=>{adminProductPage=1;renderAdmin()};$("productSearch").oninput=()=>{adminProductPage=1;renderAdmin()};$("category").onchange=()=>{const nc=$("newCategory");if(nc)nc.style.display=$("category").value==="__new__"?"block":"none"};$("productForm").onsubmit=saveProduct;
 document.querySelectorAll(".js-add-banner").forEach(b=>b.onclick=()=>{resetBannerForm();$("bannerModalTitle").textContent="Add Banner";$("bannerModal").classList.remove("hidden")});
 $("bannerForm").onsubmit=saveBanner;$("cancelBanner").onclick=()=>{$("bannerModal").classList.add("hidden");resetBannerForm()};$("bannerFilter").onchange=renderBannerAdmin;
-document.querySelectorAll(".admin-tab").forEach(btn=>btn.onclick=()=>{document.querySelectorAll(".admin-tab").forEach(b=>b.classList.remove("active"));document.querySelectorAll(".admin-tab-panel").forEach(p=>p.classList.remove("active"));btn.classList.add("active");$("tab-"+btn.dataset.tab).classList.add("active");if(btn.dataset.tab==="orders")renderOrders();if(btn.dataset.tab==="leads")renderLeads();if(btn.dataset.tab==="banners")renderBannerAdmin();if(btn.dataset.tab==="products"||btn.dataset.tab==="dashboard")renderAdmin();if(btn.dataset.tab==="whatsapp")refreshWaChats();if(btn.dataset.tab==="reels")refreshReelsAdmin();if(btn.dataset.tab==="voice"||btn.dataset.tab==="followups")refreshVoiceAdmin()});
+document.querySelectorAll(".admin-tab").forEach(btn=>btn.onclick=()=>{document.querySelectorAll(".admin-tab").forEach(b=>b.classList.remove("active"));document.querySelectorAll(".admin-tab-panel").forEach(p=>p.classList.remove("active"));btn.classList.add("active");$("tab-"+btn.dataset.tab).classList.add("active");if(btn.dataset.tab==="orders")renderOrders();if(btn.dataset.tab==="leads")renderLeads();if(btn.dataset.tab==="banners")renderBannerAdmin();if(btn.dataset.tab==="products"||btn.dataset.tab==="dashboard")renderAdmin();if(btn.dataset.tab==="whatsapp")refreshWaChats();if(btn.dataset.tab==="broadcast")refreshBroadcastAdmin();if(btn.dataset.tab==="reels")refreshReelsAdmin();if(btn.dataset.tab==="voice"||btn.dataset.tab==="followups")refreshVoiceAdmin()});
 $("login").onclick=()=>$("loginModal").classList.remove("hidden");$("closeLogin").onclick=()=>$("loginModal").classList.add("hidden");$("logout").onclick=()=>{if(auth)signOut(auth)};$("loginForm").onsubmit=async e=>{e.preventDefault();if(!auth){$("loginErr").textContent="Firebase Authentication is not enabled. Enable Email/Password in Firebase Console.";return}try{await signInWithEmailAndPassword(auth,$("email").value,$("password").value);$("loginModal").classList.add("hidden");$("password").value=""}catch(err){$("loginErr").textContent=err.message}};
 $("posterModal").querySelector(".modal-close").onclick=()=>{$("posterModal").classList.remove("open");$("posterModal").style.display="none"};$("posterModal").addEventListener("click",e=>{if(e.target===$("posterModal")){$("posterModal").classList.remove("open");$("posterModal").style.display="none"}});
 
@@ -3092,7 +3246,7 @@ onValue(dr(db,"banners"),snap=>{banners=snap.val()||{};renderBannerAdmin();rende
 onValue(dr(db,"orders"),snap=>{orders=snap.val()||{};if(isAdmin)renderOrders()},err=>console.warn("Orders listener skipped:",err.code||"error"));
 onValue(dr(db,"categoryTranslations"),snap=>{const raw={};Object.entries(snap.val()||{}).forEach(([k,v])=>{try{raw[decodeURIComponent(k)]=v}catch(e){raw[k]=v}});categoryTranslations=raw;render()},err=>console.warn("Translation cache load failed:",err.code||"error"));
 onValue(dr(db,"meta/usedBytes"),snap=>{used=Number(snap.val()||0);if(isAdmin)renderAdmin()},err=>console.warn("Meta listener skipped:",err.code||"error"));
-if(auth){onAuthStateChanged(auth,async u=>{user=u;isAdmin=!!u&&ADMIN_UIDS.includes(u.uid);$("admin").classList.toggle("hidden",!isAdmin);$("login").classList.toggle("hidden",!!isAdmin);$("logout").classList.toggle("hidden",!isAdmin);if(u&&!isAdmin){await signOut(auth);alert("This account is not an authorized YAGA HOT DEALS administrator.")}if(isAdmin){if(!adminDataReady){adminDataReady=true;onValue(ref(db,"leads"),snap=>{leads=snap.val()||{};renderLeads()},err=>console.warn("leads load failed:",err.code||"error"));onValue(ref(db,"team"),snap=>{team=snap.val()||{};renderTeam();renderLeads()},err=>console.warn("team load failed:",err.code||"error"));onValue(ref(db,"voice/queue"),snap=>{voiceQueueMap=snap.val()||{};renderOrders();if($("tab-voice")&&$("tab-voice").classList.contains("active"))refreshVoiceAdmin()},err=>console.warn("voice queue skipped:",err.code||"error"));onValue(ref(db,"whatsapp/chats"),snap=>{const r=snap.val()||{};if(typeof waApiMode!=="undefined"&&waApiMode){waScheduleRefresh();return}if(Object.keys(r).length||!Object.keys(waChatsCache).length)renderWaChats(r)},err=>console.warn("whatsapp chats skipped:",err.code||"error"))}renderAdmin();if($("tab-whatsapp")&&$("tab-whatsapp").classList.contains("active")){refreshWaChats()}if($("tab-reels")&&$("tab-reels").classList.contains("active")){refreshReelsAdmin()}if($("tab-voice")&&$("tab-voice").classList.contains("active")){refreshVoiceAdmin()}renderBannerAdmin();await cleanup();await recomputeUsage();await clearAllExpiry();await clearBadTranslations();await translateAllCategories();await seedWholesaleIfEmpty()}})}
+if(auth){onAuthStateChanged(auth,async u=>{user=u;isAdmin=!!u&&ADMIN_UIDS.includes(u.uid);$("admin").classList.toggle("hidden",!isAdmin);$("login").classList.toggle("hidden",!!isAdmin);$("logout").classList.toggle("hidden",!isAdmin);if(u&&!isAdmin){await signOut(auth);alert("This account is not an authorized YAGA HOT DEALS administrator.")}if(isAdmin){if(!adminDataReady){adminDataReady=true;onValue(ref(db,"leads"),snap=>{leads=snap.val()||{};renderLeads()},err=>console.warn("leads load failed:",err.code||"error"));onValue(ref(db,"team"),snap=>{team=snap.val()||{};renderTeam();renderLeads()},err=>console.warn("team load failed:",err.code||"error"));onValue(ref(db,"voice/queue"),snap=>{voiceQueueMap=snap.val()||{};renderOrders();if($("tab-voice")&&$("tab-voice").classList.contains("active"))refreshVoiceAdmin()},err=>console.warn("voice queue skipped:",err.code||"error"));onValue(ref(db,"whatsapp/chats"),snap=>{const r=snap.val()||{};if(typeof waApiMode!=="undefined"&&waApiMode){waScheduleRefresh();return}if(Object.keys(r).length||!Object.keys(waChatsCache).length)renderWaChats(r)},err=>console.warn("whatsapp chats skipped:",err.code||"error"))}renderAdmin();if($("tab-whatsapp")&&$("tab-whatsapp").classList.contains("active")){refreshWaChats()}if($("tab-broadcast")&&$("tab-broadcast").classList.contains("active")){refreshBroadcastAdmin()}if($("tab-reels")&&$("tab-reels").classList.contains("active")){refreshReelsAdmin()}if($("tab-voice")&&$("tab-voice").classList.contains("active")){refreshVoiceAdmin()}renderBannerAdmin();await cleanup();await recomputeUsage();await clearAllExpiry();await clearBadTranslations();await translateAllCategories();await seedWholesaleIfEmpty()}})}
 let waChatsCache = {}, waSelectedId = "";
 // true = panel is driven by /api/admin/whatsapp (merged store).
 // false = read-only Firebase snapshot fallback. Gates the live onValue listener
@@ -3420,12 +3574,14 @@ function renderWaReminderPanel(preview, noteText){
           ' · 16h: ' + esc(preview.dueTouch2Count) +
           ' · 22.5h: ' + esc(preview.dueTouch3Count) + ')</span>' +
         '<span class="wa-rem-badge is-done">Completed 3/3: ' + esc(preview.completed3Count) + '</span>' +
+        '<span class="wa-rem-badge" style="background:#dbeafe;color:#1d4ed8">72h CTWA FEP: ' + esc(preview.ctwa72hNonBuyers || 0) + ' (Due: ' + esc(preview.dueCtwaTotalCount || 0) + ')</span>' +
       '</div>' +
     '</div>' +
     '<div class="wa-rem-actions">' +
       '<button type="button" class="wa-rem-btn" data-wa-rem="preview">Refresh Counts</button>' +
       '<button type="button" class="wa-rem-btn" data-wa-rem="dry">Test Dry-Run (' + esc(preview.dueTotalCount) + ')</button>' +
       '<button type="button" class="admin-action" data-wa-rem="run">Run Due Reminders Now (' + esc(preview.dueTotalCount) + ')</button>' +
+      '<button type="button" class="wa-rem-btn" data-wa-rem="open_bc">📢 Open 72h Bulk Broadcast</button>' +
       '<span class="wa-rem-note">' + esc(noteText || "Stops automatically if customer buys, replies STOP, or after 23.5h.") + '</span>' +
     '</div>';
 
@@ -3437,6 +3593,11 @@ function renderWaReminderPanel(preview, noteText){
     const allBtns = Array.from(el.querySelectorAll("button"));
     allBtns.forEach((b)=>{ b.disabled = true; });
     try{
+      if(mode === "open_bc"){
+        const bcTab = document.querySelector('.admin-tab[data-tab="broadcast"]');
+        if(bcTab) bcTab.click();
+        return;
+      }
       if(mode === "preview"){
         const data = await waPost({ action: "preview_24h_reminders" });
         if(data && data.preview) renderWaReminderPanel(data.preview, "Counts refreshed.");
@@ -3459,6 +3620,233 @@ function renderWaReminderPanel(preview, noteText){
     }
   };
   window.__waLastPreview = preview;
+}
+
+const bcSelectedBuckets = new Set(["active_24h", "ctwa_72h_fep"]);
+let bcLastPreview = null, bcWired = false, bcSearchTimer = null, bcDay3TplEnv = "";
+const BC_PRESETS = {
+  hot: {
+    text: "வணக்கம் {{name}}! Yaga Mart-ல் இன்றைய லிமிடெட் ஸ்டாக் சலுகைகள் LIVE ஆகிவிட்டன 🎉 விலை & ஆர்டர் விவரம் பெற இங்கே ரிப்ளை செய்யுங்கள்: https://yagagroup.vercel.app/yaga-hot-deals",
+    voice: "வணக்கம்! யாகா மார்ட்டில் இன்றைய சிறப்பு ஆஃபர் இப்போது லைவ் ஆகியுள்ளது. ஆர்டர் செய்ய உடனே மெசேஜ் பண்ணுங்க!"
+  },
+  digital: {
+    text: "Hi {{name}}! Launch your business with our ₹499 AI Promo Reel + 24/7 Tamil/English WhatsApp Sales Bot 🚀 View live demo & pricing: https://yagagroup.vercel.app/digital-marketing",
+    voice: "வணக்கம்! யாகா டிஜிநெக்ஸ் மூலம் நானூற்றி தொண்ணூற்று ஒன்பது ரூபாயில் உங்க பிசினஸுக்கு AI ரீல்ஸ் மற்றும் வாட்ஸ்அப் பாட் உடனே ஆரம்பிக்கலாம். டெமோ பார்க்க ரிப்ளை பண்ணுங்க!"
+  },
+  wholesale: {
+    text: "Hi {{name}}! Fresh factory-rate Mobile Accessories stock arrived at Yaga Wholesale 📦 Same-day dispatch & GST billing: https://yagagroup.vercel.app/yagawholesale",
+    voice: "வணக்கம் சார்! யாகா ஹோல்சேலில் புதிய மொபைல் ஆக்ஸசரீஸ் ஸ்டாக் வந்திருக்கு. ஹோல்சேல் பிரைஸ் லிஸ்ட் வேணும்னா ரிப்ளை பண்ணுங்க!"
+  }
+};
+
+function bcPaintBucketCards(){
+  const cfg = [
+    ["bcCard24h", "active_24h", "2px solid #16a34a", "#f0fdf4"],
+    ["bcCard72h", "ctwa_72h_fep", "2px solid #2563eb", "#eff6ff"],
+    ["bcCardExp", "reengage_expired", "2px solid #d97706", "#fffbeb"]
+  ];
+  cfg.forEach(([id, key, onBorder, onBg])=>{
+    const el = $(id); if(!el) return;
+    const on = bcSelectedBuckets.has(key);
+    el.style.border = on ? onBorder : "1px solid #cbd5e1";
+    el.style.background = on ? onBg : "#fff";
+  });
+}
+
+function bcGetFilters(){
+  return {
+    buckets: Array.from(bcSelectedBuckets),
+    onlyNonBuyers: !!($("bcOnlyNonBuyers") && $("bcOnlyNonBuyers").checked),
+    onlyCtwaLeads: !!($("bcOnlyCtwa") && $("bcOnlyCtwa").checked),
+    division: ($("bcDivision") && $("bcDivision").value) || "all",
+    leadTier: ($("bcLeadTier") && $("bcLeadTier").value) || "all",
+    adSourceId: ($("bcAdSource") && $("bcAdSource").value) || undefined,
+    search: ($("bcSearch") && $("bcSearch").value.trim()) || undefined,
+    maxRecipients: Number(($("bcMaxRec") && $("bcMaxRec").value) || 100),
+    templateCategory: ($("bcTplCategory") && $("bcTplCategory").value) || "marketing"
+  };
+}
+
+function bcShowStatus(msg){
+  const el = $("bcStatusOut"); if(!el) return;
+  if(!msg){ el.classList.add("hidden"); el.textContent = ""; return; }
+  el.classList.remove("hidden");
+  el.textContent = msg;
+}
+
+function wireBroadcastControls(){
+  if(bcWired) return;
+  bcWired = true;
+  document.querySelectorAll("[data-bc-bucket]").forEach((card)=>{
+    card.onclick = ()=>{
+      const key = card.getAttribute("data-bc-bucket");
+      if(bcSelectedBuckets.has(key)) bcSelectedBuckets.delete(key); else bcSelectedBuckets.add(key);
+      bcPaintBucketCards();
+      refreshBroadcastAdmin();
+    };
+  });
+  ["bcOnlyNonBuyers","bcOnlyCtwa","bcDivision","bcLeadTier","bcAdSource","bcMaxRec","bcTplCategory"].forEach((id)=>{
+    const el = $(id); if(el) el.onchange = ()=>refreshBroadcastAdmin();
+  });
+  if($("bcSearch")){
+    $("bcSearch").oninput = ()=>{
+      clearTimeout(bcSearchTimer);
+      bcSearchTimer = setTimeout(()=>refreshBroadcastAdmin(), 250);
+    };
+  }
+  if($("bcRefreshBtn")) $("bcRefreshBtn").onclick = ()=>refreshBroadcastAdmin();
+  if($("bcToggleGuideBtn")){
+    $("bcToggleGuideBtn").onclick = ()=>{
+      const g = $("bcTemplateGuide"); if(!g) return;
+      g.classList.toggle("hidden");
+      $("bcToggleGuideBtn").textContent = g.classList.contains("hidden") ? "📋 Meta 72h Template Guide" : "Hide Template Guide";
+    };
+  }
+  document.querySelectorAll("[data-bc-preset]").forEach((btn)=>{
+    btn.onclick = ()=>{
+      const p = BC_PRESETS[btn.getAttribute("data-bc-preset")]; if(!p) return;
+      if($("bcFreeText")) $("bcFreeText").value = p.text;
+      if($("bcVoiceText")) $("bcVoiceText").value = p.voice;
+    };
+  });
+  if($("bcCtwaDryBtn")) $("bcCtwaDryBtn").onclick = ()=>runCtwa72hDripAdmin(true);
+  if($("bcCtwaRunBtn")) $("bcCtwaRunBtn").onclick = ()=>runCtwa72hDripAdmin(false);
+  if($("bcDryRunBtn")) $("bcDryRunBtn").onclick = ()=>executeBroadcastAdmin(true);
+  if($("bcSendNowBtn")) $("bcSendNowBtn").onclick = ()=>executeBroadcastAdmin(false);
+}
+
+async function refreshBroadcastAdmin(){
+  wireBroadcastControls();
+  bcPaintBucketCards();
+  const payload = Object.assign({ action: "preview_bulk_broadcast" }, bcGetFilters());
+  const data = await waPost(payload);
+  if(!data || !data.ok || !data.preview) return;
+  const p = data.preview, c = p.counts || {};
+  bcLastPreview = p;
+  if($("bcCount24h")) $("bcCount24h").textContent = String(c.active24h || 0);
+  if($("bcCount72h")) $("bcCount72h").textContent = String(c.ctwa72hFep || 0);
+  if($("bcCountExp")) $("bcCountExp").textContent = String(c.reengageExpired || 0);
+  if($("bcDryN")) $("bcDryN").textContent = String(c.filteredTotal || 0);
+  if($("bcSendN")) $("bcSendN").textContent = String(c.filteredTotal || 0);
+
+  const cfg = data.ctwaTemplates || {}, rem = data.reminderPreview || {};
+  bcDay3TplEnv = cfg.day3Template || "";
+  if(cfg.day2Template && $("bcTplName") && !$("bcTplName").value){
+    $("bcTplName").value = cfg.day2Template;
+    if($("bcTplLang")) $("bcTplLang").value = cfg.day2Lang || "en";
+  }
+  if($("bcCtwaDripStatus")){
+    const tplBadge = cfg.day2Configured
+      ? '<span style="color:#15803d;font-weight:700">Templates Active (' + esc(cfg.day2Template) + ')</span>'
+      : '<span style="color:#b45309;font-weight:700">Set WHATSAPP_CTWA_TEMPLATE_DAY2 / DAY3 env after Meta approval</span>';
+    $("bcCtwaDripStatus").innerHTML =
+      '<strong>⚡ Auto 72h CTWA Drip (Hourly Cron):</strong> ' +
+      esc(rem.ctwa72hNonBuyers || 0) + ' in 24–72h Ad window · Due Now: <strong>' +
+      esc(rem.dueCtwaTotalCount || 0) + '</strong> (Day 2 @ 36h: ' + esc(rem.dueCtwaTouch4Count || 0) +
+      ' · Day 3 @ 60h: ' + esc(rem.dueCtwaTouch5Count || 0) + ') · ' + tplBadge;
+  }
+  if($("bcCtwaRunBtn")) $("bcCtwaRunBtn").textContent = "Run Due 72h CTWA Now (" + (rem.dueCtwaTotalCount || 0) + ")";
+
+  const adSel = $("bcAdSource");
+  if(adSel){
+    const prevVal = adSel.value;
+    adSel.innerHTML = '<option value="">All Meta Ads</option>' +
+      (p.adSources || []).map((s)=>'<option value="' + esc(s.adSourceId) + '">Ad ' + esc(String(s.adSourceId).slice(-8)) + ' (' + esc(s.count) + ')' + (s.headline ? ' — ' + esc(s.headline.slice(0, 22)) : '') + '</option>').join("");
+    adSel.value = prevVal;
+  }
+
+  if($("bcSummaryLine")){
+    $("bcSummaryLine").innerHTML =
+      '<strong>Matched Recipients: ' + esc(c.filteredTotal || 0) + '</strong> · Opted-Out Excluded: ' +
+      esc(c.optedOutExcluded || 0) + ' · Est. Paid Template Cost (Bucket 3 only): <strong>₹' +
+      esc(p.estimatedPaidTemplateCostInr || 0) + '</strong>';
+  }
+
+  const tbody = $("bcRecTable");
+  if(tbody){
+    const rows = p.recipients || [];
+    tbody.innerHTML = rows.length ? rows.map((r)=>{
+      const bLabel = r.bucket === "active_24h"
+        ? '<span style="padding:2px 7px;border-radius:999px;font-size:11px;font-weight:700;background:#dcfce7;color:#166534">0–24h Free-form</span>'
+        : r.bucket === "ctwa_72h_fep"
+          ? '<span style="padding:2px 7px;border-radius:999px;font-size:11px;font-weight:700;background:#dbeafe;color:#1d4ed8">24–72h Ad (' + esc(r.hoursRemaining72h || 0) + 'h left)</span>'
+          : '<span style="padding:2px 7px;border-radius:999px;font-size:11px;font-weight:700;background:#fef3c7;color:#92400e">72h+ Expired</span>';
+      return '<tr style="border-bottom:1px solid #f1f5f9">' +
+        '<td style="padding:6px"><strong>' + esc(r.name) + '</strong><div style="font-size:11px;color:#64748b">' + esc(r.waId) + ' · ' + esc(r.hoursSinceInbound) + 'h ago' + (r.isBuyer ? ' · 🛒 Buyer' : '') + '</div></td>' +
+        '<td style="padding:6px">' + bLabel + '</td>' +
+        '<td style="padding:6px">' + esc(r.campaignIntent) + ' · ' + esc(String(r.leadTier || "").toUpperCase()) + '</td>' +
+        '<td style="padding:6px;font-size:11.5px">' + esc(r.isCtwa ? (r.adHeadline || r.adSourceId || "Meta CTWA Ad") : "Organic / Bot") + '</td>' +
+        '<td style="padding:6px;font-size:11.5px">' + esc(r.costLabel) + '</td>' +
+      '</tr>';
+    }).join("") : '<tr><td colspan="5" style="padding:12px;text-align:center;color:#64748b">No recipients match these filters.</td></tr>';
+  }
+
+  const hCard = $("bcHistoryCard"), hList = $("bcHistoryList");
+  if(hCard && hList){
+    const hist = data.history || [];
+    if(!hist.length){ hCard.classList.add("hidden"); }
+    else{
+      hCard.classList.remove("hidden");
+      hList.innerHTML = hist.map((h)=>{
+        const bs = h.bucketStats || {};
+        return '<div style="display:flex;justify-content:space-between;flex-wrap:wrap;gap:8px;padding:6px 8px;background:#f8fafc;border-radius:6px">' +
+          '<span>' + esc(waTime(h.timestamp)) + ' — <strong>' + esc(h.sent) + '/' + esc(h.attempted) + '</strong> sent (24h: ' + esc(bs.active24hSent || 0) + ' · 72h CTWA: ' + esc(bs.ctwa72hFepSent || 0) + ' · Paid: ' + esc(bs.reengageSent || 0) + ')</span>' +
+          '<span>Est. Paid Cost: ₹' + esc(h.estimatedPaidCostInr || 0) + '</span>' +
+        '</div>';
+      }).join("");
+    }
+  }
+}
+
+async function runCtwa72hDripAdmin(dryRun){
+  bcShowStatus("Running 72h CTWA drip…");
+  const tpl = ($("bcTplName") && $("bcTplName").value.trim()) || undefined;
+  const lang = ($("bcTplLang") && $("bcTplLang").value.trim()) || "en";
+  const data = await waPost({
+    action: "run_72h_ctwa",
+    dryRun: !!dryRun,
+    day2TemplateOverride: tpl,
+    day3TemplateOverride: bcDay3TplEnv || tpl,
+    languageCode: lang
+  });
+  if(!data || !data.ok || !data.report){ bcShowStatus((data && data.error) || "72h CTWA drip failed."); return; }
+  const r = data.report, tc = r.touchCounts || {};
+  bcShowStatus((r.dryRun ? "[Dry-Run] " : "") + "72h CTWA ₹0 Drip: " + r.sent + "/" + r.attempted + " sent (Day 2 @ 36h: " + (tc[4] || 0) + ", Day 3 @ 60h: " + (tc[5] || 0) + ")" + (r.skippedMissingTemplate ? " · " + r.skippedMissingTemplate + " waiting on WHATSAPP_CTWA_TEMPLATE_DAY2/3 env" : "") + ".");
+  if(!dryRun) await refreshBroadcastAdmin();
+}
+
+async function executeBroadcastAdmin(dryRun){
+  const list = (bcLastPreview && bcLastPreview.recipients) || [];
+  if(!list.length){ bcShowStatus("No recipients match current filters."); return; }
+  if(!dryRun){
+    const n24 = list.filter((r)=>r.bucket === "active_24h").length;
+    const n72 = list.filter((r)=>r.bucket === "ctwa_72h_fep").length;
+    const nExp = list.filter((r)=>r.bucket === "reengage_expired").length;
+    if(!confirm("Send Hybrid WhatsApp Broadcast to " + list.length + " contact(s)?\n• 24h Free-Form: " + n24 + "\n• 72h CTWA ₹0 Template: " + n72 + "\n• 72h+ Paid Template: " + nExp + " (Est. ₹" + (bcLastPreview.estimatedPaidTemplateCostInr || 0) + ")")) return;
+  }
+  bcShowStatus(dryRun ? "Running Dry-Run test…" : "Sending broadcast…");
+  const paramsRaw = ($("bcTplParams") && $("bcTplParams").value) || "";
+  const bodyParams = paramsRaw.split(",").map((s)=>s.trim()).filter(Boolean);
+  const data = await waPost(Object.assign({
+    action: "run_bulk_broadcast",
+    dryRun: !!dryRun,
+    freeFormText: ($("bcFreeText") && $("bcFreeText").value) || "",
+    imageUrl: ($("bcImageUrl") && $("bcImageUrl").value.trim()) || undefined,
+    voiceText: ($("bcVoiceText") && $("bcVoiceText").value.trim()) || undefined,
+    templateName: ($("bcTplName") && $("bcTplName").value.trim()) || undefined,
+    templateLanguage: ($("bcTplLang") && $("bcTplLang").value.trim()) || "en",
+    templateBodyParams: bodyParams,
+    templateVideoMediaId: ($("bcTplVideoId") && $("bcTplVideoId").value.trim()) || undefined
+  }, bcGetFilters()));
+  if(!data || !data.ok || !data.report){ bcShowStatus((data && data.error) || "Broadcast failed."); return; }
+  const r = data.report, bs = r.bucketStats || {};
+  bcShowStatus((r.dryRun ? "[Dry-Run] " : "") + "Broadcast complete: " + r.sent + "/" + r.attempted + " sent (24h Free-Form: " + (bs.active24hSent || 0) + " · 72h CTWA ₹0: " + (bs.ctwa72hFepSent || 0) + " · Paid Re-engage: " + (bs.reengageSent || 0) + ")" + (r.skippedNoTemplate ? " · " + r.skippedNoTemplate + " skipped (need approved template)" : "") + (r.failedCount ? " · " + r.failedCount + " failed" : "") + ".");
+  if($("bcRunResults")){
+    $("bcRunResults").innerHTML = (r.results || []).slice(0, 30).map((x)=>{
+      return '<div style="display:flex;justify-content:space-between;padding:3px 0;border-bottom:1px solid #f1f5f9"><span>' + (x.ok ? "✅ " : "❌ ") + esc(x.name) + ' (' + esc(x.waId) + ') · <code>' + esc(x.mode) + '</code></span><span style="color:' + (x.ok ? "#15803d" : "#b91c1c") + '">' + esc(x.ok ? "Sent" : x.error || "Failed") + '</span></div>';
+    }).join("");
+  }
+  if(!dryRun) await refreshBroadcastAdmin();
 }
 
 window.__waRuleEditId = null;
