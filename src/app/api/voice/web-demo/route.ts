@@ -3,6 +3,7 @@ import {
   handleWebVoiceDemoTurn,
   warmWebVoiceDemoCache,
   type WebVoiceLang,
+  type WebVoiceScope,
 } from "@/lib/web-voice-demo";
 
 export const runtime = "nodejs";
@@ -51,6 +52,7 @@ export async function POST(req: NextRequest) {
     audioBase64?: unknown;
     mimeType?: unknown;
     lang?: unknown;
+    scope?: unknown;
     history?: unknown;
     transcribeOnly?: unknown;
   } | null = null;
@@ -60,6 +62,7 @@ export async function POST(req: NextRequest) {
       audioBase64?: unknown;
       mimeType?: unknown;
       lang?: unknown;
+      scope?: unknown;
       history?: unknown;
       transcribeOnly?: unknown;
     };
@@ -84,6 +87,7 @@ export async function POST(req: NextRequest) {
   }
 
   const lang: WebVoiceLang = body?.lang === "en" ? "en" : "ta";
+  const scope: WebVoiceScope = body?.scope === "diginexus" ? "diginexus" : "all";
   const history = Array.isArray(body?.history)
     ? body.history.filter(
         (h): h is { role: "user" | "assistant"; text: string } =>
@@ -96,6 +100,7 @@ export async function POST(req: NextRequest) {
     audioBase64: audioBase64 || undefined,
     mimeType: typeof body?.mimeType === "string" ? body.mimeType : undefined,
     lang,
+    scope,
     history,
     transcribeOnly: body?.transcribeOnly === true,
   });

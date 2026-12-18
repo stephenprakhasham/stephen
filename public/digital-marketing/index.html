@@ -491,14 +491,14 @@ footer p{color:var(--muted);font-size:.85rem}
       </div>
 
       <div class="va-chips">
-        <button type="button" class="va-chip" data-q="WhatsApp API Bot விலை மற்றும் விவரம் சொல்லுங்க">WhatsApp Bot விலை?</button>
-        <button type="button" class="va-chip" data-q="Yaga Wholesale-ல chargers மற்றும் neckbands rate என்ன?">Wholesale Chargers?</button>
-        <button type="button" class="va-chip" data-q="₹400-க்குள்ள Bangles அல்லது Jewellery இருக்கா?">Bangles ₹400-க்குள்ள?</button>
-        <button type="button" class="va-chip" data-q="AI Reels ₹499 &amp; Google Ads SEO ₹4,499 details">Reels ₹499 + SEO?</button>
+        <button type="button" class="va-chip" data-q="WhatsApp API Bot விலை மற்றும் வசதிகள் என்ன?">WhatsApp Bot விலை?</button>
+        <button type="button" class="va-chip" data-q="ஏஐ ரீல்ஸ் ₹499 மற்றும் தினசரி ஆட்டோ போஸ்ட் எப்படி ஒர்க் ஆகும்?">AI Reels ₹499 + Auto-Post?</button>
+        <button type="button" class="va-chip" data-q="₹2,999 வெப்சைட், ₹6,999 கார்ப்பரேட் சைட், ₹14,999 ஸ்டோர் வித்தியாசம் என்ன?">Websites ₹2,999–₹14,999+?</button>
+        <button type="button" class="va-chip" data-q="மெட்டா ஆட்ஸ், ஆட்டோ டிஎம் மற்றும் கூகுள் ஆட்ஸ் எஸ்ஈஓ விவரம் சொல்லுங்க">Meta &amp; Google Ads SEO?</button>
       </div>
 
       <div class="va-log" id="vaMessages" aria-live="polite">
-        <div class="va-msg ai">வணக்கம்! மைக் பட்டனை அழுத்தி உங்கள் கேள்வியைப் பேசுங்கள் — நீங்கள் பேசும்போதே ஆட்டோமேட்டிக்கா டைப் ஆகும்; Yaga's Mart பொருட்கள், Wholesale, Jewellery &amp; YagaDigiNexus சர்வீஸ் விவரங்களை தமிழ் Voice-ஆக பதில் தருவேன்.</div>
+        <div class="va-msg ai">வணக்கம்! நம்ம யாகா டிஜிநெக்ஸ்ல ஏஐ ரீல்ஸ், வாட்ஸ்அப் ஏபிஐ பாட், மெட்டா மற்றும் கூகுள் ஆட்ஸ், வெப்சைட் டிசைன் பத்தி என்ன வேணாலும் மைக்ல பேசி கேளுங்க — உங்க மொழியிலேயே இயல்பா பதில் சொல்றேன்!</div>
       </div>
 
       <div class="va-controls">
@@ -901,6 +901,7 @@ document.getElementById("enquiryForm").addEventListener("submit",async e=>{
           audioBase64:clip.base64,
           mimeType:clip.mimeType,
           lang:vaLang,
+          scope:"diginexus",
           transcribeOnly:true,
         }),
       });
@@ -951,6 +952,7 @@ document.getElementById("enquiryForm").addEventListener("submit",async e=>{
           audioBase64:payload.audioBase64||undefined,
           mimeType:payload.mimeType||undefined,
           lang:vaLang,
+          scope:"diginexus",
           history:history.slice(-4),
         }),
       });

@@ -437,12 +437,15 @@ function splitSpeechChunks(text: string, maxLen = 155): string[] {
 const TAMIL_NATIVITY_REPLACEMENTS: Array<[RegExp, string]> = [
   [/https?:\/\/\S+/gi, " "],
   [/#[A-Za-z0-9_-]{4,}/g, " "],
+  // Strip parenthetical English translations like "(WhatsApp API Bot)" so Tamil TTS never reads terms twice
+  [/\s*\([A-Za-z][A-Za-z0-9\s&+.\-/':,]{1,}\)/g, " "],
   [/(\d)\s*[–-]\s*(\d)/g, "$1 முதல் $2 "],
   [/(\d+)\s*[- ]?(?:day|days)\b/gi, "$1 நாள்"],
   [/(\d+)\s*[- ]?(?:year|years|yr|yrs)\b/gi, "$1 வருஷம்"],
   [/[×x]\s*1\b/gi, " ஒரு பீஸ் "],
   [/[×x]\s*(\d+)/gi, " $1 பீஸ் "],
   [/\+91\s*/g, " 91 "],
+  [/YAGA\s+DIGI\s*NEXUS/gi, "யாகா டிஜிநெக்ஸ்"],
   [/YAGA\s+DIGITAL\s+NEXUS/gi, "யாகா டிஜிட்டல் நெக்ஸஸ்"],
   [/YAGA\s+GOLD\s*(?:&|மற்றும்)\s*FASHION/gi, "யாகா கோல்டு அண்ட் ஃபேஷன்"],
   [/YAGA'?S\s*MART/gi, "யாகாஸ் மார்ட்"],
@@ -456,13 +459,59 @@ const TAMIL_NATIVITY_REPLACEMENTS: Array<[RegExp, string]> = [
   [/\bCOD\b/gi, "கேஷ் ஆன் டெலிவரி"],
   [/\bUPI\b/gi, "யூ பி ஐ"],
   [/\bGPay\b/gi, "ஜிபே"],
+  [/\bWhatsApp\s+API\s+Bot\b/gi, "வாட்ஸ்அப் ஏபிஐ பாட்"],
+  [/\bWhatsApp\s+Cloud\s*(?:API|Bot)\b/gi, "வாட்ஸ்அப் கிளவுட் பாட்"],
   [/\bWhatsApp\b/gi, "வாட்ஸ்அப்"],
+  [/\bCloud\s+AI\b/gi, "கிளவுட் ஏஐ"],
+  [/\bVoice\s+Notes?\b/gi, "வாய்ஸ் நோட்ஸ்"],
+  [/\bVoice\s+Agents?\b/gi, "வாய்ஸ் ஏஜென்ட்"],
+  [/\bGoogle\s+Business\s+Profile\b/gi, "கூகுள் பிசினஸ் புரொஃபைல்"],
+  [/\bGoogle\s+Ads\b/gi, "கூகுள் ஆட்ஸ்"],
+  [/\bMeta\s+Ads\b/gi, "மெட்டா ஆட்ஸ்"],
+  [/\bInstagram\b/gi, "இன்ஸ்டாகிராம்"],
+  [/\bFacebook\b/gi, "ஃபேஸ்புக்"],
+  [/\bYouTube\s*Shorts?\b/gi, "யூடியூப் ஷார்ட்ஸ்"],
+  [/\bYouTube\b/gi, "யூடியூப்"],
+  [/\bAuto[-\s]?Post(?:ing)?\b/gi, "ஆட்டோ போஸ்ட்"],
+  [/\bAuto[-\s]?Pilot\b/gi, "ஆட்டோ பைலட்"],
+  [/\bAuto[-\s]?DM\b/gi, "ஆட்டோ டிஎம்"],
+  [/\bDashboard\b/gi, "டாஷ்போர்டு"],
+  [/\bPortfolio\b/gi, "போர்ட்ஃபோலியோ"],
+  [/\bCorporate\b/gi, "கார்ப்பரேட்"],
+  [/\bEnterprise\b/gi, "என்டர்பிரைஸ்"],
+  [/\bStarter\b/gi, "ஸ்டார்ட்டர்"],
+  [/\bPremium\b/gi, "பிரீமியம்"],
+  [/\bCatalog(?:ue)?\b/gi, "கேட்டலாக்"],
+  [/\bManagement\b/gi, "மேனேஜ்மென்ட்"],
+  [/\bTracking\b/gi, "ட்ராக்கிங்"],
+  [/\bPixel\b/gi, "பிக்சல்"],
+  [/\bService\b/gi, "சர்வீஸ்"],
+  [/\bSupport\b/gi, "சப்போர்ட்"],
+  [/\bSetup\b/gi, "செட்டப்"],
+  [/\bDemo\b/gi, "டெமோ"],
+  [/\bLive\b/gi, "லைவ்"],
+  [/\bLead(?:s)?\b/gi, "லீட்ஸ்"],
+  [/\bPromo\b/gi, "புரொமோ"],
+  [/\bPoster(?:s)?\b/gi, "போஸ்டர்"],
+  [/\bBusiness\b/gi, "பிசினஸ்"],
+  [/\bOwner\b/gi, "ஓனர்"],
+  [/\bBot\b/gi, "பாட்"],
+  [/\bAPI\b/g, "ஏபிஐ"],
+  [/\bSEO\b/g, "எஸ்ஈஓ"],
+  [/\bCAPI\b/g, "கேப்பி"],
+  [/\bCRM\b/g, "சிஆர்எம்"],
+  [/\bB2B\b/gi, "பி டூ பி"],
+  [/\bD2C\b/gi, "டி டூ சி"],
+  [/\bOTP\b/g, "ஓடிபி"],
+  [/\bAI\b/g, "ஏஐ"],
+  [/\bDM\b/g, "டிஎம்"],
   [/\bFree\s+(?:Delivery|Shipping)\b/gi, "ஃப்ரீ டெலிவரி"],
-  [/\bAI\s+Promotional\s+Video\b/gi, "ஏஐ ப்ரொமோஷனல் வீடியோ"],
+  [/\bAI\s+Promotional\s+Video\b/gi, "ஏஐ புரொமோஷனல் வீடியோ"],
   [/\b30s\s*Reel\b/gi, "முப்பது செகண்ட் ரீல்"],
   [/\bAI\s+Reels?\b/gi, "ஏஐ ரீல்ஸ்"],
+  [/\bReels?\b/gi, "ரீல்ஸ்"],
   [/\bSocial\s+Media\s+Content\s+Package\b/gi, "சோஷியல் மீடியா பேக்கேஜ்"],
-  [/\bPremium\s+Social\s+Media\s+Package\b/gi, "ப்ரீமியம் சோஷியல் மீடியா பேக்கேஜ்"],
+  [/\bPremium\s+Social\s+Media\s+Package\b/gi, "பிரீமியம் சோஷியல் மீடியா பேக்கேஜ்"],
   [/\bCompany\s+Website\s+Development\b/gi, "கம்பெனி வெப்சைட் டெவலப்மெண்ட்"],
   [/\bE-?commerce\s+Online\s+Store\b/gi, "ஈ-காமர்ஸ் ஆன்லைன் ஸ்டோர்"],
   [/\bMeta\s*(?:\/|&|and|மற்றும்)?\s*Google\s+Ads\b/gi, "மெட்டா மற்றும் கூகுள் ஆட்ஸ்"],
@@ -516,12 +565,22 @@ const TAMIL_NATIVITY_REPLACEMENTS: Array<[RegExp, string]> = [
   [/\s+/g, " "],
 ];
 
-function convertToNativeTamilSpeechText(raw: string): string {
+function convertToNativeTamilSpeechText(
+  raw: string,
+  options: { skipRemainingEnglish?: boolean } = {}
+): string {
   let out = String(raw || "")
     .replace(/₹\s*([\d,]+)/g, (_, n: string) => `${n.replace(/,/g, "")} ரூபாய் `)
     .replace(/\bRs\.?\s*([\d,]+)/gi, (_, n: string) => `${n.replace(/,/g, "")} ரூபாய் `);
   for (const [pattern, replacement] of TAMIL_NATIVITY_REPLACEMENTS) {
     out = out.replace(pattern, replacement);
+  }
+  if (options.skipRemainingEnglish) {
+    // Skip any residual standalone English words so Tamil voice never reads English text in Tamil mode
+    out = out
+      .replace(/[A-Za-z][A-Za-z0-9.\-_'’]*\b/g, " ")
+      .replace(/\s+,/g, ",")
+      .replace(/\s+/g, " ");
   }
   return out.trim();
 }
@@ -561,8 +620,11 @@ function splitBilingualSpeechSegments(
  * Converts currency, quantities, brand/product English terms, and symbols into
  * pure spoken Tamil Nadu phonetic script for authentic native Tamil pronunciation.
  */
-function prepareNativeTamilNeuralText(raw: string): string {
-  return convertToNativeTamilSpeechText(raw);
+function prepareNativeTamilNeuralText(
+  raw: string,
+  options: { skipRemainingEnglish?: boolean } = {}
+): string {
+  return convertToNativeTamilSpeechText(raw, options);
 }
 
 let cachedGcpTtsToken: { accessToken: string; expiresAt: number } | null = null;
@@ -680,9 +742,12 @@ async function synthesizeGoogleChirp3Audio(
     timeoutMs?: number;
     audioEncoding?: "MP3" | "LINEAR16";
     sampleRateHertz?: number;
+    skipRemainingEnglish?: boolean;
   } = {}
 ): Promise<Buffer | null> {
-  const spoken = prepareNativeTamilNeuralText(text);
+  const spoken = prepareNativeTamilNeuralText(text, {
+    skipRemainingEnglish: options.skipRemainingEnglish,
+  });
   if (!spoken) return null;
 
   const voiceName =
@@ -812,7 +877,12 @@ async function synthesizeGoogleChirp3Audio(
 
 export async function synthesizeGoogleChirp3TamilMp3(
   text: string,
-  options: { voiceName?: string; speakingRate?: number; timeoutMs?: number } = {}
+  options: {
+    voiceName?: string;
+    speakingRate?: number;
+    timeoutMs?: number;
+    skipRemainingEnglish?: boolean;
+  } = {}
 ): Promise<Buffer | null> {
   return synthesizeGoogleChirp3Audio(text, { ...options, audioEncoding: "MP3" });
 }
@@ -839,9 +909,10 @@ export async function synthesizeEdgeNeuralTamilMp3(
   text: string,
   voice: TamilNeuralVoiceName = "ta-IN-PallaviNeural",
   rate = "+28%",
-  timeoutMs = 8500
+  timeoutMs = 8500,
+  skipRemainingEnglish = false
 ): Promise<Buffer | null> {
-  const spoken = prepareNativeTamilNeuralText(text);
+  const spoken = prepareNativeTamilNeuralText(text, { skipRemainingEnglish });
   if (!spoken) return null;
 
   const safeRate = /^[+-]?\d{1,2}%$/.test(rate) ? rate : "+28%";
@@ -910,7 +981,13 @@ export async function synthesizeEdgeNeuralTamilMp3(
  */
 export async function synthesizeFastTamilSpeechDataUri(
   text: string,
-  options: { voice?: TamilNeuralVoiceName; rate?: string; speakingRate?: number; timeoutMs?: number } = {}
+  options: {
+    voice?: TamilNeuralVoiceName;
+    rate?: string;
+    speakingRate?: number;
+    timeoutMs?: number;
+    skipRemainingEnglish?: boolean;
+  } = {}
 ): Promise<{
   audioUri: string | null;
   engine: "google_chirp3_hd" | "edge_neural" | "gemini_tts" | "translate_tts" | "none";
@@ -926,6 +1003,7 @@ export async function synthesizeFastTamilSpeechDataUri(
     voiceName: chirpVoice,
     speakingRate: options.speakingRate ?? 1.08,
     timeoutMs: options.timeoutMs ?? 8000,
+    skipRemainingEnglish: options.skipRemainingEnglish,
   });
   if (chirpBuf) {
     return {
@@ -937,7 +1015,9 @@ export async function synthesizeFastTamilSpeechDataUri(
   const neuralBuf = await synthesizeEdgeNeuralTamilMp3(
     clean,
     options.voice || "ta-IN-PallaviNeural",
-    options.rate || "+18%"
+    options.rate || "+18%",
+    8500,
+    Boolean(options.skipRemainingEnglish)
   );
   if (neuralBuf) {
     return {

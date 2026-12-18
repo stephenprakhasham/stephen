@@ -1920,6 +1920,30 @@ async function runTests() {
     JSON.stringify({ taWebVoice, seoWebVoice, bundleWebVoice, locWebVoice, blockedOwnerWeb })
   );
 
+  // [20] DigiNexus-scoped Web Voice + Pure Tamil Cleanup (No bracketed English double-read)
+  console.log("\n[20] DigiNexus-Scoped Web Voice + Bracket-Free Tamil Cleaner");
+  const dnRetailRedirect = await webVoice.handleWebVoiceDemoTurn({
+    message: "கடை எங்க இருக்கு, சார்ஜர் எவ்வளவு?",
+    lang: "ta",
+    scope: "diginexus",
+    skipTts: true,
+  });
+  const cleanedTamilSample = webVoice.cleanTamilSpokenReply(
+    "யாகா டிஜிட்டல் நெக்ஸஸ் (Yaga DigiNexus) மூலம் வாட்ஸ்அப் ஏபிஐ போட் (WhatsApp API Bot) ₹4,999-க்கு வாய்ஸ் நோட்ஸ் (Voice Notes) உடன் கிடைக்கும்."
+  );
+  check(
+    "DigiNexus scope excludes retail products & cleanTamilSpokenReply strips English bracketed duplicates",
+    dnRetailRedirect.ok === true &&
+      dnRetailRedirect.lang === "ta" &&
+      (!dnRetailRedirect.matchedProducts || dnRetailRedirect.matchedProducts.length === 0) &&
+      dnRetailRedirect.replyText.includes("யாகா டிஜிநெக்ஸ்") &&
+      !cleanedTamilSample.includes("(") &&
+      !cleanedTamilSample.includes("WhatsApp API Bot") &&
+      !cleanedTamilSample.includes("Voice Notes") &&
+      cleanedTamilSample.includes("₹4,999"),
+    JSON.stringify({ dnRetailRedirect, cleanedTamilSample })
+  );
+
   sales.setVoiceStorageForTests(null);
   await fs.rm(TMP_DIR, { recursive: true, force: true });
 
