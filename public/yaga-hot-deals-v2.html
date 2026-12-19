@@ -1788,62 +1788,308 @@ if (window.self === window.top) {
         </div>
       </div>
       <div id="tab-reels" class="admin-tab-panel">
-        <div class="admin-page-head">
-          <h2>2× Daily Reels Auto-Post — 6:00 AM &amp; 4:00 PM IST (IG · FB · YT · WA)</h2>
-          <p>Auto-converts your website products &amp; banners into vertical 9:16 MP4 Reels &amp; YouTube Shorts and publishes twice daily at 6:00 AM &amp; 4:00 PM IST.</p>
-        </div>
-        <div id="reelsConfigBar" class="wa-config" aria-label="Daily Reels connection status"></div>
-        <div style="margin:0 0 12px;padding:10px 12px;border-radius:10px;background:#f8fafc;border:1px solid #e2e8f0;display:flex;flex-wrap:wrap;gap:8px;align-items:center;font-size:12px">
-          <strong style="color:#0f172a">🎯 Active Auto-Post Pages (6 AM &amp; 4 PM):</strong>
-          <a href="https://www.facebook.com/555212711009597" target="_blank" rel="noopener" style="color:#1d4ed8;font-weight:700;text-decoration:none">FB · Yaga's Mart ↗</a>
-          <a href="https://www.facebook.com/profile.php?id=61556547815395&amp;sk=reels_tab" target="_blank" rel="noopener" style="color:#1d4ed8;font-weight:700;text-decoration:none">FB · Yaga Traders ↗</a>
-          <a href="https://www.facebook.com/profile.php?id=61597316174846" target="_blank" rel="noopener" style="color:#1d4ed8;font-weight:700;text-decoration:none">FB · Yaga Jewel Collection ↗</a>
-          <span style="color:#cbd5e1">|</span>
-          <a href="https://www.instagram.com/yagadiginexus/" target="_blank" rel="noopener" style="color:#be185d;font-weight:700;text-decoration:none">IG · @yagadiginexus ↗</a>
-          <a href="https://www.instagram.com/yagasmart_sendurai/" target="_blank" rel="noopener" style="color:#be185d;font-weight:700;text-decoration:none">IG · @yagasmart_sendurai ↗</a>
-          <a href="https://www.instagram.com/yaga_jewel_collection/" target="_blank" rel="noopener" style="color:#be185d;font-weight:700;text-decoration:none">IG · @yaga_jewel_collection ↗</a>
-        </div>
-        <div id="reelsNotice" class="hidden" role="status" style="margin-bottom:12px;padding:10px 14px;border-radius:10px;background:#fff7ed;border:1px solid #fdba74;color:#9a3412;font-size:13px;font-weight:700"></div>
-        <div class="reel-grid">
-          <form id="reelsSettingsForm" class="reel-card">
-            <div class="reel-card-head">
-              <strong>🎬 Daily 2× Schedule (6 AM &amp; 4 PM)</strong>
-              <label style="display:inline-flex;align-items:center;gap:6px;font-size:12.5px;font-weight:700;cursor:pointer;white-space:nowrap;margin:0">
-                <input id="reelEnabled" type="checkbox" style="width:16px;height:16px;accent-color:#FF6B35;margin:0">
-                Enabled 2× Daily (6 AM &amp; 4 PM IST)
-              </label>
+        <form id="reelsSettingsForm" class="studio-shell">
+          <!-- Studio Command Hero Banner -->
+          <div class="studio-hero">
+            <div class="studio-hero-top">
+              <div class="studio-brand">
+                <div class="studio-kicker">
+                  <span class="studio-dot" id="studioAutoDot"></span>
+                  <span id="studioAutoLabel">AUTO-PILOT ACTIVE · 6:00 AM &amp; 4:00 PM IST</span>
+                </div>
+                <h2 class="studio-title">🎬 YAGA Motion Studio Command Center</h2>
+                <p class="studio-sub">Turn catalog deals &amp; posters into 30s+ cinema Reels &amp; Shorts — auto-published to Instagram, Facebook, YouTube &amp; WhatsApp.</p>
+              </div>
+              <div class="studio-hero-actions">
+                <label class="studio-master-toggle" title="Enable or pause 6:00 AM & 4:00 PM daily auto-posting">
+                  <input id="reelEnabled" type="checkbox">
+                  <span>2× Daily Auto-Post</span>
+                </label>
+                <div class="studio-action-row">
+                  <button type="button" id="reelRefreshBtn" class="studio-btn-ghost" title="Refresh status & preview">↻ Refresh</button>
+                  <button type="submit" id="reelSaveBtn" class="studio-btn-glass">💾 Save</button>
+                  <button type="button" id="reelDryRunBtn" class="studio-btn-glass">🧪 Dry-Run</button>
+                  <button type="button" id="reelRunNowBtn" class="studio-btn-primary">🚀 Generate &amp; Post 30s Reel Now</button>
+                </div>
+              </div>
             </div>
-            <label style="display:grid;gap:4px;font-size:13px;font-weight:700">
-              <span>Poster &amp; Product Source</span>
-              <select id="reelSource">
-                <option value="all">All (Banners + Hot Deals + Wholesale)</option>
-                <option value="hot_deals">Hot Deals Products Only</option>
-                <option value="banners">Promotional Banners Only</option>
-                <option value="wholesale">Wholesale Products Only</option>
-              </select>
-            </label>
-            <div style="display:grid;gap:8px;font-size:13px;font-weight:700">
-              <div style="display:flex;align-items:flex-start;gap:6px;flex-wrap:wrap">
-                <input id="reelIg" type="checkbox" style="width:16px;height:16px;margin-top:2px;accent-color:#FF6B35;cursor:pointer">
-                <span><label for="reelIg" style="cursor:pointer">Instagram Reels</label> (<a href="https://www.instagram.com/yagadiginexus/" target="_blank" rel="noopener" style="color:#be185d;text-decoration:underline">@yagadiginexus</a>, <a href="https://www.instagram.com/yagasmart_sendurai/" target="_blank" rel="noopener" style="color:#be185d;text-decoration:underline">@yagasmart_sendurai</a>, <a href="https://www.instagram.com/yaga_jewel_collection/" target="_blank" rel="noopener" style="color:#be185d;text-decoration:underline">@yaga_jewel_collection</a>)</span>
-              </div>
-              <div style="display:flex;align-items:flex-start;gap:6px;flex-wrap:wrap">
-                <input id="reelFb" type="checkbox" style="width:16px;height:16px;margin-top:2px;accent-color:#FF6B35;cursor:pointer">
-                <span><label for="reelFb" style="cursor:pointer">Facebook Page Reels</label> (<a href="https://www.facebook.com/555212711009597" target="_blank" rel="noopener" style="color:#1d4ed8;text-decoration:underline">Yaga's Mart</a>, <a href="https://www.facebook.com/profile.php?id=61556547815395&amp;sk=reels_tab" target="_blank" rel="noopener" style="color:#1d4ed8;text-decoration:underline">Yaga Traders</a>, <a href="https://www.facebook.com/profile.php?id=61597316174846" target="_blank" rel="noopener" style="color:#1d4ed8;text-decoration:underline">Yaga Jewel Collection</a>)</span>
-              </div>
-              <div style="display:grid;gap:6px;padding:10px;border-radius:10px;background:#fef2f2;border:1px solid #fecaca">
-                <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap">
-                  <label style="display:inline-flex;align-items:center;gap:6px;cursor:pointer;margin:0">
-                    <input id="reelYt" type="checkbox" checked style="width:16px;height:16px;accent-color:#dc2626;cursor:pointer">
-                    <span>▶ YouTube Shorts (Auto-Upload 9:16 + #Shorts)</span>
+            <div id="reelsConfigBar" class="wa-config studio-health-bar" aria-label="Daily Reels connection status"></div>
+          </div>
+
+          <div id="reelsNotice" class="hidden" role="status" style="padding:11px 15px;border-radius:12px;background:#fff7ed;border:1px solid #fdba74;color:#9a3412;font-size:13px;font-weight:700;box-shadow:0 4px 12px rgba(251,146,60,.12)"></div>
+
+          <!-- Studio Workspace Pill Navigation -->
+          <div id="reelsStudioNav" class="studio-nav" role="tablist" aria-label="Reels Studio Sections">
+            <button type="button" class="studio-tab-btn is-active" data-studio-tab="publish">🎬 Publish &amp; Preview</button>
+            <button type="button" class="studio-tab-btn" data-studio-tab="creative">🎨 Style, Voice &amp; Music</button>
+            <button type="button" class="studio-tab-btn" data-studio-tab="channels">📡 Channels Hub <span id="studioYtCountBadge" class="studio-badge">YT</span></button>
+            <button type="button" class="studio-tab-btn" data-studio-tab="hybrid">🎥 Hybrid AI Upload</button>
+            <button type="button" class="studio-tab-btn" data-studio-tab="history">📜 History &amp; ✏️ Tweak</button>
+            <button type="button" class="studio-tab-btn studio-tab-all" data-studio-tab="all">⊞ View All</button>
+          </div>
+
+          <!-- PANEL 1: Publish & Preview -->
+          <div class="studio-panel" data-studio-panel="publish">
+            <div class="reel-grid">
+              <div class="reel-card studio-card">
+                <div class="reel-card-head">
+                  <strong>⚡ Quick Setup &amp; Auto-Pilot Queue</strong>
+                  <button type="button" class="btn-secondary studio-jump-btn" data-studio-jump="creative" style="padding:4px 10px;font-size:11.5px">🎨 Customize Look &amp; Voice →</button>
+                </div>
+
+                <div class="studio-two-col">
+                  <label class="studio-field">
+                    <span>Poster &amp; Product Source</span>
+                    <select id="reelSource">
+                      <option value="all">All (Banners + Hot Deals + Wholesale)</option>
+                      <option value="hot_deals">Hot Deals Products Only</option>
+                      <option value="banners">Promotional Banners Only</option>
+                      <option value="wholesale">Wholesale Products Only</option>
+                    </select>
                   </label>
-                  <select id="reelYtPrivacy" style="font-size:12px;padding:4px 8px;border-radius:6px;border:1px solid #fca5a5;background:#fff">
+                  <label class="studio-field">
+                    <span>Reel Duration (Min 30s)</span>
+                    <input id="reelDuration" type="number" min="30" max="45" value="31">
+                  </label>
+                </div>
+
+                <!-- Active AI Director Snapshot -->
+                <div class="studio-director-box">
+                  <div class="studio-director-head">
+                    <span>🧠 Active Creative Recipe</span>
+                    <button type="button" class="studio-link-btn" data-studio-jump="channels">📡 Check Channels →</button>
+                  </div>
+                  <div class="studio-summary-pills">
+                    <span class="studio-meta-pill"><b>Style:</b> <span id="studioSummarySkill">Auto AI Director</span></span>
+                    <span class="studio-meta-pill"><b>Theme:</b> <span id="studioSummaryTheme">Auto Rotate</span></span>
+                    <span class="studio-meta-pill"><b>Voice:</b> <span id="studioSummaryVoice">Smart Attractive Mix</span></span>
+                    <span class="studio-meta-pill"><b>Targets:</b> <span id="studioSummaryTargets">IG · FB · YT · WA</span></span>
+                  </div>
+                </div>
+
+                <div class="studio-worker-box">
+                  <label style="display:flex;align-items:center;gap:8px;font-size:12.5px;font-weight:700;color:#14532d;cursor:pointer">
+                    <input id="reelUseMotionWorker" type="checkbox" checked style="width:16px;height:16px;accent-color:#16a34a">
+                    <span>⚡ Use GitHub Motion Studio Worker (Pro Cinema 1080p + 3D Stage)</span>
+                  </label>
+                  <div style="display:flex;gap:8px;flex-wrap:wrap">
+                    <button type="button" id="reelDispatchWorkerBtn" class="btn-secondary hidden" style="flex:1">⚡ Pre-Render Pro Reel</button>
+                    <button type="button" id="reelFinalizeIgBtn" class="btn-secondary hidden" style="flex:1">Finalize Pending IG</button>
+                  </div>
+                </div>
+
+                <div class="studio-schedule-card">
+                  <div class="studio-schedule-title">🕒 Automated Daily Publish Windows (IST)</div>
+                  <div class="studio-schedule-grid">
+                    <div class="studio-slot">
+                      <b>🌅 6:00 AM Drop</b>
+                      <small>Prepares Pro MP4 at 5:53 AM → Auto-posts live ~6:00 AM IST</small>
+                    </div>
+                    <div class="studio-slot">
+                      <b>🌇 4:00 PM Drop</b>
+                      <small>Prepares Pro MP4 at 3:53 PM → Auto-posts live ~4:00 PM IST</small>
+                    </div>
+                  </div>
+                </div>
+              </div>
+
+              <div class="reel-card studio-preview-card">
+                <div class="reel-card-head">
+                  <strong>🎞️ Live Reel Monitor &amp; Next Scheduled Deal</strong>
+                  <span class="studio-live-tag">9:16 Cinema Output</span>
+                </div>
+                <div id="reelsNextPreview" style="font-size:13px;color:#6f6b70">Loading preview…</div>
+              </div>
+            </div>
+          </div>
+
+          <!-- PANEL 2: Style, Voice & Beats -->
+          <div class="studio-panel hidden" data-studio-panel="creative">
+            <div class="reel-grid">
+              <div class="reel-card studio-card">
+                <div class="reel-card-head">
+                  <strong>🎨 Visual Direction &amp; Color Palette</strong>
+                  <span style="font-size:11.5px;color:#6f6b70;font-weight:700">Cinema V5 Motion Engine</span>
+                </div>
+
+                <div class="studio-field">
+                  <span>Daily Color Theme (Click Swatch Card to Select)</span>
+                  <div id="studioThemeSwatches" class="studio-theme-grid">
+                    <button type="button" class="studio-theme-chip" data-theme-val="auto_rotate">
+                      <span class="studio-swatch swatch-auto"></span>
+                      <b>Auto Rotate</b><small>Daily 4-Theme Mix</small>
+                    </button>
+                    <button type="button" class="studio-theme-chip" data-theme-val="royal_gold">
+                      <span class="studio-swatch swatch-gold"></span>
+                      <b>Royal Gold</b><small>Luxury Jewellery</small>
+                    </button>
+                    <button type="button" class="studio-theme-chip" data-theme-val="cyber_emerald">
+                      <span class="studio-swatch swatch-emerald"></span>
+                      <b>Cyber Emerald</b><small>Smart Deals</small>
+                    </button>
+                    <button type="button" class="studio-theme-chip" data-theme-val="crimson_luxe">
+                      <span class="studio-swatch swatch-crimson"></span>
+                      <b>Crimson Luxe</b><small>Flash Urgency</small>
+                    </button>
+                    <button type="button" class="studio-theme-chip" data-theme-val="midnight_cyan">
+                      <span class="studio-swatch swatch-cyan"></span>
+                      <b>Midnight Cyan</b><small>Tech &amp; Gadgets</small>
+                    </button>
+                  </div>
+                  <select id="reelThemePreset" style="margin-top:6px">
+                    <option value="auto_rotate">Auto Rotate Daily (4 Luxury Themes)</option>
+                    <option value="royal_gold">Royal Gold</option>
+                    <option value="cyber_emerald">Cyber Emerald</option>
+                    <option value="crimson_luxe">Crimson Luxe</option>
+                    <option value="midnight_cyan">Midnight Cyan</option>
+                  </select>
+                </div>
+
+                <div class="studio-two-col">
+                  <label class="studio-field">
+                    <span>Video Editing Skill Profile</span>
+                    <select id="reelSkillPreset">
+                      <option value="auto">Auto-Select Best Skill (AI Director · Trending Mix)</option>
+                      <option value="random">Random Rotate All 12 Skills (Zero Repeats)</option>
+                      <option value="depth_kinetic_poster">Depth-Mask Kinetic Poster (Giant 3D Text · Parallax)</option>
+                      <option value="velocity_beat_freeze">Viral Velocity Beat-Freeze (1.8x Speed-Ramp · Triplet)</option>
+                      <option value="analog_luxury_halation">Analog Luxury Halation (Kodak Bloom · Portal Zoom)</option>
+                      <option value="glass_3d_orbit">3D Glassmorphism &amp; Laser Wipe (Floating Specs · Macro)</option>
+                      <option value="imax_anamorphic_blockbuster">IMAX Anamorphic Blockbuster (2.39:1 Matte · Flare)</option>
+                      <option value="cyber_glitch_trailerslam">Cyber Glitch Trailer Slam (RGB Split · Whip Cuts)</option>
+                      <option value="hollywood_golden_slowmo">Hollywood Golden Slow-Mo (Rack Focus · Bokeh)</option>
+                      <option value="neon_hyper_cut">Neon Hyper-Cut (Fast Beats · Glitch · Shake)</option>
+                      <option value="luxury_velvet">Luxury Velvet Showcase (Drone Parallax · Gold)</option>
+                      <option value="tech_macro_grid">Tech Macro Grid (Split Screen · Clean Cyan)</option>
+                      <option value="mega_flash_urgency">Mega Flash Urgency (Discount Slam · Crimson)</option>
+                      <option value="wholesale_catalogue">Wholesale Trade Reel (Multi-SKU B2B Grid)</option>
+                    </select>
+                  </label>
+                  <label class="studio-field">
+                    <span>YAGA Brand Logo Style</span>
+                    <select id="reelLogoVariant">
+                      <option value="auto">Auto Match Editing Skill</option>
+                      <option value="royal_crest">Royal Gold Hexagon Crest</option>
+                      <option value="neon_crest">Neon Electric Crest</option>
+                      <option value="minimal_luxe">Minimalist Luxe Crest</option>
+                    </select>
+                  </label>
+                </div>
+
+                <div class="studio-voice-card">
+                  <label style="display:flex;align-items:center;gap:8px;font-size:13px;font-weight:700;cursor:pointer;color:#111827">
+                    <input id="reelVoiceEnabled" type="checkbox" checked style="width:16px;height:16px;accent-color:#FF6B35">
+                    Include AI Tamil/Tanglish Voiceover (Chirp 3 HD · Uncheck for Music-Only)
+                  </label>
+                  <label class="studio-field">
+                    <span>AI Voiceover Speaker</span>
+                    <div style="display:flex;gap:8px">
+                      <select id="reelVoiceName" style="flex:1">
+                        <option value="attractive_mix">✨ Smart Attractive Mix (Rotates 6 Expressive Chirp 3 HD Voices)</option>
+                        <option value="Zephyr">Zephyr (Bright Energetic Female · Chirp 3 HD)</option>
+                        <option value="Puck">Puck (Youthful Upbeat Male · Chirp 3 HD)</option>
+                        <option value="Leda">Leda (Charming Expressive Female · Chirp 3 HD)</option>
+                        <option value="Orus">Orus (Crisp Commercial Male · Chirp 3 HD)</option>
+                        <option value="Sadachbia">Sadachbia (Lively Storyteller Male · Chirp 3 HD)</option>
+                        <option value="Kore">Kore (Confident Studio Female · Chirp 3 HD)</option>
+                        <option value="auto_alternate">Auto Alternate (Aoede ↔ Fenrir Chirp 3 HD)</option>
+                        <option value="tamil_female">Aoede (Warm Melodic Female · Chirp 3 HD)</option>
+                        <option value="tamil_male">Fenrir (Deep Bold Male · Chirp 3 HD)</option>
+                      </select>
+                      <button type="button" id="reelVoicePreviewBtn" class="btn-secondary" style="padding:8px 12px;font-size:12px;white-space:nowrap">🔊 Test Voice</button>
+                    </div>
+                  </label>
+                  <div id="reelVoicePreviewBox" class="hidden" style="display:grid;gap:6px;padding:10px;border-radius:10px;background:#f0fdf4;border:1px solid #86efac;font-size:12px">
+                    <strong id="reelVoicePreviewTitle" style="color:#166534">AI Voice Preview</strong>
+                    <audio id="reelVoiceAudio" controls style="width:100%;height:36px"></audio>
+                    <div id="reelVoiceScriptText" style="color:#374151;line-height:1.45"></div>
+                  </div>
+                </div>
+              </div>
+
+              <div class="reel-card studio-card">
+                <div class="reel-card-head">
+                  <strong>🎵 Music, SFX &amp; Multi-Song Playlist</strong>
+                  <span style="font-size:11.5px;color:#6f6b70;font-weight:700">Auto-Ducked Under Voice</span>
+                </div>
+                <div class="studio-two-col">
+                  <label class="studio-field">
+                    <span>Music / Song Rotation Mode</span>
+                    <select id="reelSongMode">
+                      <option value="built_in">Built-In Studio Beat + Cut SFX</option>
+                      <option value="auto_rotate">Auto-Rotate Uploaded Song Playlist</option>
+                      <option value="pin_song">Pin Selected Song Below</option>
+                    </select>
+                  </label>
+                  <label class="studio-field">
+                    <span>Built-In Beat Style</span>
+                    <select id="reelAudioPreset">
+                      <option value="tamil_kuthu">Tamil Folk-Bass Kuthu + Cut SFX</option>
+                      <option value="flash_sfx">128 BPM Flash Drop + Whoosh SFX</option>
+                      <option value="pop_groove">Upbeat Commercial Pop Groove</option>
+                      <option value="custom">Use Uploaded Cloudinary Playlist</option>
+                    </select>
+                  </label>
+                </div>
+                <div class="studio-playlist-box">
+                  <b>🎵 Multi-Song Cloudinary Playlist (Direct Upload · Multiple .mp3 / .wav Files)</b>
+                  <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;min-width:0">
+                    <input id="reelAudioFile" type="file" accept="audio/*" multiple style="flex:1;min-width:0;max-width:100%">
+                    <button type="button" id="reelAudioUploadBtn" class="btn-secondary" style="padding:7px 12px;font-size:12px;white-space:nowrap">⬆ Upload to Playlist</button>
+                  </div>
+                  <span id="reelCustomAudioStatus" style="color:#6f6b70;font-size:12px"></span>
+                  <div id="reelSongPlaylist" style="display:grid;gap:8px;margin-top:4px;min-width:0"></div>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <!-- PANEL 3: Channels Hub (Branded 2x2 Social Grid) -->
+          <div class="studio-panel hidden" data-studio-panel="channels">
+            <div class="studio-channels-grid">
+              <!-- Instagram Card -->
+              <div class="reel-card studio-channel-card is-ig">
+                <div class="reel-card-head">
+                  <strong>📸 Instagram Reels</strong>
+                  <label class="studio-switch-inline"><input id="reelIg" type="checkbox"><span>Auto-Post Enabled</span></label>
+                </div>
+                <div class="studio-channel-note">Publishes 9:16 Reels + caption automatically to your connected Instagram Business accounts:</div>
+                <div class="studio-handle-list">
+                  <a href="https://www.instagram.com/yagadiginexus/" target="_blank" rel="noopener" class="studio-handle-pill is-ig">@yagadiginexus ↗</a>
+                  <a href="https://www.instagram.com/yagasmart_sendurai/" target="_blank" rel="noopener" class="studio-handle-pill is-ig">@yagasmart_sendurai ↗</a>
+                  <a href="https://www.instagram.com/yaga_jewel_collection/" target="_blank" rel="noopener" class="studio-handle-pill is-ig">@yaga_jewel_collection ↗</a>
+                </div>
+              </div>
+
+              <!-- Facebook Card -->
+              <div class="reel-card studio-channel-card is-fb">
+                <div class="reel-card-head">
+                  <strong>📘 Facebook Page Reels</strong>
+                  <label class="studio-switch-inline"><input id="reelFb" type="checkbox"><span>Auto-Post Enabled</span></label>
+                </div>
+                <div class="studio-channel-note">Publishes Reels simultaneously to all 3 linked Facebook Pages:</div>
+                <div class="studio-handle-list">
+                  <a href="https://www.facebook.com/555212711009597" target="_blank" rel="noopener" class="studio-handle-pill is-fb">Yaga's Mart ↗</a>
+                  <a href="https://www.facebook.com/profile.php?id=61556547815395&amp;sk=reels_tab" target="_blank" rel="noopener" class="studio-handle-pill is-fb">Yaga Traders ↗</a>
+                  <a href="https://www.facebook.com/profile.php?id=61597316174846" target="_blank" rel="noopener" class="studio-handle-pill is-fb">Yaga Jewel Collection ↗</a>
+                </div>
+              </div>
+
+              <!-- YouTube Shorts Multi-Channel Card -->
+              <div class="reel-card studio-channel-card is-yt">
+                <div class="reel-card-head">
+                  <strong>▶ YouTube Shorts (Multi-Channel)</strong>
+                  <label class="studio-switch-inline"><input id="reelYt" type="checkbox" checked><span>Auto-Upload 9:16</span></label>
+                </div>
+                <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap">
+                  <span style="font-size:12px;color:#7f1d1d;font-weight:700">Default Video Privacy:</span>
+                  <select id="reelYtPrivacy" style="width:auto;min-width:170px;font-size:12px;padding:6px 10px">
                     <option value="public">Public (Live on Channel)</option>
                     <option value="unlisted">Unlisted (Test Only)</option>
                     <option value="private">Private (Draft)</option>
                   </select>
                 </div>
-                <div id="reelYtConnectBox" style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;font-size:12px;font-weight:600;color:#7f1d1d">
+                <div id="reelYtConnectBox" style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;font-size:12px;font-weight:600;color:#7f1d1d;padding:10px;border-radius:10px;background:#fef2f2;border:1px solid #fecaca">
                   <span id="reelYtStatusText">Checking YouTube channel connection…</span>
                   <div style="display:flex;gap:6px;flex-wrap:wrap">
                     <button type="button" id="reelYtConnectBtn" class="btn-secondary" style="padding:5px 10px;font-size:11.5px;border-color:#dc2626;color:#b91c1c;background:#fff">▶ Connect YouTube</button>
@@ -1852,268 +2098,154 @@ if (window.self === window.top) {
                   <div id="reelYtChannelsList" style="width:100%;display:grid;gap:6px;margin-top:4px"></div>
                 </div>
               </div>
+
+              <!-- WhatsApp Delivery Card -->
+              <div class="reel-card studio-channel-card is-wa">
+                <div class="reel-card-head">
+                  <strong>💬 WhatsApp Video Delivery</strong>
+                  <span style="font-size:11.5px;color:#15803d;font-weight:700">Forward to Status Ready</span>
+                </div>
+                <label class="studio-field">
+                  <span>6 AM &amp; 4 PM WhatsApp Delivery Mode</span>
+                  <select id="reelWaMode">
+                    <option value="owner_forward">Send Playable MP4 Video to Owner WhatsApp</option>
+                    <option value="active_24h">Owner + Active 24h Window Customers (₹0)</option>
+                    <option value="none">Do Not Send on WhatsApp</option>
+                  </select>
+                </label>
+                <label class="studio-field">
+                  <span>Owner WhatsApp Number</span>
+                  <input id="reelOwnerPhone" type="text" placeholder="917406624874" maxlength="16">
+                </label>
+              </div>
             </div>
-            <label style="display:grid;gap:4px;font-size:13px;font-weight:700">
-              <span>WhatsApp Delivery (6 AM &amp; 4 PM)</span>
-              <select id="reelWaMode">
-                <option value="owner_forward">Send Playable MP4 Video to Owner WhatsApp</option>
-                <option value="active_24h">Owner + Active 24h Window Customers (₹0)</option>
-                <option value="none">Do Not Send on WhatsApp</option>
-              </select>
-            </label>
-            <div style="display:grid;grid-template-columns:2fr 1fr;gap:10px">
-              <label style="display:grid;gap:4px;font-size:13px;font-weight:700">
-                <span>Owner WhatsApp Number</span>
-                <input id="reelOwnerPhone" type="text" placeholder="917406624874" maxlength="16">
+          </div>
+        </form>
+
+        <!-- PANEL 4: Hybrid AI Upload Studio -->
+        <div class="studio-panel hidden" data-studio-panel="hybrid">
+          <div class="reel-card" style="border:1.5px solid #cbd5e1;background:linear-gradient(135deg,#fff,#f5f3ff)">
+            <div class="reel-card-head">
+              <div>
+                <strong>🎥 Hybrid AI Studio (Google Flow AI Clips + Product Photos)</strong>
+                <div style="font-size:12px;color:#475569;margin-top:2px">Upload <code>.mp4 / .mov / .webm</code> AI video clips &amp;/or product photos (up to 8 files). System adds <b>YAGA'S MART Logo Intro + Offer Rate (No MRP) + Tamil Voiceover + Song + Cinema VFX</b> and posts everywhere.</div>
+              </div>
+              <button type="button" id="reelClearCustomQueueBtn" class="btn-secondary hidden" style="padding:6px 11px;font-size:12px;color:#b91c1c;border-color:#fca5a5">✕ Clear Queue</button>
+            </div>
+            <div class="reel-grid" style="margin-top:6px">
+              <div style="display:grid;gap:10px;align-content:start">
+                <label class="studio-field">
+                  <span>Search &amp; Bind Catalog Product (for Price, Caption &amp; Link)</span>
+                  <input id="reelCustomProductSearch" type="text" placeholder="Type product name or category to filter…">
+                  <select id="reelCustomProductSelect">
+                    <option value="">-- Custom / Uploaded Media Standalone --</option>
+                  </select>
+                </label>
+                <div style="display:grid;grid-template-columns:1.5fr 0.8fr 1fr;gap:8px">
+                  <label class="studio-field">
+                    <span>Custom Title Override</span>
+                    <input id="reelCustomTitle" type="text" placeholder="Optional product title" maxlength="100">
+                  </label>
+                  <label class="studio-field">
+                    <span>Offer Rate (₹)</span>
+                    <input id="reelCustomPrice" type="number" min="1" placeholder="e.g. 470">
+                  </label>
+                  <label class="studio-field">
+                    <span>Category</span>
+                    <input id="reelCustomCategory" type="text" placeholder="e.g. Gift Item" maxlength="40">
+                  </label>
+                </div>
+              </div>
+              <div style="display:grid;gap:10px;align-content:start">
+                <label class="studio-field">
+                  <span>Upload AI Videos (.mp4/.mov/.webm) &amp; Photos (.jpg/.png/.webp)</span>
+                  <div class="studio-dropzone">
+                    <input id="reelCustomMediaFiles" type="file" accept="video/mp4,video/quicktime,video/webm,image/jpeg,image/png,image/webp,image/*" multiple style="flex:1;min-width:180px;font-size:12px">
+                    <button type="button" id="reelCustomMediaUploadBtn" class="btn-secondary" style="white-space:nowrap;font-weight:700">⬆ Upload Clips &amp; Photos</button>
+                  </div>
+                </label>
+                <div id="reelCustomMediaList" style="display:flex;flex-wrap:wrap;gap:8px;padding:10px;min-height:58px;border-radius:10px;border:1px dashed #cbd5e1;background:#fff;font-size:12px;color:#64748b;align-items:center">
+                  No custom media queued — auto-selecting catalog deals.
+                </div>
+                <div style="display:flex;gap:8px;flex-wrap:wrap">
+                  <button type="button" id="reelSaveCustomQueueBtn" class="btn-secondary" style="flex:1;font-weight:700">📅 Save Queue for Next Auto-Post</button>
+                  <button type="button" id="reelPostCustomNowBtn" class="admin-action" style="flex:1.2;font-weight:800;background:linear-gradient(110deg,#7c3aed,#4f46e5)!important;color:#fff">🚀 Render &amp; Post Hybrid Reel Now</button>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- PANEL 5: History & Quick Tweak -->
+        <div class="studio-panel hidden" data-studio-panel="history">
+          <div id="reelQuickEditCard" class="reel-card hidden" style="margin-bottom:14px;border:1.5px solid #818cf8;background:linear-gradient(135deg,#eef2ff,#fff)">
+            <div class="reel-card-head">
+              <strong>✏️ Quick Tweak &amp; Re-Render Reel (Non-Destructive Custom Remake)</strong>
+              <button type="button" id="reelQuickEditCancelBtn" class="btn-secondary" style="padding:5px 10px;font-size:12px">✕ Close</button>
+            </div>
+            <input type="hidden" id="qeCandidateKey" />
+            <div style="display:grid;grid-template-columns:2fr 1fr 1.5fr;gap:8px">
+              <label class="studio-field">
+                <span>Product Title</span>
+                <input id="qeTitle" type="text" maxlength="100" placeholder="Custom headline title">
               </label>
-              <label style="display:grid;gap:4px;font-size:13px;font-weight:700">
-                <span>Duration (sec · Min 30s)</span>
-                <input id="reelDuration" type="number" min="30" max="45" value="31">
+              <label class="studio-field">
+                <span>Offer Rate (₹)</span>
+                <input id="qePrice" type="number" min="1" placeholder="e.g. 499">
+              </label>
+              <label class="studio-field">
+                <span>Custom Hook Headline (Top)</span>
+                <input id="qeHookLine" type="text" maxlength="80" placeholder="e.g. MEGA DIWALI FLASH DROP!">
               </label>
             </div>
-            <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px">
-              <label style="display:grid;gap:4px;font-size:13px;font-weight:700">
-                <span>Video Editing Skill Profile</span>
-                <select id="reelSkillPreset">
-                  <option value="auto">Auto-Select Best Skill (AI Director · Trending Mix)</option>
-                  <option value="random">Random Rotate All 12 Skills (Zero Repeats)</option>
-                  <option value="depth_kinetic_poster">Depth-Mask Kinetic Poster (Giant 3D Text · Parallax)</option>
-                  <option value="velocity_beat_freeze">Viral Velocity Beat-Freeze (1.8x Speed-Ramp · Triplet)</option>
-                  <option value="analog_luxury_halation">Analog Luxury Halation (Kodak Bloom · Portal Zoom)</option>
-                  <option value="glass_3d_orbit">3D Glassmorphism & Laser Wipe (Floating Specs · Macro)</option>
-                  <option value="imax_anamorphic_blockbuster">IMAX Anamorphic Blockbuster (2.39:1 Matte · Flare)</option>
-                  <option value="cyber_glitch_trailerslam">Cyber Glitch Trailer Slam (RGB Split · Whip Cuts)</option>
-                  <option value="hollywood_golden_slowmo">Hollywood Golden Slow-Mo (Rack Focus · Bokeh)</option>
-                  <option value="neon_hyper_cut">Neon Hyper-Cut (Fast Beats · Glitch · Shake)</option>
-                  <option value="luxury_velvet">Luxury Velvet Showcase (Drone Parallax · Gold)</option>
-                  <option value="tech_macro_grid">Tech Macro Grid (Split Screen · Clean Cyan)</option>
-                  <option value="mega_flash_urgency">Mega Flash Urgency (Discount Slam · Crimson)</option>
-                  <option value="wholesale_catalogue">Wholesale Trade Reel (Multi-SKU B2B Grid)</option>
+            <div style="display:grid;grid-template-columns:1fr 1fr 1fr;gap:8px">
+              <label class="studio-field">
+                <span>Skill Profile</span>
+                <select id="qeSkillId">
+                  <option value="auto">Keep Auto / Settings</option>
+                  <option value="depth_kinetic_poster">Depth-Mask Kinetic Poster</option>
+                  <option value="velocity_beat_freeze">Viral Velocity Beat-Freeze</option>
+                  <option value="analog_luxury_halation">Analog Luxury Halation</option>
+                  <option value="glass_3d_orbit">3D Glassmorphism &amp; Laser Wipe</option>
+                  <option value="imax_anamorphic_blockbuster">IMAX Anamorphic Blockbuster</option>
+                  <option value="luxury_velvet">Luxury Velvet Showcase</option>
                 </select>
               </label>
-              <label style="display:grid;gap:4px;font-size:13px;font-weight:700">
-                <span>YAGA Brand Logo Style</span>
-                <select id="reelLogoVariant">
-                  <option value="auto">Auto Match Editing Skill</option>
-                  <option value="royal_crest">Royal Gold Hexagon Crest</option>
-                  <option value="neon_crest">Neon Electric Crest</option>
-                  <option value="minimal_luxe">Minimalist Luxe Crest</option>
-                </select>
-              </label>
-            </div>
-            <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px">
-              <label style="display:grid;gap:4px;font-size:13px;font-weight:700">
-                <span>Daily Color Theme</span>
-                <select id="reelThemePreset">
-                  <option value="auto_rotate">Auto Rotate Daily (4 Luxury Themes)</option>
+              <label class="studio-field">
+                <span>Color Theme</span>
+                <select id="qeThemeId">
+                  <option value="auto_rotate">Keep Auto / Settings</option>
                   <option value="royal_gold">Royal Gold</option>
                   <option value="cyber_emerald">Cyber Emerald</option>
                   <option value="crimson_luxe">Crimson Luxe</option>
                   <option value="midnight_cyan">Midnight Cyan</option>
                 </select>
               </label>
-              <label style="display:grid;gap:4px;font-size:13px;font-weight:700">
-                <span>AI Voiceover Speaker</span>
-                <div style="display:flex;gap:6px">
-                  <select id="reelVoiceName" style="flex:1">
-                    <option value="attractive_mix">✨ Smart Attractive Mix (Rotates 6 Expressive Chirp 3 HD Voices)</option>
-                    <option value="Zephyr">Zephyr (Bright Energetic Female · Chirp 3 HD)</option>
-                    <option value="Puck">Puck (Youthful Upbeat Male · Chirp 3 HD)</option>
-                    <option value="Leda">Leda (Charming Expressive Female · Chirp 3 HD)</option>
-                    <option value="Orus">Orus (Crisp Commercial Male · Chirp 3 HD)</option>
-                    <option value="Sadachbia">Sadachbia (Lively Storyteller Male · Chirp 3 HD)</option>
-                    <option value="Kore">Kore (Confident Studio Female · Chirp 3 HD)</option>
-                    <option value="auto_alternate">Auto Alternate (Aoede ↔ Fenrir Chirp 3 HD)</option>
-                    <option value="tamil_female">Aoede (Warm Melodic Female · Chirp 3 HD)</option>
-                    <option value="tamil_male">Fenrir (Deep Bold Male · Chirp 3 HD)</option>
-                  </select>
-                  <button type="button" id="reelVoicePreviewBtn" class="btn-secondary" style="padding:6px 10px;font-size:12px;white-space:nowrap">🔊 Test Voice</button>
-                </div>
-              </label>
-            </div>
-            <div id="reelVoicePreviewBox" class="hidden" style="display:grid;gap:6px;padding:10px;border-radius:10px;background:#f0fdf4;border:1px solid #86efac;font-size:12px">
-              <strong id="reelVoicePreviewTitle" style="color:#166534">AI Voice Preview</strong>
-              <audio id="reelVoiceAudio" controls style="width:100%;height:36px"></audio>
-              <div id="reelVoiceScriptText" style="color:#374151;line-height:1.45"></div>
-            </div>
-            <label style="display:flex;align-items:center;gap:8px;font-size:13px;font-weight:700;cursor:pointer">
-              <input id="reelVoiceEnabled" type="checkbox" checked style="width:16px;height:16px;accent-color:#FF6B35">
-              Include AI Tamil/Tanglish Voiceover (Auto Chennai Neural Fallback · Uncheck for Music-Only)
-            </label>
-            <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px">
-              <label style="display:grid;gap:4px;font-size:13px;font-weight:700">
-                <span>Music / Song Rotation Mode</span>
-                <select id="reelSongMode">
-                  <option value="built_in">Built-In Studio Beat + Cut SFX</option>
-                  <option value="auto_rotate">Auto-Rotate Uploaded Song Playlist</option>
-                  <option value="pin_song">Pin Selected Song Below</option>
-                </select>
-              </label>
-              <label style="display:grid;gap:4px;font-size:13px;font-weight:700">
-                <span>Built-In Beat Style</span>
-                <select id="reelAudioPreset">
-                  <option value="tamil_kuthu">Tamil Folk-Bass Kuthu + Cut SFX</option>
-                  <option value="flash_sfx">128 BPM Flash Drop + Whoosh SFX</option>
-                  <option value="pop_groove">Upbeat Commercial Pop Groove</option>
-                  <option value="custom">Use Uploaded Cloudinary Playlist</option>
+              <label class="studio-field">
+                <span>AI Speaker Voice</span>
+                <select id="qeVoiceName">
+                  <option value="attractive_mix">✨ Smart Attractive Mix</option>
+                  <option value="Zephyr">Zephyr (Female · Bright)</option>
+                  <option value="Puck">Puck (Male · Upbeat)</option>
+                  <option value="Leda">Leda (Female · Charming)</option>
+                  <option value="Orus">Orus (Male · Crisp)</option>
+                  <option value="Sadachbia">Sadachbia (Male · Storyteller)</option>
+                  <option value="Kore">Kore (Female · Studio)</option>
                 </select>
               </label>
             </div>
-            <div style="display:grid;gap:8px;padding:12px;border-radius:10px;background:#faf8f4;border:1px dashed #e6ddd2;font-size:12px;min-width:0;overflow:hidden">
-              <b>🎵 Multi-Song Cloudinary Playlist (Direct Upload · Multiple .mp3 / .wav Files):</b>
-              <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;min-width:0">
-                <input id="reelAudioFile" type="file" accept="audio/*" multiple style="flex:1;min-width:0;max-width:100%">
-                <button type="button" id="reelAudioUploadBtn" class="btn-secondary" style="padding:7px 12px;font-size:12px;white-space:nowrap">Upload to Playlist</button>
-              </div>
-              <span id="reelCustomAudioStatus" style="color:#6f6b70"></span>
-              <div id="reelSongPlaylist" style="display:grid;gap:8px;margin-top:4px;min-width:0"></div>
+            <div style="display:flex;gap:8px">
+              <button type="button" id="reelQuickEditRunBtn" class="admin-action" style="flex:1">🚀 Apply Tweak &amp; Re-Render Video Now</button>
             </div>
-            <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:4px">
-              <button type="submit" id="reelSaveBtn" class="admin-action" style="width:100%">💾 Save Settings</button>
-              <button type="button" id="reelDryRunBtn" class="btn-secondary" style="width:100%">🧪 Test 30s Dry-Run</button>
-            </div>
-          </form>
+          </div>
+
           <div class="reel-card">
             <div class="reel-card-head">
-              <strong>🚀 Instant Publish &amp; Next Auto-Post Preview</strong>
-              <button type="button" id="reelRefreshBtn" class="btn-secondary" style="padding:6px 11px;font-size:12px;white-space:nowrap">↻ Refresh</button>
+              <strong>📜 Reels Auto-Post History (<span id="reelsHistoryCount">0</span>)</strong>
+              <div id="reelsHistoryPager" class="ym-pager hidden"></div>
             </div>
-            <div style="display:grid;gap:8px;padding:10px;border-radius:10px;background:#f0fdf4;border:1px solid #86efac">
-              <label style="display:flex;align-items:center;gap:8px;font-size:12.5px;font-weight:700;color:#14532d;cursor:pointer">
-                <input id="reelUseMotionWorker" type="checkbox" checked>
-                <span>⚡ Use Motion Studio Worker by Default (Pro Cinema 1080p)</span>
-              </label>
-              <button type="button" id="reelRunNowBtn" class="admin-action" style="width:100%;padding:12px 16px;font-size:14px;font-weight:800;background:linear-gradient(110deg,#16a34a,#15803d)!important">🚀 Generate &amp; Post 30s Reel Now</button>
-              <div style="display:flex;gap:8px;flex-wrap:wrap">
-                <button type="button" id="reelDispatchWorkerBtn" class="btn-secondary hidden" style="flex:1">⚡ Pre-Render Pro Reel</button>
-                <button type="button" id="reelFinalizeIgBtn" class="btn-secondary hidden" style="flex:1">Finalize Pending IG</button>
-              </div>
-            </div>
-            <div id="reelsNextPreview" style="font-size:13px;color:#6f6b70">Loading preview…</div>
-            <div style="padding:10px;border-radius:10px;background:#f8fafc;border:1px solid #e2e8f0;font-size:12px;color:#334155;line-height:1.55">
-              <b>2× Daily Auto-Post Schedule (Asia/Kolkata):</b><br>
-              🌅 <b>5:53 AM</b> → <code>/api/social/cron/daily-reels?stage=dispatch-worker&amp;mode=publish</code> (Motion Studio renders &amp; posts ~6:00 AM)<br>
-              🌇 <b>3:53 PM</b> → <code>/api/social/cron/daily-reels?stage=dispatch-worker&amp;mode=publish</code> (Motion Studio renders &amp; posts ~4:00 PM)<br>
-              ✅ Backup IG Finalize → 6:05 AM &amp; 4:05 PM <code>?stage=ig-finalize</code>
-            </div>
+            <div id="reelsHistoryList" style="display:grid;gap:10px;font-size:13px;color:#6f6b70">Loading history…</div>
           </div>
-        </div>
-        <div class="reel-card" style="margin-top:16px;border:1.5px solid #cbd5e1;background:linear-gradient(135deg,#fff,#f8fafc)">
-          <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap">
-            <div>
-              <strong>🎬 Hybrid AI Studio (Upload Google Flow AI Clips + Photos)</strong>
-              <div style="font-size:12px;color:#475569;margin-top:2px">Upload <code>.mp4 / .mov / .webm</code> AI video clips &amp;/or product photos (up to 8 files). System adds <b>YAGA'S MART 1.65s Logo Intro + Offer Rate (No MRP) + Male/Female Tamil Voiceover + Song + Viral Effects</b> and posts to IG, FB &amp; WhatsApp.</div>
-            </div>
-            <button type="button" id="reelClearCustomQueueBtn" class="btn-secondary hidden" style="padding:6px 11px;font-size:12px;color:#b91c1c;border-color:#fca5a5">✕ Clear Queue</button>
-          </div>
-          <div style="display:grid;grid-template-columns:1.2fr 1fr;gap:12px;margin-top:12px">
-            <div style="display:grid;gap:8px">
-              <label style="display:grid;gap:4px;font-size:12.5px;font-weight:700">
-                <span>Search &amp; Bind Catalog Product (for Price, Caption &amp; Link)</span>
-                <input id="reelCustomProductSearch" type="text" placeholder="Type product name or category to filter…">
-                <select id="reelCustomProductSelect">
-                  <option value="">-- Custom / Uploaded Media Standalone --</option>
-                </select>
-              </label>
-              <div style="display:grid;grid-template-columns:1.5fr 0.8fr 1fr;gap:8px">
-                <label style="display:grid;gap:3px;font-size:12px;font-weight:700">
-                  <span>Custom Title Override</span>
-                  <input id="reelCustomTitle" type="text" placeholder="Optional product title" maxlength="100">
-                </label>
-                <label style="display:grid;gap:3px;font-size:12px;font-weight:700">
-                  <span>Offer Rate (₹)</span>
-                  <input id="reelCustomPrice" type="number" min="1" placeholder="e.g. 470">
-                </label>
-                <label style="display:grid;gap:3px;font-size:12px;font-weight:700">
-                  <span>Category</span>
-                  <input id="reelCustomCategory" type="text" placeholder="e.g. Gift Item" maxlength="40">
-                </label>
-              </div>
-            </div>
-            <div style="display:grid;gap:8px;align-content:start">
-              <label style="display:grid;gap:4px;font-size:12.5px;font-weight:700">
-                <span>Upload AI Videos (.mp4/.mov/.webm) &amp; Photos (.jpg/.png/.webp)</span>
-                <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">
-                  <input id="reelCustomMediaFiles" type="file" accept="video/mp4,video/quicktime,video/webm,image/jpeg,image/png,image/webp,image/*" multiple style="flex:1;min-width:180px;font-size:12px">
-                  <button type="button" id="reelCustomMediaUploadBtn" class="btn-secondary" style="white-space:nowrap;font-weight:700">⬆ Upload Clips &amp; Photos</button>
-                </div>
-              </label>
-              <div id="reelCustomMediaList" style="display:flex;flex-wrap:wrap;gap:8px;padding:8px;min-height:54px;border-radius:10px;border:1px dashed #cbd5e1;background:#fff;font-size:12px;color:#64748b;align-items:center">
-                No custom media queued — auto-selecting catalog deals.
-              </div>
-              <div style="display:flex;gap:8px;flex-wrap:wrap">
-                <button type="button" id="reelSaveCustomQueueBtn" class="btn-secondary" style="flex:1;font-weight:700">📅 Save Queue for Next Auto-Post</button>
-                <button type="button" id="reelPostCustomNowBtn" class="admin-action" style="flex:1.2;font-weight:800;background:linear-gradient(110deg,#7c3aed,#4f46e5)!important">🚀 Render &amp; Post Hybrid Reel Now</button>
-              </div>
-            </div>
-          </div>
-        </div>
-        <div id="reelQuickEditCard" class="reel-card hidden" style="margin-top:16px;border:1.5px solid #a5b4fc;background:linear-gradient(135deg,#eef2ff,#fff)">
-          <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap">
-            <strong>✏️ Quick Tweak &amp; Re-Render Reel (Phase 3 Non-Destructive Edit)</strong>
-            <button type="button" id="reelQuickEditCancelBtn" class="btn-secondary" style="padding:5px 10px;font-size:12px">✕ Close</button>
-          </div>
-          <input type="hidden" id="qeCandidateKey" />
-          <div style="display:grid;grid-template-columns:2fr 1fr 1.5fr;gap:8px;margin-top:10px">
-            <label style="display:grid;gap:3px;font-size:12px;font-weight:700">
-              <span>Product Title</span>
-              <input id="qeTitle" type="text" maxlength="100" placeholder="Custom headline title">
-            </label>
-            <label style="display:grid;gap:3px;font-size:12px;font-weight:700">
-              <span>Offer Rate (₹)</span>
-              <input id="qePrice" type="number" min="1" placeholder="e.g. 499">
-            </label>
-            <label style="display:grid;gap:3px;font-size:12px;font-weight:700">
-              <span>Custom Hook Headline (Top)</span>
-              <input id="qeHookLine" type="text" maxlength="80" placeholder="e.g. MEGA DIWALI FLASH DROP!">
-            </label>
-          </div>
-          <div style="display:grid;grid-template-columns:1fr 1fr 1fr;gap:8px;margin-top:8px">
-            <label style="display:grid;gap:3px;font-size:12px;font-weight:700">
-              <span>Skill Profile</span>
-              <select id="qeSkillId">
-                <option value="auto">Keep Auto / Settings</option>
-                <option value="depth_kinetic_poster">Depth-Mask Kinetic Poster</option>
-                <option value="velocity_beat_freeze">Viral Velocity Beat-Freeze</option>
-                <option value="analog_luxury_halation">Analog Luxury Halation</option>
-                <option value="glass_3d_orbit">3D Glassmorphism &amp; Laser Wipe</option>
-                <option value="imax_anamorphic_blockbuster">IMAX Anamorphic Blockbuster</option>
-                <option value="luxury_velvet">Luxury Velvet Showcase</option>
-              </select>
-            </label>
-            <label style="display:grid;gap:3px;font-size:12px;font-weight:700">
-              <span>Color Theme</span>
-              <select id="qeThemeId">
-                <option value="auto_rotate">Keep Auto / Settings</option>
-                <option value="royal_gold">Royal Gold</option>
-                <option value="cyber_emerald">Cyber Emerald</option>
-                <option value="crimson_luxe">Crimson Luxe</option>
-                <option value="midnight_cyan">Midnight Cyan</option>
-              </select>
-            </label>
-            <label style="display:grid;gap:3px;font-size:12px;font-weight:700">
-              <span>AI Speaker Voice</span>
-              <select id="qeVoiceName">
-                <option value="attractive_mix">✨ Smart Attractive Mix</option>
-                <option value="Zephyr">Zephyr (Female · Bright)</option>
-                <option value="Puck">Puck (Male · Upbeat)</option>
-                <option value="Leda">Leda (Female · Charming)</option>
-                <option value="Orus">Orus (Male · Crisp)</option>
-                <option value="Sadachbia">Sadachbia (Male · Storyteller)</option>
-                <option value="Kore">Kore (Female · Studio)</option>
-              </select>
-            </label>
-          </div>
-          <div style="display:flex;gap:8px;margin-top:10px">
-            <button type="button" id="reelQuickEditRunBtn" class="admin-action" style="flex:1">🚀 Apply Tweak &amp; Re-Render Video Now</button>
-          </div>
-        </div>
-        <div class="reel-card" style="margin-top:16px">
-          <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap">
-            <strong style="font-size:15px">📜 Reels Auto-Post History (<span id="reelsHistoryCount">0</span>)</strong>
-            <div id="reelsHistoryPager" class="ym-pager hidden"></div>
-          </div>
-          <div id="reelsHistoryList" style="display:grid;gap:8px;font-size:13px;color:#6f6b70">Loading history…</div>
         </div>
       </div>
       <div id="tab-followups" class="admin-tab-panel">
@@ -4719,15 +4851,96 @@ function showReelsNotice(msg){
 function renderReelsConfigBar(st, eligible){
   const bar = $("reelsConfigBar"); if(!bar) return;
   const pill = (ok, label) => `<span class="wa-pill ${ok?"is-ok":"is-miss"}">${ok?"✓ ":"○ "}${esc(label)}</span>`;
+  const ytCh = (st && Array.isArray(st.youtubeChannels)) ? st.youtubeChannels : [];
+  const ytActive = ytCh.filter(c=>c && c.enabled !== false).length;
+  const ytLabel = ytCh.length > 1
+    ? `YouTube Shorts (${ytActive}/${ytCh.length})`
+    : `YouTube Shorts${st && st.youtubeChannelTitle ? " (" + st.youtubeChannelTitle + ")" : ""}`;
+  if($("studioYtCountBadge")){
+    $("studioYtCountBadge").textContent = ytCh.length > 0 ? `${ytActive}/${ytCh.length}` : "YT";
+  }
   bar.innerHTML =
     pill(!!(st&&st.cloudinaryConfigured), "Cloudinary" + (st&&st.cloudName ? " ("+st.cloudName+")" : "")) +
-    pill(!!(st&&st.igConfigured), "Instagram Reels") +
-    pill(!!(st&&st.fbConfigured), "Facebook Reels") +
-    pill(!!(st&&st.youtubeConnected), "YouTube Shorts" + (st&&st.youtubeChannelTitle ? " ("+st.youtubeChannelTitle+")" : "")) +
-    pill(!!(st&&st.whatsappConfigured), "WhatsApp Video") +
-    pill(!!(st&&st.githubWorkerConfigured), "Path-A Motion Worker") +
-    `<span class="wa-pill is-ok">Eligible Posters: ${Number(eligible)||0}</span>`;
+    pill(!!(st&&st.igConfigured), "Instagram ×3") +
+    pill(!!(st&&st.fbConfigured), "Facebook ×3") +
+    pill(!!(st&&st.youtubeConnected), ytLabel) +
+    pill(!!(st&&st.whatsappConfigured), "WhatsApp") +
+    pill(!!(st&&st.githubWorkerConfigured), "Motion Worker") +
+    `<span class="wa-pill is-ok">Eligible: ${Number(eligible)||0}</span>`;
 }
+
+let activeReelsStudioTab = "publish";
+function setReelsStudioTab(tab){
+  const next = tab || "publish";
+  activeReelsStudioTab = next;
+  try{ localStorage.setItem("yaga_reels_studio_tab", next); }catch{}
+  document.querySelectorAll("#reelsStudioNav [data-studio-tab]").forEach(btn=>{
+    btn.classList.toggle("is-active", btn.getAttribute("data-studio-tab") === next);
+  });
+  document.querySelectorAll("#tab-reels [data-studio-panel]").forEach(panel=>{
+    const name = panel.getAttribute("data-studio-panel");
+    panel.classList.toggle("hidden", next !== "all" && name !== next);
+  });
+}
+
+function syncReelsStudioMeta(){
+  const on = !!($("reelEnabled") && $("reelEnabled").checked);
+  if($("studioAutoDot")) $("studioAutoDot").classList.toggle("is-off", !on);
+  if($("studioAutoLabel")){
+    $("studioAutoLabel").textContent = on
+      ? "AUTO-PILOT ACTIVE · 6:00 AM & 4:00 PM IST"
+      : "AUTO-PILOT PAUSED · MANUAL RUNS ONLY";
+  }
+  const selText = (id, fallback)=>{
+    const el = $(id);
+    if(!el || !el.options || el.selectedIndex < 0) return fallback;
+    return String(el.options[el.selectedIndex].text || fallback).split("(")[0].trim();
+  };
+  if($("studioSummarySkill")) $("studioSummarySkill").textContent = selText("reelSkillPreset", "Auto AI Director");
+  if($("studioSummaryTheme")) $("studioSummaryTheme").textContent = selText("reelThemePreset", "Auto Rotate");
+  if($("studioSummaryVoice")){
+    const vOn = !($("reelVoiceEnabled") && !$("reelVoiceEnabled").checked);
+    $("studioSummaryVoice").textContent = vOn ? selText("reelVoiceName", "Smart Attractive Mix") : "Music Only (Voice Off)";
+  }
+  if($("studioSummaryTargets")){
+    const t = [];
+    if($("reelIg") && $("reelIg").checked) t.push("IG");
+    if($("reelFb") && $("reelFb").checked) t.push("FB");
+    if($("reelYt") && $("reelYt").checked) t.push("YT");
+    if(!$("reelWaMode") || $("reelWaMode").value !== "none") t.push("WA");
+    $("studioSummaryTargets").textContent = t.length ? t.join(" · ") : "None Selected";
+  }
+  const themeVal = ($("reelThemePreset") && $("reelThemePreset").value) || "auto_rotate";
+  document.querySelectorAll("#studioThemeSwatches [data-theme-val]").forEach(chip=>{
+    chip.classList.toggle("is-selected", chip.getAttribute("data-theme-val") === themeVal);
+  });
+}
+
+(function initReelsStudioDeck(){
+  document.querySelectorAll("#reelsStudioNav [data-studio-tab]").forEach(btn=>{
+    btn.onclick = ()=> setReelsStudioTab(btn.getAttribute("data-studio-tab") || "publish");
+  });
+  document.querySelectorAll("#tab-reels [data-studio-jump]").forEach(btn=>{
+    btn.onclick = ()=> setReelsStudioTab(btn.getAttribute("data-studio-jump") || "publish");
+  });
+  document.querySelectorAll("#studioThemeSwatches [data-theme-val]").forEach(chip=>{
+    chip.onclick = ()=>{
+      const val = chip.getAttribute("data-theme-val");
+      if($("reelThemePreset") && val){
+        $("reelThemePreset").value = val;
+        syncReelsStudioMeta();
+      }
+    };
+  });
+  ["reelEnabled","reelSkillPreset","reelThemePreset","reelVoiceName","reelVoiceEnabled","reelIg","reelFb","reelYt","reelWaMode"].forEach(id=>{
+    const el = $(id);
+    if(el) el.addEventListener("change", syncReelsStudioMeta);
+  });
+  let savedTab = "publish";
+  try{ savedTab = localStorage.getItem("yaga_reels_studio_tab") || "publish"; }catch{}
+  setReelsStudioTab(savedTab);
+  syncReelsStudioMeta();
+})();
 
 function renderYouTubeConnectBox(yt){
   const txt = $("reelYtStatusText"), btn = $("reelYtConnectBtn"), dis = $("reelYtDisconnectBtn"), list = $("reelYtChannelsList");
@@ -4971,6 +5184,7 @@ function renderReelsHistory(list){
       if($("qeSkillId")) $("qeSkillId").value = entry.skillId || "auto";
       if($("qeThemeId")) $("qeThemeId").value = entry.themeId || "auto_rotate";
       if($("qeVoiceName")) $("qeVoiceName").value = entry.voiceName || "attractive_mix";
+      if(activeReelsStudioTab !== "all" && activeReelsStudioTab !== "history") setReelsStudioTab("history");
       card.classList.remove("hidden");
       card.scrollIntoView({ behavior: "smooth", block: "center" });
     };
@@ -5070,6 +5284,7 @@ async function refreshReelsAdmin(){
     const previewVoice = (prep && prep.voiceScript) || "";
     renderReelsPreview(previewCandidate, previewCaption, previewVideo, previewVoice, data.predictedSkill, data.nextSong, prep);
     renderReelsHistory(data.history || []);
+    syncReelsStudioMeta();
   }catch(err){
     showReelsNotice("Network error while loading Reels Auto-Post.");
   }
@@ -6842,7 +7057,89 @@ if($("voiceMicBtn")) $("voiceMicBtn").onclick=()=>{
 .reel-card .btn-secondary{background:#fff;color:#1A1A2E;border:1px solid #d8d0c4}
 .reel-card .btn-secondary:hover{background:#faf5ef;border-color:#e66c35}
 .reel-card input[type="text"],.reel-card input[type="number"],.reel-card select{width:100%;max-width:100%;background:#fffdf8!important;border:1px solid #e6ddd2!important;color:#20202a!important;padding:9px 11px;border-radius:10px;font-weight:600;font-size:13px;overflow:hidden;text-overflow:ellipsis}
-.reel-history-row{display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;padding:10px 12px;border-radius:10px;border:1px solid #e6ddd2;background:#fffdf8}
+.reel-history-row{display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;padding:12px 14px;border-radius:12px;border:1px solid #e6ddd2;background:#fffdf8;transition:border-color .15s,box-shadow .15s}
+.reel-history-row:hover{border-color:#cbd5e1;box-shadow:0 4px 14px rgba(15,23,42,.06)}
+.studio-shell{display:grid;gap:14px}
+.studio-hero{background:linear-gradient(135deg,#0f172a 0%,#1e1b4b 58%,#311042 100%);color:#f8fafc;border-radius:18px;padding:18px 20px;display:grid;gap:14px;box-shadow:0 16px 36px rgba(15,23,42,.22);border:1px solid rgba(255,255,255,.12)}
+.studio-hero-top{display:flex;justify-content:space-between;align-items:flex-start;gap:16px;flex-wrap:wrap}
+.studio-brand{display:grid;gap:5px;flex:1;min-width:260px}
+.studio-kicker{display:inline-flex;align-items:center;gap:7px;font-size:11px;font-weight:800;letter-spacing:.06em;text-transform:uppercase;color:#a7f3d0}
+.studio-dot{width:8px;height:8px;border-radius:999px;background:#22c55e;box-shadow:0 0 10px #22c55e;display:inline-block}
+.studio-dot.is-off{background:#94a3b8;box-shadow:none}
+.studio-title{margin:0;font-size:clamp(20px,2.5vw,26px);font-weight:900;color:#fff!important;-webkit-text-fill-color:#fff!important;letter-spacing:-.01em}
+.studio-sub{margin:0;font-size:13px;color:rgba(226,232,240,.82)!important;line-height:1.45;max-width:650px}
+.studio-hero-actions{display:grid;gap:8px;justify-items:end}
+@media(max-width:860px){.studio-hero-actions{justify-items:start;width:100%}}
+.studio-master-toggle{display:inline-flex;align-items:center;gap:8px;padding:6px 12px;border-radius:999px;background:rgba(255,255,255,.1);border:1px solid rgba(255,255,255,.2);font-size:12px;font-weight:700;color:#f8fafc;cursor:pointer}
+.studio-master-toggle input{width:16px;height:16px;accent-color:#22c55e;margin:0;cursor:pointer}
+.studio-action-row{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
+.studio-btn-ghost,.studio-btn-glass,.studio-btn-primary{border-radius:11px;padding:9px 14px;font-size:12.5px;font-weight:800;cursor:pointer;display:inline-flex;align-items:center;gap:6px;transition:transform .12s,filter .15s,background .15s;border:1px solid transparent}
+.studio-btn-ghost{background:rgba(255,255,255,.06);color:#e2e8f0;border-color:rgba(255,255,255,.16)}
+.studio-btn-ghost:hover{background:rgba(255,255,255,.14)}
+.studio-btn-glass{background:rgba(255,255,255,.14);color:#fff;border-color:rgba(255,255,255,.24);backdrop-filter:blur(6px)}
+.studio-btn-glass:hover{background:rgba(255,255,255,.22)}
+.studio-btn-primary{background:linear-gradient(110deg,#22c55e,#16a34a 55%,#0d9488);color:#fff;box-shadow:0 8px 22px rgba(34,197,94,.35)}
+.studio-btn-primary:hover{filter:brightness(1.07);transform:translateY(-1px)}
+.studio-health-bar{margin:0!important;padding-top:10px;border-top:1px solid rgba(255,255,255,.12);gap:7px!important}
+#reelsConfigBar .wa-pill{font-size:11px;padding:4px 10px;border-radius:999px;font-weight:700;background:rgba(255,255,255,.1);color:#e2e8f0;border:1px solid rgba(255,255,255,.14)}
+#reelsConfigBar .wa-pill.is-ok{background:rgba(34,197,94,.2);color:#bbf7d0;border-color:rgba(74,222,128,.4)}
+#reelsConfigBar .wa-pill.is-miss{background:rgba(248,113,113,.16);color:#fecaca;border-color:rgba(248,113,113,.35)}
+.studio-nav{display:flex;gap:8px;flex-wrap:wrap;padding:6px;border-radius:14px;background:#f1f5f9;border:1px solid #e2e8f0}
+.studio-tab-btn{border:none;background:transparent;color:#475569;padding:9px 14px;border-radius:10px;font-size:12.5px;font-weight:800;cursor:pointer;display:inline-flex;align-items:center;gap:6px;transition:all .15s}
+.studio-tab-btn:hover{color:#0f172a;background:rgba(255,255,255,.7)}
+.studio-tab-btn.is-active{background:#0f172a;color:#fff;box-shadow:0 4px 12px rgba(15,23,42,.2)}
+.studio-tab-all{margin-left:auto}
+.studio-badge{background:rgba(239,68,68,.15);color:#dc2626;padding:1px 6px;border-radius:999px;font-size:10.5px;font-weight:800}
+.studio-tab-btn.is-active .studio-badge{background:rgba(255,255,255,.22);color:#fecaca}
+.studio-panel{display:grid;gap:14px}
+.studio-field{display:grid;gap:4px;font-size:12.5px;font-weight:700;color:#1e293b}
+.studio-two-col{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+@media(max-width:640px){.studio-two-col{grid-template-columns:1fr}}
+.studio-director-box{padding:12px;border-radius:12px;background:linear-gradient(135deg,#f8fafc,#eef2ff);border:1px solid #c7d2fe;display:grid;gap:8px}
+.studio-director-head{display:flex;justify-content:space-between;align-items:center;font-size:12.5px;font-weight:800;color:#312e81}
+.studio-link-btn{background:none;border:none;color:#4f46e5;font-size:12px;font-weight:800;cursor:pointer;padding:0}
+.studio-link-btn:hover{text-decoration:underline}
+.studio-summary-pills{display:flex;flex-wrap:wrap;gap:6px}
+.studio-meta-pill{font-size:11.5px;padding:4px 9px;border-radius:8px;background:#fff;border:1px solid #e0e7ff;color:#1e293b}
+.studio-worker-box{display:grid;gap:8px;padding:11px;border-radius:12px;background:#f0fdf4;border:1px solid #86efac}
+.studio-schedule-card{padding:11px;border-radius:12px;background:#f8fafc;border:1px solid #e2e8f0;display:grid;gap:8px}
+.studio-schedule-title{font-size:12px;font-weight:800;color:#0f172a}
+.studio-schedule-grid{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+@media(max-width:560px){.studio-schedule-grid{grid-template-columns:1fr}}
+.studio-slot{padding:8px 10px;border-radius:9px;background:#fff;border:1px solid #e2e8f0;display:grid;gap:2px}
+.studio-slot b{font-size:12px;color:#0f172a}
+.studio-slot small{font-size:11px;color:#64748b;line-height:1.35}
+.studio-preview-card{border-color:#cbd5e1;background:linear-gradient(180deg,#fff,#f8fafc)}
+.studio-live-tag{font-size:11px;font-weight:800;padding:3px 9px;border-radius:999px;background:#0f172a;color:#fbbf24}
+.studio-theme-grid{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:7px}
+@media(max-width:700px){.studio-theme-grid{grid-template-columns:repeat(2,minmax(0,1fr))}}
+.studio-theme-chip{border:1.5px solid #e2e8f0;background:#fff;border-radius:10px;padding:7px;text-align:left;cursor:pointer;display:grid;gap:2px;transition:all .15s}
+.studio-theme-chip:hover{border-color:#6366f1;transform:translateY(-1px)}
+.studio-theme-chip.is-selected{border-color:#4f46e5;background:#eef2ff;box-shadow:0 0 0 2px rgba(79,70,229,.18)}
+.studio-theme-chip b{font-size:11px;color:#0f172a;line-height:1.2}
+.studio-theme-chip small{font-size:10px;color:#64748b;line-height:1.2}
+.studio-swatch{height:16px;border-radius:6px;display:block;margin-bottom:3px}
+.swatch-auto{background:linear-gradient(90deg,#f59e0b,#10b981,#ef4444,#06b6d4)}
+.swatch-gold{background:linear-gradient(120deg,#1e1b18,#d4af37,#fef08a)}
+.swatch-emerald{background:linear-gradient(120deg,#064e3b,#10b981,#6ee7b7)}
+.swatch-crimson{background:linear-gradient(120deg,#450a0a,#dc2626,#fb7185)}
+.swatch-cyan{background:linear-gradient(120deg,#083344,#06b6d4,#67e8f9)}
+.studio-voice-card{padding:11px;border-radius:12px;background:#faf5ff;border:1px solid #e9d5ff;display:grid;gap:8px}
+.studio-playlist-box{display:grid;gap:8px;padding:12px;border-radius:12px;background:#faf8f4;border:1px dashed #d6ccc2;font-size:12px;min-width:0;overflow:hidden}
+.studio-channels-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px}
+@media(max-width:860px){.studio-channels-grid{grid-template-columns:1fr}}
+.studio-channel-card.is-ig{border-top:4px solid #db2777}
+.studio-channel-card.is-fb{border-top:4px solid #2563eb}
+.studio-channel-card.is-yt{border-top:4px solid #dc2626}
+.studio-channel-card.is-wa{border-top:4px solid #16a34a}
+.studio-switch-inline{display:inline-flex;align-items:center;gap:6px;font-size:12px;font-weight:700;cursor:pointer;color:#0f172a}
+.studio-switch-inline input{width:16px;height:16px;accent-color:#16a34a;cursor:pointer}
+.studio-channel-note{font-size:12px;color:#475569;line-height:1.4}
+.studio-handle-list{display:flex;flex-wrap:wrap;gap:7px}
+.studio-handle-pill{padding:6px 11px;border-radius:999px;font-size:12px;font-weight:700;text-decoration:none;border:1px solid transparent}
+.studio-handle-pill.is-ig{background:#fdf2f8;color:#be185d;border-color:#fbcfe8}
+.studio-handle-pill.is-fb{background:#eff6ff;color:#1d4ed8;border-color:#bfdbfe}
+.studio-dropzone{display:flex;gap:8px;align-items:center;flex-wrap:wrap;padding:10px;border-radius:10px;background:#fff;border:1.5px dashed #a5b4fc}
 .voice-mini-pill{display:inline-flex;align-items:center;gap:4px;padding:3px 8px;border-radius:999px;font-size:10.5px;font-weight:800;text-transform:uppercase;letter-spacing:.03em;background:#eff6ff;color:#1d4ed8;border:1px solid #bfdbfe}
 .voice-mini-pill.is-confirmed{background:#ecfdf5;color:#15803d;border-color:#86efac}
 .voice-mini-pill.is-retry_eligible,.voice-mini-pill.is-callback_requested{background:#fff7ed;color:#c2410c;border-color:#fdba74}
