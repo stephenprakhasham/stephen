@@ -76,6 +76,7 @@ async function loadProjectModules() {
     "cloudinary.ts",
     "meta-capi.ts",
     "meta-social.ts",
+    "youtube-social.ts",
     "video-skills.ts",
     "social-reels.ts",
   ];
@@ -83,11 +84,11 @@ async function loadProjectModules() {
     const src = await fs.readFile(path.join(srcLib, file), "utf8");
     const rewritten = src
       .replace(
-        /from\s+"@\/lib\/(whatsapp-[a-z]+|data|mobiles|rtdb|voice-[a-z]+|audio-mixer|cloudinary|meta-social|meta-capi|video-skills|social-reels)"/g,
+        /from\s+"@\/lib\/(whatsapp-[a-z]+|data|mobiles|rtdb|voice-[a-z]+|audio-mixer|cloudinary|meta-social|meta-capi|youtube-social|video-skills|social-reels)"/g,
         'from "./$1.ts"'
       )
       .replace(
-        /from\s+'@\/lib\/(whatsapp-[a-z]+|data|mobiles|rtdb|voice-[a-z]+|audio-mixer|cloudinary|meta-social|meta-capi|video-skills|social-reels)'/g,
+        /from\s+'@\/lib\/(whatsapp-[a-z]+|data|mobiles|rtdb|voice-[a-z]+|audio-mixer|cloudinary|meta-social|meta-capi|youtube-social|video-skills|social-reels)'/g,
         "from './$1.ts'"
       );
     await fs.writeFile(path.join(modDir, file), rewritten, "utf8");
@@ -446,6 +447,13 @@ async function main() {
       waitUntil: "networkidle0",
       timeout: 30000,
     });
+    const gsapDist = path.join(__dirname, "node_modules", "gsap", "dist");
+    for (const scriptName of ["gsap.min.js", "SplitText.min.js", "CustomEase.min.js"]) {
+      const scriptPath = path.join(gsapDist, scriptName);
+      if (existsSync(scriptPath)) {
+        await page.addScriptTag({ path: scriptPath });
+      }
+    }
     await page.evaluate(async () => {
       if (document.fonts && document.fonts.ready) await document.fonts.ready;
     });

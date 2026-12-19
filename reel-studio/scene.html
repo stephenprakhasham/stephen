@@ -207,7 +207,7 @@
     position: absolute;
     left: 48px;
     right: 48px;
-    top: 138px;
+    top: 150px;
     text-align: center;
   }
   #kickerBadge {
@@ -222,7 +222,7 @@
   }
   #mainTitle {
     font-family: 'Playfair Display', 'Montserrat', 'Noto Sans Tamil', serif;
-    font-size: 50px;
+    font-size: 48px;
     line-height: 1.08;
     font-weight: 900;
     letter-spacing: 0.4px;
@@ -287,6 +287,8 @@
     gap: 12px;
   }
   #priceCard {
+    position: relative;
+    overflow: hidden;
     display: flex;
     align-items: center;
     justify-content: space-between;
@@ -296,6 +298,33 @@
     background: linear-gradient(135deg, rgba(16, 13, 28, 0.92), rgba(8, 6, 16, 0.96));
     border: 1.5px solid rgba(255, 255, 255, 0.22);
     box-shadow: 0 24px 60px rgba(0, 0, 0, 0.72), inset 0 1px 0 rgba(255, 255, 255, 0.22);
+  }
+  #priceCardSheen {
+    position: absolute;
+    top: -20px;
+    bottom: -20px;
+    width: 140px;
+    left: -35%;
+    transform: skewX(-22deg);
+    background: linear-gradient(90deg, transparent, rgba(255, 255, 255, 0.22), transparent);
+    pointer-events: none;
+  }
+  #offerBurstBadge {
+    position: absolute;
+    right: 44px;
+    top: 342px;
+    padding: 10px 20px;
+    border-radius: 999px;
+    background: linear-gradient(120deg, var(--accent, #ff7900), var(--secondary, #ffd000));
+    color: #120804;
+    font-size: 20px;
+    font-weight: 900;
+    letter-spacing: 1.2px;
+    box-shadow: 0 12px 32px rgba(0, 0, 0, 0.55), 0 0 24px var(--accentGlow, rgba(255,140,0,0.65));
+    border: 2px solid rgba(255, 255, 255, 0.65);
+    transform: rotate(-4deg);
+    display: none;
+    z-index: 10;
   }
   #offerEyebrow {
     font-size: 16px;
@@ -424,10 +453,12 @@
       <div id="titleAccentRule"></div>
     </div>
 
+    <div id="offerBurstBadge">FLASH DEAL</div>
     <div id="kineticPop"><span id="kineticPopSpan"></span></div>
 
     <div id="bottomPanel">
       <div id="priceCard">
+        <div id="priceCardSheen"></div>
         <div>
           <div id="offerEyebrow">SPECIAL OFFER PRICE</div>
           <div id="mrpText">Direct Offer · Limited Stock</div>
@@ -503,6 +534,11 @@
   let CUT_TIMES = [];
   let BPM = 118;
   let lastPhraseKey = "";
+  let lastGsapCutIdx = -1;
+  let INTRO_TL = null;
+  let CUT_TL = null;
+  let TITLE_SPLIT = null;
+  let HERO_SPRING_EASE = null;
   let DUST_PARTICLES = [];
   let BOKEH_ORBS = [];
   let BOKEH_SPRITE = null;
@@ -581,6 +617,7 @@
       uniform sampler2D uDepthTex;
       uniform vec2 uCanvasSize;
       uniform vec4 uRect;          // (leftPx, topPx, widthPx, heightPx)
+      uniform vec4 uPanTransform;  // (scaleX, scaleY, offsetX, offsetY) for giant wide/tall cover framing
       uniform vec2 uOrbit;         // 2.5D parallax camera offset (-1..1)
       uniform vec2 uMacroFocus;    // (cx, cy) focus UV
       uniform float uZoom;         // camera zoom multiplier
@@ -594,10 +631,13 @@
       uniform vec3 uHighlightColor;
       uniform float uTime;
 
-      vec2 computeImgUv(vec2 px) {
-        vec2 local = (px - uRect.xy) / max(uRect.zw, vec2(1.0));
+      vec2 computeLocalUv(vec2 px) {
+        return (px - uRect.xy) / max(uRect.zw, vec2(1.0));
+      }
+
+      vec2 computeImgUv(vec2 local) {
         vec2 centered = (local - uMacroFocus) / max(uZoom, 0.01) + uMacroFocus;
-        return centered;
+        return centered * uPanTransform.xy + uPanTransform.zw;
       }
 
       vec2 parallaxUv(vec2 uv) {
@@ -640,8 +680,12 @@
 
       void main() {
         vec2 px = vScreenUv * uCanvasSize;
-        vec2 uv = computeImgUv(px);
-        if (uv.x < 0.002 || uv.x > 0.998 || uv.y < 0.002 || uv.y > 0.998) {
+        vec2 local = computeLocalUv(px);
+        if (local.x < 0.002 || local.x > 0.998 || local.y < 0.002 || local.y > 0.998) {
+          discard;
+        }
+        vec2 uv = computeImgUv(local);
+        if (uv.x < 0.001 || uv.x > 0.999 || uv.y < 0.001 || uv.y > 0.999) {
           discard;
         }
 
@@ -649,10 +693,10 @@
         float alpha = col.a * uOpacity;
 
         if (uHasCutout < 0.5) {
-          // Full-scene poster / dark-studio image: keep core 90% razor-sharp, gently feather outer border
-          vec2 d = abs(uv - 0.5) * 2.0;
-          float rounded = length(max(d - vec2(0.84, 0.84), 0.0));
-          float edgeMask = 1.0 - smoothstep(0.06, 0.20, rounded);
+          // Rounded stage window mask computed on screen box so panoramic pans stay clean
+          vec2 d = abs(local - 0.5) * 2.0;
+          float rounded = length(max(d - vec2(0.88, 0.88), 0.0));
+          float edgeMask = 1.0 - smoothstep(0.04, 0.14, rounded);
           alpha *= edgeMask;
         } else {
           // Fade out soft border fringe slightly
@@ -737,7 +781,7 @@
     GL_PROG = prog;
     GL_FALLBACK_DEPTH = uploadGlTexture(gl, createNeutralDepthImg());
     const uNames = [
-      "uColorTex", "uDepthTex", "uCanvasSize", "uRect", "uOrbit", "uMacroFocus",
+      "uColorTex", "uDepthTex", "uCanvasSize", "uRect", "uPanTransform", "uOrbit", "uMacroFocus",
       "uZoom", "uBlur", "uChromatic", "uOpacity", "uHasCutout", "uMirrorPass",
       "uLightDir", "uAccentColor", "uHighlightColor", "uTime"
     ];
@@ -745,17 +789,52 @@
     return true;
   }
 
-  function computeProductRect(imgW, imgH, centerShiftX = 0, yOffset = 0, scaleMul = 1.0, bottomY = 0.95) {
-    // Enlarged hero framing: fill up to 1050x1240 between headline (y~328) and Obsidian floor (FLOOR_Y=1418).
-    const maxW = 1050 * scaleMul;
-    const maxH = 1240 * scaleMul;
+  function computeProductRect(imgW, imgH, centerShiftX = 0, yOffset = 0, scaleMul = 1.0, bottomY = 0.95, hasCutout = false, tSec = 0) {
     const safeW = imgW > 0 ? imgW : 720;
     const safeH = imgH > 0 ? imgH : 720;
+    const imgAspect = safeW / safeH;
+
+    // Non-cutout full-scene photos & wide banners fill the vertical showcase stage cleanly (880px..1020px tall)
+    // using aspect-true proportional cover + cinematic horizontal/vertical pan so nothing looks tiny!
+    if (!hasCutout) {
+      const boxW = Math.min(W - 24, 1044 * scaleMul);
+      const boxH = imgAspect > 1.25 ? 920 * scaleMul : 1020 * scaleMul;
+      const clampedH = Math.min(1040, boxH);
+      const boxAspect = boxW / clampedH;
+      let uvScaleX = 1.0;
+      let uvScaleY = 1.0;
+      let offsetX = 0.0;
+      let offsetY = 0.0;
+
+      if (imgAspect > boxAspect * 1.06) {
+        // Wide landscape banner -> match vertical stage height cleanly & pan horizontally across products
+        uvScaleX = Math.max(0.28, Math.min(1.0, boxAspect / imgAspect));
+        const panPhase = 0.5 - 0.48 * Math.cos(Math.max(0, tSec - 1.65) * 0.52);
+        offsetX = (1.0 - uvScaleX) * panPhase;
+      } else if (boxAspect > imgAspect * 1.06) {
+        // Very tall poster -> match width cleanly & pan gently top-to-bottom
+        uvScaleY = Math.max(0.45, Math.min(1.0, imgAspect / boxAspect));
+        const panPhase = 0.5 - 0.45 * Math.cos(Math.max(0, tSec - 1.65) * 0.48);
+        offsetY = (1.0 - uvScaleY) * panPhase;
+      }
+
+      const stageMidY = 885;
+      const left = (W - boxW) * 0.5 + centerShiftX;
+      const top = Math.max(352, stageMidY - clampedH * 0.5 + yOffset);
+      return {
+        rect: [left, top, boxW, clampedH],
+        panTransform: [uvScaleX, uvScaleY, offsetX, offsetY],
+      };
+    }
+
+    // Transparent cutout subject framing: enlarge cleanly to fill stage from y=348 down to obsidian floor (FLOOR_Y=1418)
+    const maxW = 1050 * scaleMul;
+    const maxH = 1060 * scaleMul;
     const fit = Math.min(maxW / safeW, maxH / safeH);
     let drawW = safeW * fit;
     let drawH = safeH * fit;
     const clampedBottom = Math.max(0.45, Math.min(1.0, Number(bottomY) || 0.95));
-    const TOP_SAFE_Y = 328;
+    const TOP_SAFE_Y = 348;
     const maxHForTitle = (FLOOR_Y + 8 + yOffset - TOP_SAFE_Y) / clampedBottom;
     if (drawH > maxHForTitle) {
       const shrink = maxHForTitle / drawH;
@@ -764,7 +843,10 @@
     }
     const left = (W - drawW) * 0.5 + centerShiftX;
     const top = (FLOOR_Y - drawH) + (1.0 - clampedBottom) * drawH + 8 + yOffset;
-    return [left, top, drawW, drawH];
+    return {
+      rect: [left, top, drawW, drawH],
+      panTransform: [1.0, 1.0, 0.0, 0.0],
+    };
   }
 
   function drawSubjectItem(texObj, opts) {
@@ -782,13 +864,15 @@
       texObj.hasCutout && texObj.spanW && texObj.spanH && Math.max(texObj.spanW, texObj.spanH) < 0.78
         ? Math.min(1.38, 0.90 / Math.max(texObj.spanW, texObj.spanH))
         : 1.0;
-    const rect = computeProductRect(
+    const { rect, panTransform } = computeProductRect(
       imgW,
       imgH,
       shiftX,
       shiftY,
       scaleMul * subjectBoost,
-      texObj.hasCutout ? texObj.bottomY : 0.98
+      texObj.hasCutout ? texObj.bottomY : 0.98,
+      Boolean(texObj.hasCutout),
+      t
     );
 
     if (GL && texObj.glColorTex) {
@@ -803,6 +887,7 @@
       gl.uniform1i(GL_UNIFORMS.uDepthTex, 1);
 
       gl.uniform2f(GL_UNIFORMS.uCanvasSize, W_GL, H_GL);
+      gl.uniform4f(GL_UNIFORMS.uPanTransform, panTransform[0], panTransform[1], panTransform[2], panTransform[3]);
       gl.uniform2f(GL_UNIFORMS.uOrbit, orbitX, orbitY);
       gl.uniform2f(GL_UNIFORMS.uMacroFocus, macroX, macroY);
       gl.uniform1f(GL_UNIFORMS.uZoom, zoom);
@@ -834,7 +919,11 @@
       fb.save();
       fb.globalAlpha = opacity;
       if (blur > 0.02) fb.filter = `blur(${(blur * 14).toFixed(1)}px)`;
-      fb.drawImage(texObj.img, rect[0], rect[1], rect[2], rect[3]);
+      const sx = Math.max(0, panTransform[2] * imgW);
+      const sy = Math.max(0, panTransform[3] * imgH);
+      const sw = Math.max(1, Math.min(imgW - sx, panTransform[0] * imgW));
+      const sh = Math.max(1, Math.min(imgH - sy, panTransform[1] * imgH));
+      fb.drawImage(texObj.img, sx, sy, sw, sh, rect[0], rect[1], rect[2], rect[3]);
       fb.restore();
     }
     return rect;
@@ -1079,6 +1168,85 @@
     setText(document.getElementById("introLogoTitle"), shopWord);
     setText(document.getElementById("introTagline"), job.candidate.shop === "wholesale" ? "WHOLESALE STUDIO" : "STUDIO COLLECTION");
 
+    const burstBadge = document.getElementById("offerBurstBadge");
+    if (burstBadge) {
+      const disc = Number(sk.discountPct) || 0;
+      if (disc >= 5) {
+        burstBadge.textContent = `SAVE ${disc}% OFF`;
+        burstBadge.style.display = "block";
+      } else {
+        burstBadge.textContent = job.candidate.shop === "wholesale" ? "B2B DIRECT" : "FLASH DEAL";
+        burstBadge.style.display = "block";
+      }
+    }
+
+    lastGsapCutIdx = -1;
+    if (CUT_TL) { CUT_TL.kill(); CUT_TL = null; }
+    if (INTRO_TL) { INTRO_TL.kill(); INTRO_TL = null; }
+    if (TITLE_SPLIT && typeof TITLE_SPLIT.revert === "function") {
+      try { TITLE_SPLIT.revert(); } catch {}
+      TITLE_SPLIT = null;
+    }
+
+    if (window.gsap) {
+      try {
+        if (window.SplitText) window.gsap.registerPlugin(window.SplitText);
+        if (window.CustomEase) window.gsap.registerPlugin(window.CustomEase);
+        window.gsap.ticker.lagSmoothing(0);
+        HERO_SPRING_EASE = window.gsap.parseEase("back.out(1.45)");
+      } catch {}
+
+      let introSplit = null;
+      if (window.SplitText) {
+        try {
+          introSplit = window.SplitText.create("#introLogoTitle", { type: "words" });
+        } catch {}
+      }
+      INTRO_TL = window.gsap.timeline({ paused: true });
+      INTRO_TL
+        .fromTo(
+          "#introYMark",
+          { scale: 0.35, opacity: 0, rotation: -14 },
+          { scale: 1, opacity: 1, rotation: 0, duration: 0.55, ease: "back.out(2.1)" },
+          0
+        )
+        .fromTo(
+          "#introRingOuter",
+          { strokeDashoffset: 360, rotation: -32, scale: 0.86 },
+          { strokeDashoffset: 0, rotation: 0, scale: 1, duration: 0.72, ease: "expo.out" },
+          0
+        )
+        .fromTo(
+          "#introRingInner",
+          { rotation: 40, scale: 0.7, opacity: 0 },
+          { rotation: 0, scale: 1, opacity: 1, duration: 0.65, ease: "power3.out" },
+          0.08
+        )
+        .fromTo(
+          "#introShockRing",
+          { scale: 1.0, opacity: 0.85 },
+          { scale: 2.35, opacity: 0, duration: 0.82, ease: "expo.out" },
+          0.26
+        )
+        .fromTo(
+          introSplit?.words?.length ? introSplit.words : "#introLogoTitle",
+          { y: 42, opacity: 0, scale: 0.88 },
+          { y: 0, opacity: 1, scale: 1, duration: 0.48, stagger: 0.08, ease: "back.out(1.8)" },
+          0.18
+        )
+        .fromTo(
+          "#introTagline",
+          { y: 18, opacity: 0, letterSpacing: "14px" },
+          { y: 0, opacity: 1, letterSpacing: "6px", duration: 0.5, ease: "power3.out" },
+          0.42
+        )
+        .to(
+          "#introLayer",
+          { scale: 1.2, opacity: 0, duration: 0.34, ease: "power2.inOut" },
+          1.31
+        );
+    }
+
     const highlight = th.highlight || "#fde047";
     const accent = th.accent || "#ff7900";
     BOKEH_SPRITE = buildGlowSprite(128, highlight + "55", accent + "14");
@@ -1164,17 +1332,21 @@
     const introLayer = document.getElementById("introLayer");
     if (t < 1.65) {
       introLayer.style.display = "flex";
-      const pRing = easeOutExpo(t / 0.75);
-      document.getElementById("introRingOuter").setAttribute("stroke-dashoffset", String(Math.round(360 * (1 - pRing))));
-      document.getElementById("introRingOuter").style.transform = `rotate(${lerp(-24, 0, pRing).toFixed(1)}deg)`;
-      const shock = document.getElementById("introShockRing");
-      const sp = clamp((t - 0.32) / 0.8);
-      shock.style.opacity = sp > 0 ? String((1 - sp) * 0.8) : "0";
-      shock.style.transform = `scale(${lerp(1.0, 2.25, easeOutExpo(sp)).toFixed(3)})`;
-      document.getElementById("introYMark").style.transform = `scale(${easeOutBack(t / 0.55).toFixed(3)})`;
-      const exitP = clamp((t - 1.32) / 0.33);
-      introLayer.style.opacity = String(1 - exitP);
-      introLayer.style.transform = `scale(${lerp(1, 1.18, easeInOut(exitP)).toFixed(3)})`;
+      if (INTRO_TL) {
+        INTRO_TL.seek(t, false);
+      } else {
+        const pRing = easeOutExpo(t / 0.75);
+        document.getElementById("introRingOuter").setAttribute("stroke-dashoffset", String(Math.round(360 * (1 - pRing))));
+        document.getElementById("introRingOuter").style.transform = `rotate(${lerp(-24, 0, pRing).toFixed(1)}deg)`;
+        const shock = document.getElementById("introShockRing");
+        const sp = clamp((t - 0.32) / 0.8);
+        shock.style.opacity = sp > 0 ? String((1 - sp) * 0.8) : "0";
+        shock.style.transform = `scale(${lerp(1.0, 2.25, easeOutExpo(sp)).toFixed(3)})`;
+        document.getElementById("introYMark").style.transform = `scale(${easeOutBack(t / 0.55).toFixed(3)})`;
+        const exitP = clamp((t - 1.32) / 0.33);
+        introLayer.style.opacity = String(1 - exitP);
+        introLayer.style.transform = `scale(${lerp(1, 1.18, easeInOut(exitP)).toFixed(3)})`;
+      }
     } else {
       introLayer.style.display = "none";
     }
@@ -1251,9 +1423,14 @@
       const dir = cutIdx % 2 === 0 ? 1 : -1;
       const orbitX = isMacroShot ? dir * lerp(-0.85, 0.85, easeInOut(u)) : Math.sin(t * 0.72) * 0.72;
       const orbitY = isMacroShot ? Math.cos(t * 0.65) * 0.35 : Math.cos(t * 0.55) * 0.32;
-      const zoom = isMacroShot
+      const springP = clamp(dtCut / 0.44);
+      const springMul = HERO_SPRING_EASE && t >= 1.65
+        ? lerp(0.88, 1.0, HERO_SPRING_EASE(springP))
+        : 1.0;
+      const baseZoom = isMacroShot
         ? lerp(1.48, 1.72, easeInOut(u))
         : lerp(1.06, 1.22, easeInOut(u)) + (inTr ? (1.0 - trP) * 0.08 : 0);
+      const zoom = baseZoom * springMul;
       const slideShiftX = inTr && cutIdx > 1 ? lerp(dir * 160, 0, trP) : 0;
       const floatY = Math.sin(t * 1.45) * 10;
 
@@ -1344,8 +1521,79 @@
     }
 
     const headEl = document.getElementById("headlineWrap");
-    headEl.style.opacity = t < 1.65 ? "0" : String(clamp(dtCut / 0.28 + 0.35));
-    headEl.style.transform = `translateY(${lerp(12, 0, easeOutQuart(clamp(dtCut / 0.38))).toFixed(1)}px)`;
+    if (window.gsap) {
+      if (cutIdx !== lastGsapCutIdx) {
+        lastGsapCutIdx = cutIdx;
+        if (CUT_TL) { CUT_TL.kill(); CUT_TL = null; }
+        if (TITLE_SPLIT && typeof TITLE_SPLIT.revert === "function") {
+          try { TITLE_SPLIT.revert(); } catch {}
+          TITLE_SPLIT = null;
+        }
+        window.gsap.set(["#kickerBadge", "#subTitle", "#titleAccentRule", "#actPill", "#priceCard", "#offerBurstBadge", "#kineticPop"], {
+          clearProps: "transform,opacity",
+        });
+        if (window.SplitText) {
+          try {
+            TITLE_SPLIT = window.SplitText.create(titleEl, { type: "words" });
+          } catch {}
+        }
+        CUT_TL = window.gsap.timeline({ paused: true });
+        CUT_TL
+          .fromTo(
+            "#kickerBadge",
+            { y: -16, opacity: 0 },
+            { y: 0, opacity: 1, duration: 0.28, ease: "power3.out" },
+            0
+          )
+          .fromTo(
+            TITLE_SPLIT?.words?.length ? TITLE_SPLIT.words : titleEl,
+            { y: 34, opacity: 0, scale: 0.90 },
+            { y: 0, opacity: 1, scale: 1, duration: 0.40, stagger: 0.045, ease: "back.out(1.65)" },
+            0.04
+          )
+          .fromTo(
+            "#subTitle",
+            { y: 14, opacity: 0 },
+            { y: 0, opacity: 1, duration: 0.34, ease: "power2.out" },
+            0.14
+          )
+          .fromTo(
+            "#titleAccentRule",
+            { scaleX: 0, opacity: 0 },
+            { scaleX: 1, opacity: 1, duration: 0.38, ease: "expo.out" },
+            0.12
+          )
+          .fromTo(
+            "#actPill",
+            { scale: 0.72, opacity: 0 },
+            { scale: 1, opacity: 1, duration: 0.34, ease: "back.out(2.1)" },
+            0
+          )
+          .fromTo(
+            "#offerBurstBadge",
+            { scale: 0.48, opacity: 0, rotation: -16 },
+            { scale: 1, opacity: 1, rotation: -4, duration: 0.42, ease: "back.out(2.3)" },
+            0.08
+          )
+          .fromTo(
+            "#priceCard",
+            { y: 24, scale: 0.95 },
+            { y: 0, scale: 1, duration: 0.38, ease: "back.out(1.5)" },
+            0.06
+          )
+          .fromTo(
+            "#priceCardSheen",
+            { left: "-35%" },
+            { left: "135%", duration: 0.65, ease: "power2.inOut" },
+            0.12
+          );
+      }
+      headEl.style.opacity = t < 1.65 ? "0" : "1";
+      if (CUT_TL && t >= 1.65) CUT_TL.seek(dtCut, false);
+    } else {
+      headEl.style.opacity = t < 1.65 ? "0" : String(clamp(dtCut / 0.28 + 0.35));
+      headEl.style.transform = `translateY(${lerp(12, 0, easeOutQuart(clamp(dtCut / 0.38))).toFixed(1)}px)`;
+    }
 
     const phrases = (JOB.captionBeats && JOB.captionBeats.length) ? JOB.captionBeats : [
       hero.price ? `OFFER PRICE ₹${hero.price}` : "TODAY'S FEATURED PICK",
