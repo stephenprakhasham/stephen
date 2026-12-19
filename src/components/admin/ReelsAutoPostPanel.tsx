@@ -11,18 +11,12 @@ interface SocialStatus {
   fbPageId: string;
   igUserId: string;
   whatsappConfigured: boolean;
-}
-
-interface SocialStatus {
-  cloudinaryConfigured: boolean;
-  cloudName: string;
-  hasAudioTrack: boolean;
-  fbConfigured: boolean;
-  igConfigured: boolean;
-  fbPageId: string;
-  igUserId: string;
-  whatsappConfigured: boolean;
   githubWorkerConfigured?: boolean;
+  youtubeConfigured?: boolean;
+  youtubeConnected?: boolean;
+  youtubeChannelTitle?: string;
+  youtubeChannelHandle?: string;
+  youtubeRedirectUri?: string;
 }
 
 interface ReelSongClip {
@@ -40,6 +34,8 @@ interface ReelsSettings {
   categoryFilter?: string;
   postToInstagram: boolean;
   postToFacebook: boolean;
+  postToYouTube: boolean;
+  youtubePrivacy?: "public" | "unlisted" | "private";
   whatsappMode: "owner_forward" | "active_24h" | "none";
   ownerPhone: string;
   durationSec: number;
@@ -117,6 +113,7 @@ interface ReelHistoryEntry {
   createdAt: number;
   instagram: ChannelResult;
   facebook: ChannelResult;
+  youtube?: ChannelResult;
   whatsapp: {
     mode: string;
     sentCount: number;
@@ -417,6 +414,14 @@ export function ReelsAutoPostPanel() {
           latestIg?.ok ? "OK" : latestIg?.reason || "Pending"
         } · FB: ${
           data.entry.facebook?.ok ? "OK" : data.entry.facebook?.reason || "Failed"
+        } · YT: ${
+          !data.entry.youtube
+            ? "Off"
+            : data.entry.youtube.ok
+              ? data.entry.youtube.skipped
+                ? "Skipped"
+                : "OK"
+              : data.entry.youtube.reason || "Failed"
         } · WA sent: ${data.entry.whatsapp?.sentCount ?? 0}`
       );
     } else {
@@ -487,6 +492,10 @@ export function ReelsAutoPostPanel() {
           <Pill ok={Boolean(status?.cloudinaryConfigured)} label={`Cloudinary${status?.cloudName ? ` (${status.cloudName})` : ""}`} />
           <Pill ok={Boolean(status?.igConfigured)} label="Instagram Reels" />
           <Pill ok={Boolean(status?.fbConfigured)} label="Facebook Reels" />
+          <Pill
+            ok={Boolean(status?.youtubeConnected)}
+            label={`YouTube Shorts${status?.youtubeChannelTitle ? ` (${status.youtubeChannelTitle})` : ""}`}
+          />
           <Pill ok={Boolean(status?.whatsappConfigured)} label="WhatsApp Video" />
         </div>
         <span style={{ fontSize: "12px", color: "#6b7280" }}>
@@ -599,6 +608,54 @@ export function ReelsAutoPostPanel() {
                 />
                 Facebook Page Reels
               </label>
+              <label style={{ display: "flex", alignItems: "center", gap: "6px" }}>
+                <input
+                  type="checkbox"
+                  checked={settings.postToYouTube !== false}
+                  onChange={(e) => setSettings({ ...settings, postToYouTube: e.target.checked })}
+                />
+                YouTube Shorts
+              </label>
+              <select
+                value={settings.youtubePrivacy || "public"}
+                onChange={(e) =>
+                  setSettings({
+                    ...settings,
+                    youtubePrivacy: e.target.value as ReelsSettings["youtubePrivacy"],
+                  })
+                }
+                style={{ padding: "4px 8px", borderRadius: "6px", border: "1px solid #d1d5db", fontSize: "12px" }}
+              >
+                <option value="public">YouTube: Public</option>
+                <option value="unlisted">YouTube: Unlisted (Test)</option>
+                <option value="private">YouTube: Private</option>
+              </select>
+              <button
+                type="button"
+                className="btn outline"
+                disabled={busy || !status?.youtubeConfigured}
+                onClick={async () => {
+                  setBusy(true);
+                  try {
+                    const res = await fetch("/api/admin/social/reels", {
+                      method: "POST",
+                      headers: { "Content-Type": "application/json" },
+                      body: JSON.stringify({ action: "youtube_auth_url", returnTo: "/admin" }),
+                    });
+                    const d = await res.json().catch(() => ({}));
+                    if (res.ok && d.ok && d.authUrl) {
+                      window.open(d.authUrl, "yaga_yt_oauth", "width=540,height=680") || (window.location.href = d.authUrl);
+                    } else {
+                      setNotice(d.reason || d.error || "Configure YOUTUBE_CLIENT_ID & YOUTUBE_CLIENT_SECRET first.");
+                    }
+                  } finally {
+                    setBusy(false);
+                  }
+                }}
+                style={{ fontSize: "12px", padding: "4px 10px" }}
+              >
+                {status?.youtubeConnected ? "↻ Switch YouTube Channel" : "▶ Connect YouTube"}
+              </button>
             </div>
 
             <label style={{ display: "grid", gap: "4px", fontSize: "13px" }}>
@@ -1124,6 +1181,16 @@ export function ReelsAutoPostPanel() {
                   <div style={{ marginTop: "4px", display: "flex", gap: "10px", flexWrap: "wrap" }}>
                     <span>IG: {item.instagram?.ok ? (item.instagram.skipped ? "Skipped" : "✓ Live") : `✕ ${item.instagram?.reason || "Failed"}`}</span>
                     <span>FB: {item.facebook?.ok ? (item.facebook.skipped ? "Skipped" : "✓ Live") : `✕ ${item.facebook?.reason || "Failed"}`}</span>
+                    <span>
+                      YT:{" "}
+                      {!item.youtube
+                        ? "Not run"
+                        : item.youtube.ok
+                          ? item.youtube.skipped
+                            ? `Skipped (${item.youtube.reason || "Off"})`
+                            : "✓ Live"
+                          : `✕ ${item.youtube.reason || "Failed"}`}
+                    </span>
                     <span>WA Sent: {item.whatsapp?.sentCount ?? 0}</span>
                   </div>
                 </div>
@@ -1141,6 +1208,11 @@ export function ReelsAutoPostPanel() {
                   {item.facebook?.permalink && (
                     <a href={item.facebook.permalink} target="_blank" rel="noreferrer" style={{ color: "#1d4ed8" }}>
                       FB Reel
+                    </a>
+                  )}
+                  {item.youtube?.permalink && (
+                    <a href={item.youtube.permalink} target="_blank" rel="noreferrer" style={{ color: "#dc2626" }}>
+                      YT Short
                     </a>
                   )}
                 </div>

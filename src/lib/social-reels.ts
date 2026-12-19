@@ -32,6 +32,13 @@ import {
   publishInstagramReel,
   type MetaSocialPublishResult,
 } from "@/lib/meta-social";
+import {
+  formatYouTubeShortMetadata,
+  publishYouTubeShort,
+  sanitizeYouTubePrivacy,
+  type YouTubePrivacyStatus,
+  type YouTubePublishResult,
+} from "@/lib/youtube-social";
 import { rtdbGet, rtdbSet } from "@/lib/whatsapp-bot";
 import {
   sendWhatsAppText,
@@ -80,6 +87,8 @@ export interface ReelsSettings {
   categoryFilter?: string;
   postToInstagram: boolean;
   postToFacebook: boolean;
+  postToYouTube: boolean;
+  youtubePrivacy?: YouTubePrivacyStatus;
   whatsappMode: ReelWhatsAppMode;
   ownerPhone: string;
   durationSec: number;
@@ -188,6 +197,7 @@ export interface ReelHistoryEntry {
   createdAt: number;
   instagram: MetaSocialPublishResult;
   facebook: MetaSocialPublishResult;
+  youtube?: YouTubePublishResult;
   whatsapp: {
     mode: ReelWhatsAppMode;
     sentCount: number;
@@ -233,6 +243,8 @@ export function defaultReelsSettings(): ReelsSettings {
     sourceMode: "all",
     postToInstagram: true,
     postToFacebook: true,
+    postToYouTube: true,
+    youtubePrivacy: "public",
     whatsappMode: "owner_forward",
     ownerPhone: process.env.REEL_WHATSAPP_OWNER_PHONE?.trim() || DEFAULT_OWNER_WHATSAPP,
     durationSec: 31,
@@ -299,6 +311,8 @@ export async function getReelsSettings(): Promise<ReelsSettings> {
   };
   return {
     ...merged,
+    postToYouTube: merged.postToYouTube !== false,
+    youtubePrivacy: sanitizeYouTubePrivacy(merged.youtubePrivacy),
     categoryFilter: typeof merged.categoryFilter === "string" ? merged.categoryFilter.trim() : "",
     durationSec: Math.min(45, Math.max(30, Number(merged.durationSec) || 31)),
     themePreset: merged.themePreset || "auto_rotate",
@@ -344,6 +358,14 @@ export async function saveReelsSettings(
       patch.postToFacebook !== undefined
         ? Boolean(patch.postToFacebook)
         : current.postToFacebook,
+    postToYouTube:
+      patch.postToYouTube !== undefined
+        ? Boolean(patch.postToYouTube)
+        : current.postToYouTube !== false,
+    youtubePrivacy:
+      patch.youtubePrivacy !== undefined
+        ? sanitizeYouTubePrivacy(patch.youtubePrivacy)
+        : sanitizeYouTubePrivacy(current.youtubePrivacy),
     whatsappMode:
       patch.whatsappMode === "owner_forward" ||
       patch.whatsappMode === "active_24h" ||
@@ -2073,9 +2095,33 @@ export async function runDailyReelsPipeline(
     return pageResults.length > 1 ? { ...primary, raw: pageResults } : primary;
   };
 
-  const [instagram, facebook, whatsapp] = await Promise.all([
+  const publishYouTube = async (): Promise<YouTubePublishResult> => {
+    if (settings.postToYouTube === false) {
+      return { ok: true, skipped: true, reason: "YouTube disabled in settings" };
+    }
+    const ytMeta = formatYouTubeShortMetadata({
+      title: prepared.candidate.title,
+      category: prepared.candidate.category,
+      shop: prepared.candidate.shop,
+      price: prepared.candidate.price,
+      mrp: prepared.candidate.mrp,
+      caption: prepared.caption,
+      linkUrl: prepared.candidate.linkUrl,
+    });
+    return publishYouTubeShort({
+      videoUrl: prepared.videoUrl,
+      title: ytMeta.title,
+      description: ytMeta.description,
+      tags: ytMeta.tags,
+      privacyStatus: sanitizeYouTubePrivacy(settings.youtubePrivacy),
+      dryRun,
+    });
+  };
+
+  const [instagram, facebook, youtube, whatsapp] = await Promise.all([
     publishIgAccounts(),
     publishFbPages(),
+    publishYouTube(),
     sendReelViaWhatsApp(prepared, settings, dryRun),
   ]);
 
@@ -2101,6 +2147,7 @@ export async function runDailyReelsPipeline(
     createdAt: Date.now(),
     instagram,
     facebook,
+    youtube,
     whatsapp: {
       mode: whatsapp.mode,
       sentCount: whatsapp.sentCount,
@@ -2142,6 +2189,52 @@ export async function runDailyReelsPipeline(
     stage,
     dryRun,
     entry,
+  };
+}
+
+/**
+ * Re-uploads an already-rendered Reel from history to YouTube Shorts without re-rendering video.
+ */
+export async function retryReelYouTubePublish(historyId: string): Promise<{
+  ok: boolean;
+  youtube?: YouTubePublishResult;
+  entry?: ReelHistoryEntry;
+  reason?: string;
+}> {
+  const [settings, history] = await Promise.all([getReelsSettings(), listReelHistory()]);
+  const entry = history.find((item) => item.id === historyId);
+  if (!entry) {
+    return { ok: false, reason: "History entry not found." };
+  }
+  if (!entry.videoUrl) {
+    return { ok: false, reason: "This history item has no MP4 videoUrl to upload." };
+  }
+  const ytMeta = formatYouTubeShortMetadata({
+    title: entry.title,
+    category: entry.category,
+    shop: entry.shop,
+    caption: entry.caption,
+  });
+  const youtube = await publishYouTubeShort({
+    videoUrl: entry.videoUrl,
+    title: ytMeta.title,
+    description: ytMeta.description,
+    tags: ytMeta.tags,
+    privacyStatus: sanitizeYouTubePrivacy(settings.youtubePrivacy),
+    dryRun: false,
+  });
+  const updated: ReelHistoryEntry = {
+    ...entry,
+    youtube,
+  };
+  if (youtube.ok && !youtube.skipped) {
+    await saveReelHistoryEntry(updated);
+  }
+  return {
+    ok: youtube.ok && !youtube.skipped,
+    youtube,
+    entry: updated,
+    reason: youtube.reason,
   };
 }
 

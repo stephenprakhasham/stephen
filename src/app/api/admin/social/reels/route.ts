@@ -13,6 +13,11 @@ import {
 } from "@/lib/cloudinary";
 import { requireWhatsAppAdmin } from "@/lib/whatsapp-auth";
 import {
+  buildYouTubeAuthUrl,
+  disconnectYouTubeChannel,
+  getYouTubeStatus,
+} from "@/lib/youtube-social";
+import {
   addReelSong,
   buildFallbackReelCaption,
   deleteReelSong,
@@ -29,6 +34,7 @@ import {
   pickNextReelCandidate,
   pickNextReelSong,
   resolveReelVoiceForRun,
+  retryReelYouTubePublish,
   runDailyReelsPipeline,
   saveCustomReelQueue,
   saveReelsSettings,
@@ -61,7 +67,8 @@ export async function GET(req: Request) {
     return unauthorizedOrError(err);
   }
 
-  const [settings, history, candidates, pendingIg, songs, prepared, customQueue, latestWorkerRun] = await Promise.all([
+  const origin = new URL(req.url).origin;
+  const [settings, history, candidates, pendingIg, songs, prepared, customQueue, latestWorkerRun, youtubeStatus] = await Promise.all([
     getReelsSettings(),
     listReelHistory(),
     listReelCandidates(),
@@ -70,6 +77,7 @@ export async function GET(req: Request) {
     getPreparedReel(),
     getCustomReelQueue(),
     getLatestGitHubRenderRun().catch(() => null),
+    getYouTubeStatus(origin).catch(() => null),
   ]);
   const nextCandidate = pickNextReelCandidate(
     candidates,
@@ -100,7 +108,17 @@ export async function GET(req: Request) {
 
   return NextResponse.json({
     ok: true,
-    status: getMetaSocialStatus(),
+    status: {
+      ...getMetaSocialStatus(),
+      youtubeConfigured: Boolean(youtubeStatus?.envConfigured),
+      youtubeConnected: Boolean(youtubeStatus?.connected),
+      youtubeChannelTitle: youtubeStatus?.channelTitle || "",
+      youtubeChannelHandle: youtubeStatus?.channelHandle || "",
+      youtubeChannelId: youtubeStatus?.channelId || "",
+      youtubeRedirectUri: youtubeStatus?.redirectUri || "",
+      youtubeReason: youtubeStatus?.reason || "",
+    },
+    youtubeStatus,
     settings,
     eligibleCount: candidates.length,
     candidates: candidates.map((c) => ({
@@ -149,7 +167,12 @@ export async function POST(req: Request) {
       | "sign_media_upload"
       | "save_custom_queue"
       | "clear_custom_queue"
-      | "dispatch_worker";
+      | "dispatch_worker"
+      | "youtube_auth_url"
+      | "disconnect_youtube"
+      | "retry_youtube";
+    historyId?: string;
+    returnTo?: string;
     settings?: Partial<ReelsSettings>;
     prepared?: PreparedReel;
     voiceName?: ReelVoiceName;
@@ -486,6 +509,32 @@ export async function POST(req: Request) {
       mode: body.workerMode || "prepare",
     });
     return NextResponse.json(dis, { status: dis.ok ? 200 : 400 });
+  }
+
+  if (body.action === "youtube_auth_url") {
+    const origin = new URL(req.url).origin;
+    const res = buildYouTubeAuthUrl({
+      origin,
+      returnTo: body.returnTo || "/yaga-hot-deals",
+    });
+    return NextResponse.json(res, { status: res.ok ? 200 : 400 });
+  }
+
+  if (body.action === "disconnect_youtube") {
+    await disconnectYouTubeChannel();
+    const origin = new URL(req.url).origin;
+    const youtubeStatus = await getYouTubeStatus(origin).catch(() => null);
+    return NextResponse.json({ ok: true, youtubeStatus });
+  }
+
+  if (body.action === "retry_youtube") {
+    const id = String(body.historyId || "").trim();
+    if (!id) {
+      return NextResponse.json({ ok: false, error: "historyId is required." }, { status: 400 });
+    }
+    const res = await retryReelYouTubePublish(id);
+    const history = await listReelHistory();
+    return NextResponse.json({ ...res, history }, { status: res.ok ? 200 : 400 });
   }
 
   if (body.action === "upload_audio") {

@@ -141,6 +141,43 @@ function installStubFetch() {
       };
     }
 
+    if (/oauth2\.googleapis\.com\/token/.test(target)) {
+      return {
+        ok: true,
+        status: 200,
+        json: async () => ({ access_token: "stub-yt-access-token" }),
+        text: async () => "",
+      };
+    }
+
+    if (/res\.cloudinary\.com\/.*\.mp4/.test(target)) {
+      return {
+        ok: true,
+        status: 200,
+        headers: { get: () => "video/mp4" },
+        arrayBuffer: async () => Uint8Array.from(Buffer.from("FAKE_MP4_STREAM")).buffer,
+      };
+    }
+
+    if (/googleapis\.com\/upload\/youtube\/v3\/videos/.test(target)) {
+      return {
+        ok: true,
+        status: 200,
+        headers: { get: (h) => (String(h).toLowerCase() === "location" ? "https://upload.youtube.stub/session123" : null) },
+        json: async () => ({}),
+        text: async () => "",
+      };
+    }
+
+    if (/upload\.youtube\.stub\/session123/.test(target)) {
+      return {
+        ok: true,
+        status: 200,
+        json: async () => ({ id: "ytShort999" }),
+        text: async () => "",
+      };
+    }
+
     return { ok: false, status: 404, json: async () => null, text: async () => "" };
   };
 }
@@ -154,6 +191,7 @@ async function prepareModules() {
     "cloudinary.ts",
     "meta-capi.ts",
     "meta-social.ts",
+    "youtube-social.ts",
     "rtdb.ts",
     "voice-provider.ts",
     "voice-knowledge.ts",
@@ -170,18 +208,19 @@ async function prepareModules() {
   for (const file of files) {
     const source = await fs.readFile(path.join(SRC_LIB, file), "utf8");
     const rewritten = source
-      .replace(/from\s+"@\/lib\/(whatsapp-[a-z]+|data|mobiles|rtdb|voice-[a-z]+|audio-mixer|cloudinary|meta-social|meta-capi|video-skills|social-reels)"/g, 'from "./$1.ts"')
-      .replace(/from\s+'@\/lib\/(whatsapp-[a-z]+|data|mobiles|rtdb|voice-[a-z]+|audio-mixer|cloudinary|meta-social|meta-capi|video-skills|social-reels)'/g, "from './$1.ts'");
+      .replace(/from\s+"@\/lib\/(whatsapp-[a-z]+|data|mobiles|rtdb|voice-[a-z]+|audio-mixer|cloudinary|meta-social|meta-capi|youtube-social|video-skills|social-reels)"/g, 'from "./$1.ts"')
+      .replace(/from\s+'@\/lib\/(whatsapp-[a-z]+|data|mobiles|rtdb|voice-[a-z]+|audio-mixer|cloudinary|meta-social|meta-capi|youtube-social|video-skills|social-reels)'/g, "from './$1.ts'");
     await fs.writeFile(path.join(MODULE_DIR, file), rewritten, "utf8");
   }
-  const [audioMixer, reels] = await Promise.all([
+  const [audioMixer, reels, youtubeSocial] = await Promise.all([
     import(pathToFileURL(path.join(MODULE_DIR, "audio-mixer.ts")).href),
     import(pathToFileURL(path.join(MODULE_DIR, "social-reels.ts")).href),
+    import(pathToFileURL(path.join(MODULE_DIR, "youtube-social.ts")).href),
   ]);
-  return { audioMixer, reels };
+  return { audioMixer, reels, youtubeSocial };
 }
 
-async function runOfflineMatrix(audioMixer, reels) {
+async function runOfflineMatrix(audioMixer, reels, youtubeSocial) {
   console.log("\n[1] ReelVoiceName Auto-Alternation Resolver");
   const startNoHist = reels.resolveReelVoiceForRun("auto_alternate", []);
   checkEqual("Empty history starts with tamil_female", startNoHist.voiceName, "tamil_female");
@@ -321,6 +360,49 @@ async function runOfflineMatrix(audioMixer, reels) {
   const phoneOccurrences = (extendedNoDup.match(/97876/g) || []).length;
   checkEqual("extendReelVoiceScriptToWords never duplicates COD phrase", codOccurrences, 1);
   checkEqual("extendReelVoiceScriptToWords never duplicates WhatsApp number", phoneOccurrences, 1);
+
+  console.log("\n[6] YouTube Shorts Uploader, Metadata & OAuth State Checks");
+  const ytMeta = youtubeSocial.formatYouTubeShortMetadata({
+    title: "Christmas Kudil Illuminated Nativity Decor Super Premium Mega Value Family Collector Gift Edition",
+    category: "Christmas Decor",
+    shop: "hot_deals",
+    price: 499,
+    caption: "Special Christmas Flash Deal!",
+  });
+  check("YT Short title <= 100 chars", ytMeta.title.length <= 100, String(ytMeta.title.length));
+  check("YT Short title includes #Shorts", /#Shorts/i.test(ytMeta.title), ytMeta.title);
+  check("YT Short description includes WhatsApp order link", ytMeta.description.includes("wa.me/919787608569"));
+  check("YT Short tags fit <= 500 chars", ytMeta.tags.join(",").length <= 500);
+
+  process.env.YOUTUBE_CLIENT_ID = "stub-yt-client";
+  process.env.YOUTUBE_CLIENT_SECRET = "stub-yt-secret";
+  process.env.YOUTUBE_REFRESH_TOKEN = "stub-yt-refresh";
+  const authBuild = youtubeSocial.buildYouTubeAuthUrl({ origin: "https://yagagroup.vercel.app", returnTo: "/yaga-hot-deals" });
+  check("buildYouTubeAuthUrl builds valid Google OAuth URL", Boolean(authBuild.ok && authBuild.authUrl?.includes("youtube.upload")));
+  const stateParam = new URL(authBuild.authUrl).searchParams.get("state") || "";
+  const verifiedState = youtubeSocial.verifyYouTubeOAuthState(stateParam);
+  check("verifyYouTubeOAuthState accepts authentic signed state", verifiedState.ok && verifiedState.returnTo === "/yaga-hot-deals");
+  const tamperedState = youtubeSocial.verifyYouTubeOAuthState(`${stateParam}tamper`);
+  check("verifyYouTubeOAuthState rejects tampered state", !tamperedState.ok);
+
+  const ytDryRun = await youtubeSocial.publishYouTubeShort({
+    videoUrl: "https://res.cloudinary.com/demo/video/upload/sample.mp4",
+    title: ytMeta.title,
+    description: ytMeta.description,
+    dryRun: true,
+  });
+  check("publishYouTubeShort dryRun skips safely", ytDryRun.ok && ytDryRun.skipped === true);
+
+  const ytLiveStub = await youtubeSocial.publishYouTubeShort({
+    videoUrl: "https://res.cloudinary.com/demo/video/upload/sample.mp4",
+    title: ytMeta.title,
+    description: ytMeta.description,
+    tags: ytMeta.tags,
+    privacyStatus: "unlisted",
+    dryRun: false,
+  });
+  checkEqual("publishYouTubeShort returns uploaded video id", ytLiveStub.id, "ytShort999");
+  checkEqual("publishYouTubeShort returns youtube.com/shorts URL", ytLiveStub.permalink, "https://www.youtube.com/shorts/ytShort999");
 }
 
 async function runLiveMatrix(audioMixer, reels) {
@@ -348,11 +430,11 @@ async function runLiveMatrix(audioMixer, reels) {
 
 async function main() {
   try {
-    const { audioMixer, reels } = await prepareModules();
+    const { audioMixer, reels, youtubeSocial } = await prepareModules();
     if (LIVE_MODE) {
       await runLiveMatrix(audioMixer, reels);
     } else {
-      await runOfflineMatrix(audioMixer, reels);
+      await runOfflineMatrix(audioMixer, reels, youtubeSocial);
     }
     console.log(`\nReel Voice Matrix Summary: ${passed} passed, ${failures.length} failed`);
     if (failures.length > 0) process.exitCode = 1;

@@ -1789,8 +1789,8 @@ if (window.self === window.top) {
       </div>
       <div id="tab-reels" class="admin-tab-panel">
         <div class="admin-page-head">
-          <h2>2× Daily Reels Auto-Post — 6:00 AM &amp; 4:00 PM IST (IG · FB · WA)</h2>
-          <p>Auto-converts your website products &amp; banners into vertical 9:16 MP4 Reels and publishes twice daily at 6:00 AM &amp; 4:00 PM IST.</p>
+          <h2>2× Daily Reels Auto-Post — 6:00 AM &amp; 4:00 PM IST (IG · FB · YT · WA)</h2>
+          <p>Auto-converts your website products &amp; banners into vertical 9:16 MP4 Reels &amp; YouTube Shorts and publishes twice daily at 6:00 AM &amp; 4:00 PM IST.</p>
         </div>
         <div id="reelsConfigBar" class="wa-config" aria-label="Daily Reels connection status"></div>
         <div style="margin:0 0 12px;padding:10px 12px;border-radius:10px;background:#f8fafc;border:1px solid #e2e8f0;display:flex;flex-wrap:wrap;gap:8px;align-items:center;font-size:12px">
@@ -1830,6 +1830,26 @@ if (window.self === window.top) {
               <div style="display:flex;align-items:flex-start;gap:6px;flex-wrap:wrap">
                 <input id="reelFb" type="checkbox" style="width:16px;height:16px;margin-top:2px;accent-color:#FF6B35;cursor:pointer">
                 <span><label for="reelFb" style="cursor:pointer">Facebook Page Reels</label> (<a href="https://www.facebook.com/555212711009597" target="_blank" rel="noopener" style="color:#1d4ed8;text-decoration:underline">Yaga's Mart</a>, <a href="https://www.facebook.com/profile.php?id=61556547815395&amp;sk=reels_tab" target="_blank" rel="noopener" style="color:#1d4ed8;text-decoration:underline">Yaga Traders</a>, <a href="https://www.facebook.com/profile.php?id=61597316174846" target="_blank" rel="noopener" style="color:#1d4ed8;text-decoration:underline">Yaga Jewel Collection</a>)</span>
+              </div>
+              <div style="display:grid;gap:6px;padding:10px;border-radius:10px;background:#fef2f2;border:1px solid #fecaca">
+                <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap">
+                  <label style="display:inline-flex;align-items:center;gap:6px;cursor:pointer;margin:0">
+                    <input id="reelYt" type="checkbox" checked style="width:16px;height:16px;accent-color:#dc2626;cursor:pointer">
+                    <span>▶ YouTube Shorts (Auto-Upload 9:16 + #Shorts)</span>
+                  </label>
+                  <select id="reelYtPrivacy" style="font-size:12px;padding:4px 8px;border-radius:6px;border:1px solid #fca5a5;background:#fff">
+                    <option value="public">Public (Live on Channel)</option>
+                    <option value="unlisted">Unlisted (Test Only)</option>
+                    <option value="private">Private (Draft)</option>
+                  </select>
+                </div>
+                <div id="reelYtConnectBox" style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;font-size:12px;font-weight:600;color:#7f1d1d">
+                  <span id="reelYtStatusText">Checking YouTube channel connection…</span>
+                  <div style="display:flex;gap:6px;flex-wrap:wrap">
+                    <button type="button" id="reelYtConnectBtn" class="btn-secondary" style="padding:5px 10px;font-size:11.5px;border-color:#dc2626;color:#b91c1c;background:#fff">▶ Connect YouTube</button>
+                    <button type="button" id="reelYtDisconnectBtn" class="btn-secondary hidden" style="padding:5px 10px;font-size:11.5px;color:#6b7280">Disconnect</button>
+                  </div>
+                </div>
               </div>
             </div>
             <label style="display:grid;gap:4px;font-size:13px;font-weight:700">
@@ -4642,9 +4662,32 @@ function renderReelsConfigBar(st, eligible){
     pill(!!(st&&st.cloudinaryConfigured), "Cloudinary" + (st&&st.cloudName ? " ("+st.cloudName+")" : "")) +
     pill(!!(st&&st.igConfigured), "Instagram Reels") +
     pill(!!(st&&st.fbConfigured), "Facebook Reels") +
+    pill(!!(st&&st.youtubeConnected), "YouTube Shorts" + (st&&st.youtubeChannelTitle ? " ("+st.youtubeChannelTitle+")" : "")) +
     pill(!!(st&&st.whatsappConfigured), "WhatsApp Video") +
     pill(!!(st&&st.githubWorkerConfigured), "Path-A Motion Worker") +
     `<span class="wa-pill is-ok">Eligible Posters: ${Number(eligible)||0}</span>`;
+}
+
+function renderYouTubeConnectBox(yt){
+  const txt = $("reelYtStatusText"), btn = $("reelYtConnectBtn"), dis = $("reelYtDisconnectBtn");
+  if(!txt) return;
+  if(!yt || !yt.envConfigured){
+    txt.innerHTML = 'OAuth env vars pending — add <code>YOUTUBE_CLIENT_ID</code> &amp; <code>YOUTUBE_CLIENT_SECRET</code> in Vercel.';
+    if(btn){ btn.textContent = "▶ Connect YouTube"; btn.disabled = true; }
+    if(dis) dis.classList.add("hidden");
+    return;
+  }
+  if(btn) btn.disabled = false;
+  if(yt.connected){
+    const label = yt.channelHandle ? `${yt.channelTitle} (${yt.channelHandle})` : (yt.channelTitle || "Connected");
+    txt.innerHTML = `<span style="color:#166534">✓ Connected: <b>${esc(label)}</b></span>`;
+    if(btn) btn.textContent = "↻ Switch Channel";
+    if(dis) dis.classList.remove("hidden");
+  }else{
+    txt.innerHTML = `Ready! Callback URL: <code>${esc(yt.redirectUri || "")}</code>`;
+    if(btn) btn.textContent = "▶ Connect YouTube Channel";
+    if(dis) dis.classList.add("hidden");
+  }
 }
 
 let reelsSongsCache = [];
@@ -4751,17 +4794,44 @@ function renderReelsHistory(list){
   box.innerHTML = pageItems.map(item=>{
     const igText = item.instagram && item.instagram.ok ? (item.instagram.skipped ? "Skipped" : "✓ Live") : ("✕ " + ((item.instagram&&item.instagram.reason)||"Failed"));
     const fbText = item.facebook && item.facebook.ok ? (item.facebook.skipped ? "Skipped" : "✓ Live") : ("✕ " + ((item.facebook&&item.facebook.reason)||"Failed"));
+    const ytText = !item.youtube
+      ? "Not run"
+      : (item.youtube.ok ? (item.youtube.skipped ? `Skipped (${item.youtube.reason||"Off"})` : "✓ Live") : ("✕ " + (item.youtube.reason||"Failed")));
+    const showYtRetry = !!(item.videoUrl && (!item.youtube || !item.youtube.ok || item.youtube.skipped));
     const waCount = (item.whatsapp && typeof item.whatsapp.sentCount === "number") ? item.whatsapp.sentCount : 0;
     return `<div class="reel-history-row">` +
       `<div><b>${esc(item.title||"")}</b> <span style="color:#6f6b70">(${esc(item.category||"")}) · ${esc(waTime(item.createdAt))}</span>` +
-      `<div style="margin-top:4px;font-size:12px;color:#374151">IG: ${esc(igText)} · FB: ${esc(fbText)} · WA Sent: ${waCount}</div></div>` +
-      `<div style="display:flex;gap:10px;align-items:center;font-size:12.5px;font-weight:700">` +
+      `<div style="margin-top:4px;font-size:12px;color:#374151">IG: ${esc(igText)} · FB: ${esc(fbText)} · YT: ${esc(ytText)} · WA Sent: ${waCount}</div></div>` +
+      `<div style="display:flex;gap:10px;align-items:center;font-size:12.5px;font-weight:700;flex-wrap:wrap">` +
         (item.videoUrl ? `<a href="${esc(item.videoUrl)}" target="_blank" rel="noopener" style="color:#2563eb">▶ MP4</a>` : "") +
         (item.instagram&&item.instagram.permalink ? `<a href="${esc(item.instagram.permalink)}" target="_blank" rel="noopener" style="color:#db2777">IG Reel</a>` : "") +
         (item.facebook&&item.facebook.permalink ? `<a href="${esc(item.facebook.permalink)}" target="_blank" rel="noopener" style="color:#1d4ed8">FB Reel</a>` : "") +
+        (item.youtube&&item.youtube.permalink ? `<a href="${esc(item.youtube.permalink)}" target="_blank" rel="noopener" style="color:#dc2626">▶ YT Short</a>` : "") +
+        (showYtRetry ? `<button type="button" class="btn-secondary" data-retry-yt="${esc(item.id)}" style="padding:3px 9px;font-size:11px;min-height:26px;border-color:#fca5a5;color:#b91c1c">↻ Push YT</button>` : "") +
       `</div>` +
     `</div>`;
   }).join("");
+  box.querySelectorAll("[data-retry-yt]").forEach(btn=>{
+    btn.onclick = async ()=>{
+      const id = btn.getAttribute("data-retry-yt");
+      if(!id) return;
+      btn.disabled = true; btn.textContent = "Uploading…";
+      showReelsNotice("Uploading Reel MP4 to YouTube Shorts…");
+      try{
+        const res = await fetch("/api/admin/social/reels", {
+          method:"POST", credentials:"include", headers: await waAuthHeaders({"Content-Type":"application/json"}),
+          body: JSON.stringify({ action: "retry_youtube", historyId: id })
+        });
+        const data = await res.json().catch(()=>({}));
+        if(res.ok && data.ok){
+          showReelsNotice("YouTube Short published! " + (data.youtube?.permalink || ""));
+          if(Array.isArray(data.history)) renderReelsHistory(data.history);
+        }else{
+          showReelsNotice(data.reason || data.error || "YouTube Short upload failed.");
+        }
+      }finally{ btn.disabled = false; }
+    };
+  });
   if(pager){
     if(totalPages > 1){
       pager.classList.remove("hidden");
@@ -4790,6 +4860,7 @@ async function refreshReelsAdmin(){
     lastReelsAdminData = data;
     showReelsNotice("");
     renderReelsConfigBar(data.status, data.eligibleCount);
+    renderYouTubeConnectBox(data.youtubeStatus || null);
     if(typeof populateCustomReelProducts === "function") populateCustomReelProducts(data.candidates || []);
     if(typeof hydrateCustomReelQueue === "function") hydrateCustomReelQueue(data.customQueue || null);
     if(data.settings){
@@ -4797,6 +4868,8 @@ async function refreshReelsAdmin(){
       if($("reelSource")) $("reelSource").value = data.settings.sourceMode || "all";
       if($("reelIg")) $("reelIg").checked = data.settings.postToInstagram !== false;
       if($("reelFb")) $("reelFb").checked = data.settings.postToFacebook !== false;
+      if($("reelYt")) $("reelYt").checked = data.settings.postToYouTube !== false;
+      if($("reelYtPrivacy")) $("reelYtPrivacy").value = data.settings.youtubePrivacy || "public";
       if($("reelWaMode")) $("reelWaMode").value = data.settings.whatsappMode || "owner_forward";
       if($("reelOwnerPhone")) $("reelOwnerPhone").value = data.settings.ownerPhone || "917406624874";
       if($("reelDuration")) $("reelDuration").value = String(Math.max(30, Number(data.settings.durationSec) || 31));
@@ -4841,6 +4914,8 @@ function collectReelsFormSettings(){
     sourceMode: ($("reelSource") && $("reelSource").value) || "all",
     postToInstagram: !!($("reelIg") && $("reelIg").checked),
     postToFacebook: !!($("reelFb") && $("reelFb").checked),
+    postToYouTube: !($("reelYt") && !$("reelYt").checked),
+    youtubePrivacy: ($("reelYtPrivacy") && $("reelYtPrivacy").value) || "public",
     whatsappMode: ($("reelWaMode") && $("reelWaMode").value) || "owner_forward",
     ownerPhone: ($("reelOwnerPhone") && $("reelOwnerPhone").value.trim()) || "917406624874",
     durationSec: Math.max(30, Number(($("reelDuration") && $("reelDuration").value) || 31)),
@@ -4856,7 +4931,7 @@ function collectReelsFormSettings(){
 }
 
 function setReelsBusy(flag){
-  ["reelSaveBtn","reelDryRunBtn","reelRunNowBtn","reelFinalizeIgBtn","reelDispatchWorkerBtn","reelRefreshBtn","reelVoicePreviewBtn","reelAudioUploadBtn","reelCustomMediaUploadBtn","reelSaveCustomQueueBtn","reelPostCustomNowBtn","reelClearCustomQueueBtn"].forEach(id=>{
+  ["reelSaveBtn","reelDryRunBtn","reelRunNowBtn","reelFinalizeIgBtn","reelDispatchWorkerBtn","reelRefreshBtn","reelVoicePreviewBtn","reelAudioUploadBtn","reelCustomMediaUploadBtn","reelSaveCustomQueueBtn","reelPostCustomNowBtn","reelClearCustomQueueBtn","reelYtConnectBtn","reelYtDisconnectBtn"].forEach(id=>{
     const el = $(id); if(el) el.disabled = !!flag;
   });
 }
@@ -4886,7 +4961,8 @@ if($("reelsSettingsForm")){
 }
 
 function applyReelPublishResult(e, historyList, pendingIgObj, prefixLabel){
-  const msg = `${prefixLabel} published for "${e.title}"! IG: ${e.instagram&&e.instagram.ok?"OK":(e.instagram&&e.instagram.reason)||"Pending"} · FB: ${e.facebook&&e.facebook.ok?"OK":(e.facebook&&e.facebook.reason)||"Failed"} · WA Sent: ${(e.whatsapp&&e.whatsapp.sentCount)||0}`;
+  const ytStat = !e.youtube ? "Off" : (e.youtube.ok ? (e.youtube.skipped ? "Skipped" : "OK") : (e.youtube.reason || "Failed"));
+  const msg = `${prefixLabel} published for "${e.title}"! IG: ${e.instagram&&e.instagram.ok?"OK":(e.instagram&&e.instagram.reason)||"Pending"} · FB: ${e.facebook&&e.facebook.ok?"OK":(e.facebook&&e.facebook.reason)||"Failed"} · YT: ${ytStat} · WA Sent: ${(e.whatsapp&&e.whatsapp.sentCount)||0}`;
   showReelsNotice(msg);
   renderReelsPreview(
     { title: e.title, kind: e.kind, shop: e.shop, category: e.category, imageUrl: ($("reelsNextPreview")?.querySelector("img")?.src)||"" },
@@ -5115,6 +5191,43 @@ if($("reelFinalizeIgBtn")){
   };
 }
 if($("reelRefreshBtn")) $("reelRefreshBtn").onclick = ()=> refreshReelsAdmin();
+if($("reelYtConnectBtn")){
+  $("reelYtConnectBtn").onclick = async ()=>{
+    setReelsBusy(true);
+    try{
+      const res = await fetch("/api/admin/social/reels", {
+        method:"POST", credentials:"include", headers: await waAuthHeaders({"Content-Type":"application/json"}),
+        body: JSON.stringify({ action: "youtube_auth_url", returnTo: location.pathname || "/yaga-hot-deals" })
+      });
+      const data = await res.json().catch(()=>({}));
+      if(res.ok && data.ok && data.authUrl){
+        const pop = window.open(data.authUrl, "yaga_yt_oauth", "width=540,height=680");
+        if(!pop) location.href = data.authUrl;
+      }else{
+        showReelsNotice(data.reason || data.error || "Configure YOUTUBE_CLIENT_ID & YOUTUBE_CLIENT_SECRET in Vercel first.");
+      }
+    }finally{ setReelsBusy(false); }
+  };
+}
+if($("reelYtDisconnectBtn")){
+  $("reelYtDisconnectBtn").onclick = async ()=>{
+    if(!confirm("Disconnect YouTube channel from auto-posting?")) return;
+    setReelsBusy(true);
+    try{
+      const res = await fetch("/api/admin/social/reels", {
+        method:"POST", credentials:"include", headers: await waAuthHeaders({"Content-Type":"application/json"}),
+        body: JSON.stringify({ action: "disconnect_youtube" })
+      });
+      if(res.ok){ showReelsNotice("YouTube channel disconnected."); await refreshReelsAdmin(); }
+    }finally{ setReelsBusy(false); }
+  };
+}
+window.addEventListener("message", ev=>{
+  if(ev && ev.data && ev.data.type === "yaga_youtube_oauth"){
+    showReelsNotice(ev.data.ok ? ("✓ YouTube Connected: " + (ev.data.channelTitle || "Channel Ready")) : (ev.data.message || "YouTube OAuth cancelled."));
+    if(typeof refreshReelsAdmin === "function") refreshReelsAdmin();
+  }
+});
 if($("reelDispatchWorkerBtn")){
   $("reelDispatchWorkerBtn").onclick = async ()=>{
     setReelsBusy(true);
