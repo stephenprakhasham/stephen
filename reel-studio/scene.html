@@ -411,6 +411,58 @@
     transform: scale(1.09) translateY(-2px);
   }
 
+  /* 4 Distinct Visual Cinema Architectures (Zero Settings · Auto-Rotated) */
+  #stage.arch-apple_takeover #headlineWrap { left: 64px; right: 64px; text-align: left; top: 146px; }
+  #stage.arch-apple_takeover #titleAccentRule { margin: 12px 0 0; }
+  #stage.arch-apple_takeover #depthBgText { font-size: 175px; opacity: 0.9; color: rgba(255,255,255,0.06); }
+  #stage.arch-apple_takeover #sceneFeaturePill { display: none !important; }
+
+  #stage.arch-anamorphic_film #cineBarTop { border-bottom: 1px solid rgba(253, 224, 71, 0.25); }
+  #stage.arch-anamorphic_film #cineBarBot { border-top: 1px solid rgba(253, 224, 71, 0.25); }
+  #stage.arch-anamorphic_film #topHeaderRow { top: 182px; }
+  #stage.arch-anamorphic_film #headlineWrap { top: 256px; }
+  #stage.arch-anamorphic_film #sceneFeaturePill { display: none !important; }
+  #stage.arch-anamorphic_film #offerBurstBadge { top: 430px; }
+
+  #stage.arch-split_magazine #headlineWrap { text-align: left; left: 56px; right: 120px; top: 144px; }
+  #stage.arch-split_magazine #titleAccentRule { margin: 10px 0 0; }
+
+  #visionCalloutLayer {
+    position: absolute;
+    inset: 0;
+    pointer-events: none;
+    z-index: 9;
+    display: none;
+  }
+  .visionCalloutPill {
+    position: absolute;
+    padding: 9px 18px;
+    border-radius: 12px;
+    background: linear-gradient(135deg, rgba(12, 10, 26, 0.9), rgba(24, 18, 42, 0.85));
+    border: 1.5px solid rgba(253, 224, 71, 0.52);
+    color: #fff;
+    font-family: 'Space Grotesk', 'Anek Tamil', sans-serif;
+    font-size: 16px;
+    font-weight: 800;
+    letter-spacing: 1.3px;
+    text-transform: uppercase;
+    box-shadow: 0 12px 28px rgba(0, 0, 0, 0.55), 0 0 16px var(--accentGlow, rgba(255,140,0,0.35));
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+  }
+  .visionCalloutDot {
+    width: 9px;
+    height: 9px;
+    border-radius: 999px;
+    background: var(--highlight, #fde047);
+    box-shadow: 0 0 10px var(--highlight, #fde047);
+  }
+
+  #visionCallout0 { left: 48px; top: 410px; }
+  #visionCallout1 { right: 48px; top: 690px; }
+  #visionCallout2 { left: 56px; top: 1180px; }
+
   #bottomPanel {
     position: absolute;
     left: 52px;
@@ -419,6 +471,7 @@
     display: flex;
     flex-direction: column;
     gap: 12px;
+    will-change: transform, opacity;
   }
   #priceCard {
     position: relative;
@@ -590,6 +643,11 @@
 
     <div id="sceneFeaturePill">PRO STUDIO CURATION</div>
     <div id="offerBurstBadge">FLASH DEAL</div>
+    <div id="visionCalloutLayer">
+      <div id="visionCallout0" class="visionCalloutPill"><span class="visionCalloutDot"></span><span id="visionCalloutTxt0">STUDIO QUALITY</span></div>
+      <div id="visionCallout1" class="visionCalloutPill"><span class="visionCalloutDot"></span><span id="visionCalloutTxt1">DIRECT OFFER</span></div>
+      <div id="visionCallout2" class="visionCalloutPill"><span class="visionCalloutDot"></span><span id="visionCalloutTxt2">FAST DISPATCH</span></div>
+    </div>
     <div id="kineticPop"><span id="kineticPopSpan"></span></div>
 
     <div id="bottomPanel">
@@ -1390,6 +1448,133 @@
     ctx.globalAlpha = 1;
   }
 
+  function drawArchOverlaysOnFg(t, activeItem, secondaryItem, rect, arch, cutIdx, inFinale, accent, highlight) {
+    const ctx = document.getElementById("fgBokehCanvas").getContext("2d");
+    if (!activeItem || !activeItem.img || t < 1.65 || inFinale) return;
+    const img = activeItem.img;
+    const iw = img.naturalWidth || img.width || 720;
+    const ih = img.naturalHeight || img.height || 720;
+
+    // Arch: Circular Optical Macro Magnifier Lens (2.25x focal detail tracking)
+    if (arch === "macro_hud_loupe") {
+      const fp = (JOB && JOB.focalPoint) ? JOB.focalPoint : { x: 0.5, y: 0.44 };
+      const fx = clamp(fp.x + Math.sin(t * 0.85) * 0.08, 0.2, 0.8);
+      const fy = clamp(fp.y + Math.cos(t * 0.72) * 0.07, 0.2, 0.8);
+      const lensR = 148;
+      const lensX = clamp(790 + Math.sin(t * 0.65) * 44, 680, 870);
+      const lensY = clamp(960 + Math.cos(t * 0.55) * 60, 790, 1140);
+
+      // Anchor dot on hero product + glowing laser leader line to magnifier lens
+      const targetX = rect ? (rect[0] + rect[2] * fx) : 540 * fx + 270;
+      const targetY = rect ? (rect[1] + rect[3] * fy) : 900 * fy + 380;
+
+      ctx.save();
+      ctx.strokeStyle = highlight;
+      ctx.lineWidth = 2.5;
+      ctx.globalAlpha = 0.85;
+      ctx.beginPath();
+      ctx.moveTo(targetX, targetY);
+      ctx.lineTo(lensX - lensR * 0.68, lensY - lensR * 0.48);
+      ctx.stroke();
+
+      ctx.fillStyle = highlight;
+      ctx.beginPath();
+      ctx.arc(targetX, targetY, 8, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.strokeStyle = "rgba(255,255,255,0.65)";
+      ctx.beginPath();
+      ctx.arc(targetX, targetY, 18 + 6 * Math.sin(t * 4), 0, Math.PI * 2);
+      ctx.stroke();
+
+      // Drop shadow under lens
+      ctx.shadowColor = "rgba(0,0,0,0.75)";
+      ctx.shadowBlur = 32;
+      ctx.beginPath();
+      ctx.arc(lensX, lensY, lensR, 0, Math.PI * 2);
+      ctx.fillStyle = "#080710";
+      ctx.fill();
+      ctx.shadowBlur = 0;
+
+      // Clipped 2.25x optical magnified crop
+      ctx.save();
+      ctx.beginPath();
+      ctx.arc(lensX, lensY, lensR - 3, 0, Math.PI * 2);
+      ctx.clip();
+      const srcSide = Math.min(iw, ih) * 0.44;
+      const sx = clamp(iw * fx - srcSide * 0.5, 0, Math.max(1, iw - srcSide));
+      const sy = clamp(ih * fy - srcSide * 0.5, 0, Math.max(1, ih - srcSide));
+      ctx.drawImage(img, sx, sy, srcSide, srcSide, lensX - lensR, lensY - lensR, lensR * 2, lensR * 2);
+
+      // Subtle curved glass reflection
+      const glGrad = ctx.createLinearGradient(lensX - lensR, lensY - lensR, lensX + lensR, lensY + lensR);
+      glGrad.addColorStop(0, "rgba(255,255,255,0.28)");
+      glGrad.addColorStop(0.35, "rgba(255,255,255,0.04)");
+      glGrad.addColorStop(1, "transparent");
+      ctx.fillStyle = glGrad;
+      ctx.fillRect(lensX - lensR, lensY - lensR, lensR * 2, lensR * 2);
+      ctx.restore();
+
+      // Metallic gold/accent lens ring
+      ctx.strokeStyle = highlight;
+      ctx.lineWidth = 4;
+      ctx.beginPath();
+      ctx.arc(lensX, lensY, lensR, 0, Math.PI * 2);
+      ctx.stroke();
+
+      ctx.font = "800 13px 'Space Grotesk', sans-serif";
+      ctx.fillStyle = highlight;
+      ctx.textAlign = "center";
+      ctx.fillText("2.3X OPTICAL MACRO", lensX, lensY + lensR + 24);
+      ctx.restore();
+    }
+
+    // Arch: Split-Screen Editorial Detail Inset Panel (acts on mid-cuts >= 2)
+    if (arch === "split_magazine" && cutIdx >= 2) {
+      const insetItem = (secondaryItem && secondaryItem.img) ? secondaryItem : activeItem;
+      const iImg = insetItem.img;
+      const iiw = iImg.naturalWidth || iImg.width || 720;
+      const iih = iImg.naturalHeight || iImg.height || 720;
+      const boxW = 390, boxH = 470, boxX = 642, boxY = 820;
+
+      ctx.save();
+      ctx.shadowColor = "rgba(0,0,0,0.72)";
+      ctx.shadowBlur = 34;
+      ctx.beginPath();
+      ctx.roundRect(boxX, boxY, boxW, boxH, 24);
+      ctx.fillStyle = "#0b0914";
+      ctx.fill();
+      ctx.shadowBlur = 0;
+
+      ctx.save();
+      ctx.beginPath();
+      ctx.roundRect(boxX + 4, boxY + 4, boxW - 8, boxH - 8, 20);
+      ctx.clip();
+      const zoomBox = 0.62;
+      const sW = iiw * zoomBox, sH = iih * zoomBox;
+      const pan = 0.5 + 0.4 * Math.sin(t * 0.9);
+      const sx = clamp((iiw - sW) * pan, 0, Math.max(1, iiw - sW));
+      const sy = clamp((iih - sH) * 0.38, 0, Math.max(1, iih - sH));
+      ctx.drawImage(iImg, sx, sy, sW, sH, boxX, boxY, boxW, boxH);
+      ctx.restore();
+
+      ctx.strokeStyle = accent;
+      ctx.lineWidth = 3.5;
+      ctx.beginPath();
+      ctx.roundRect(boxX, boxY, boxW, boxH, 24);
+      ctx.stroke();
+
+      ctx.fillStyle = "rgba(10, 8, 18, 0.86)";
+      ctx.beginPath();
+      ctx.roundRect(boxX + 16, boxY + 16, 168, 30, 99);
+      ctx.fill();
+      ctx.font = "800 13px 'Space Grotesk', sans-serif";
+      ctx.fillStyle = highlight;
+      ctx.textAlign = "center";
+      ctx.fillText("DETAIL CUT · HD", boxX + 100, boxY + 36);
+      ctx.restore();
+    }
+  }
+
   function buildGlowSprite(size, innerColor, outerColor) {
     const c = document.createElement("canvas");
     c.width = size; c.height = size;
@@ -1429,10 +1614,26 @@
     const capStyle = capStyles.includes(job.captionStyle)
       ? job.captionStyle
       : capStyles[Math.floor(Math.random() * capStyles.length)];
+    const archList = ["apple_takeover", "anamorphic_film", "macro_hud_loupe", "split_magazine"];
+    const layoutArch = archList.includes(job.layoutArch)
+      ? job.layoutArch
+      : archList[Math.floor(Math.random() * archList.length)];
+    JOB.__layoutArch = layoutArch;
+
     const stageEl = document.getElementById("stage");
     if (stageEl) {
       capStyles.forEach((s) => stageEl.classList.remove("cap-" + s));
+      archList.forEach((a) => stageEl.classList.remove("arch-" + a));
       stageEl.classList.add("cap-" + capStyle);
+      stageEl.classList.add("arch-" + layoutArch);
+    }
+
+    const callouts = (Array.isArray(job.featureCallouts) && job.featureCallouts.length)
+      ? job.featureCallouts
+      : [job.candidate?.category || "STUDIO DEAL", job.candidate?.price ? `ONLY ₹${job.candidate.price}` : "DIRECT OFFER", "CASH ON DELIVERY"];
+    for (let ci = 0; ci < 3; ci++) {
+      const txtEl = document.getElementById(`visionCalloutTxt${ci}`);
+      if (txtEl) txtEl.textContent = String(callouts[ci % callouts.length] || "").toUpperCase();
     }
     const dur = Number(job.durationSec) || 31.5;
     const sk = job.skill || {};
@@ -1650,18 +1851,23 @@
     }
     if (t < 1.30) return;
 
-    // Smooth cinema letterbox bars
-    const barH = (t < 1.65 || t >= dur - 4.0) ? Math.round(lerp(42, 24, easeInOut(t / dur))) : 22;
-    document.getElementById("cineBarTop").style.height = barH + "px";
-    document.getElementById("cineBarBot").style.height = barH + "px";
-
-    // 4-Scene Musical Structure:
-    // Scene 0 (Act 1: cut 1..2): Hero Hook Slam | Scene 1 (Act 2A: cut 3): 3D Macro Detail
-    // Scene 2 (Act 2B: cut 4..max-2): Multi-SKU Runway | Scene 3 (Act 3: last 2 cuts): COD Urgency Finale
+    // 4-Scene Musical Structure + Un-Template Full-Screen Finale Reveal:
+    const layoutArch = JOB.__layoutArch || "apple_takeover";
     let activeIdx = 0;
     let isMacroShot = false;
     let sceneMode = 0;
     const finaleStartCut = Math.max(4, CUT_TIMES.length - 2);
+    const finaleStartSec = CUT_TIMES[finaleStartCut] || Math.max(20, dur - 5.5);
+    const inFinale = t >= finaleStartSec;
+    const finP = inFinale ? easeOutQuart(clamp((t - finaleStartSec) / 0.52)) : 0;
+
+    // Smooth cinema letterbox bars (true 2.39:1 widescreen matte in anamorphic_film)
+    const barH = layoutArch === "anamorphic_film"
+      ? (t < 1.65 ? 180 : Math.round(lerp(164, 24, finP)))
+      : ((t < 1.65 || inFinale) ? Math.round(lerp(40, 22, easeInOut(t / dur))) : 18);
+    document.getElementById("cineBarTop").style.height = barH + "px";
+    document.getElementById("cineBarBot").style.height = barH + "px";
+
     if (cutIdx >= finaleStartCut) {
       activeIdx = 0;
       sceneMode = 3;
@@ -1739,8 +1945,10 @@
         ? lerp(1.48, 1.72, easeInOut(u))
         : lerp(1.06, 1.22, easeInOut(u)) + (inTr ? (1.0 - trP) * 0.08 : 0);
       const zoom = baseZoom * springMul;
-      const slideShiftX = inTr && cutIdx > 1 ? lerp(dir * 160, 0, trP) : 0;
-      const floatY = Math.sin(t * 1.45) * 10;
+      const archShiftX = (layoutArch === "split_magazine" && cutIdx >= 2 && !inFinale) ? -145 : 0;
+      const slideShiftX = (inTr && cutIdx > 1 ? lerp(dir * 160, 0, trP) : 0) + archShiftX;
+      const fullBleedShiftY = inFinale ? lerp(46, -24, finP) : (layoutArch === "apple_takeover" ? 68 : 42);
+      const floatY = Math.sin(t * 1.45) * 10 + fullBleedShiftY;
 
       // Cross-dissolve smooth outgoing item during transition
       if (inTr && prevItem !== activeItem) {
@@ -1758,18 +1966,21 @@
         });
       }
 
+      const archScaleMul = layoutArch === "apple_takeover" && !inFinale ? 1.12 : (inFinale ? lerp(1.06, 0.96, finP) : 1.05);
+      const focalPt = (JOB && JOB.focalPoint) ? JOB.focalPoint : { x: 0.5, y: 0.44 };
       activeRect = drawSubjectItem(activeItem, {
         t,
         opacity: inTr && prevItem !== activeItem ? trP : 1.0,
         orbitX,
         orbitY,
         zoom,
-        macroX: isMacroShot ? (dir > 0 ? 0.55 : 0.45) : 0.5,
-        macroY: isMacroShot ? 0.38 : 0.5,
+        macroX: isMacroShot ? focalPt.x : 0.5,
+        macroY: isMacroShot ? focalPt.y : 0.5,
         blur: rackBlur,
         chromatic,
         shiftX: slideShiftX,
         shiftY: floatY,
+        scaleMul: archScaleMul,
         accentRgb,
         highlightRgb,
       });
@@ -1786,8 +1997,11 @@
       }
     }
 
-    // Foreground bokeh depth orbs & spotlight dust motes
-    renderForegroundBokeh(t, th.highlight || "#fde047", th.accent || "#ff7900", flareStrength);
+    // Foreground bokeh depth orbs + Optical Macro Loupe / Split Magazine overlays
+    const secondaryItem = items.length >= 2 ? items[(activeIdx + 1) % items.length] : activeItem;
+    const effFlare = layoutArch === "anamorphic_film" ? Math.max(flareStrength, 0.28 + beatPulse * 0.35) : flareStrength;
+    renderForegroundBokeh(t, th.highlight || "#fde047", th.accent || "#ff7900", effFlare);
+    drawArchOverlaysOnFg(t, activeItem, secondaryItem, activeRect, layoutArch, cutIdx, inFinale, activeItem.dominantHex || th.accent || "#ff7900", th.highlight || "#fde047");
 
     // Anamorphic horizontal light flare streak on cuts
     const flareEl = document.getElementById("anamorphicFlare");
@@ -1963,6 +2177,39 @@
       updateKineticCaption(phrase, activeWordIdx);
     } else {
       document.getElementById("kineticPop").style.display = "none";
+    }
+
+    // Show Gemini Vision laser callouts during macro_hud_loupe (staggered per cut)
+    const calloutLayer = document.getElementById("visionCalloutLayer");
+    if (calloutLayer) {
+      calloutLayer.style.display = (layoutArch === "macro_hud_loupe" && t >= 1.65 && !inFinale) ? "block" : "none";
+      for (let ci = 0; ci < 3; ci++) {
+        const cpEl = document.getElementById(`visionCallout${ci}`);
+        if (cpEl) {
+          const showP = clamp((t - (1.8 + ci * 1.1)) / 0.35);
+          cpEl.style.opacity = showP.toFixed(2);
+          cpEl.style.transform = `translateY(${lerp(18, 0, easeOutQuart(showP)).toFixed(1)}px)`;
+        }
+      }
+    }
+
+    // Keep #offerBurstBadge & #bottomPanel hidden during full-bleed Acts 1-2; reveal dynamically for Finale CTA
+    const burstBadgeEl = document.getElementById("offerBurstBadge");
+    if (burstBadgeEl) {
+      const showBurst = inFinale || (layoutArch !== "apple_takeover" && layoutArch !== "anamorphic_film" && cutIdx === 1 && t >= 1.65);
+      burstBadgeEl.style.opacity = showBurst ? (inFinale ? finP.toFixed(2) : "1") : "0";
+    }
+    const botPanel = document.getElementById("bottomPanel");
+    if (botPanel) {
+      botPanel.style.opacity = finP.toFixed(3);
+      botPanel.style.transform = `translateY(${lerp(82, 0, finP).toFixed(1)}px)`;
+    }
+    const kineticEl = document.getElementById("kineticPop");
+    if (kineticEl) {
+      const kBottom = layoutArch === "anamorphic_film"
+        ? Math.round(lerp(205, 365, finP))
+        : Math.round(lerp(148, 365, finP));
+      kineticEl.style.bottom = kBottom + "px";
     }
 
     const pPrice = Number(displayItem.price) || Number(hero.price) || 0;

@@ -628,6 +628,24 @@ async function runOfflineMatrix(audioMixer, reels, youtubeSocial, trendingAudio)
     { dryRun: false, captionStyle: "glass_karaoke" },
   ]);
   check("selectRandomCaptionStyle avoids recent 2 styles", pickedCapStyle !== "viral_pop" && pickedCapStyle !== "glass_karaoke");
+
+  const pickedArch = reels.selectRandomLayoutArchitecture([
+    { dryRun: false, layoutArch: "apple_takeover" },
+    { dryRun: false, layoutArch: "anamorphic_film" },
+  ]);
+  check("selectRandomLayoutArchitecture avoids recent 2 architectures", pickedArch === "macro_hud_loupe" || pickedArch === "split_magazine");
+
+  const visionCallouts = reels.extractSmartFeatureCallouts(
+    { id: "c1", candidateKey: "hd:c1", kind: "product", shop: "hot_deals", title: "Bridal Necklace", category: "Jewellery", price: 399, imageUrl: "", linkUrl: "" },
+    { featureCallouts: ["24K GOLD FINISH", "PEARL DROPS", "BRIDAL LOCK"], spokenCategory: "Jewellery" }
+  );
+  checkEqual("extractSmartFeatureCallouts preserves Vision feature tags", visionCallouts.join("|"), "24K GOLD FINISH|PEARL DROPS|BRIDAL LOCK");
+
+  const fallbackCallouts = reels.extractSmartFeatureCallouts(
+    { id: "c2", candidateKey: "hd:c2", kind: "product", shop: "hot_deals", title: "LED Star", category: "Festive", price: 199, imageUrl: "", linkUrl: "" },
+    null
+  );
+  checkEqual("extractSmartFeatureCallouts generates 3 clean fallback callouts", fallbackCallouts.length, 3);
 }
 
 async function runLiveMatrix(audioMixer, reels) {

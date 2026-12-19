@@ -37,6 +37,8 @@ export interface ReelVisionAnalysis {
   visualDetails?: string;
   printedOfferPrice?: number;
   spokenCategory?: string;
+  featureCallouts?: string[];
+  focalPoint?: { x: number; y: number };
 }
 
 const STORE_PHONE_SPEECH = "97876 08569";
@@ -75,7 +77,7 @@ export async function analyzeReelImageWithGeminiVision(
       "Identify strictly what is visually present in the image (do NOT guess unseen items or invent prices).",
       hintBlock,
       "Return valid JSON ONLY with these keys:",
-      '{ "visualProductName": "concise exact product name visible in image", "visualDetails": "1 short factual sentence describing items/colors/features visible (max 20 words)", "printedOfferPrice": number or null (if a selling/offer price is clearly printed on the image, NOT MRP; else null), "spokenCategory": "short category like Electronics, Jewellery, Gift, Home Care, Fashion" }',
+      '{ "visualProductName": "concise exact product name visible in image", "visualDetails": "1 short factual sentence describing items/colors/features visible (max 20 words)", "printedOfferPrice": number or null (if a selling/offer price is clearly printed on the image, NOT MRP; else null), "spokenCategory": "short category like Electronics, Jewellery, Gift, Home Care, Fashion", "featureCallouts": ["2-3 word visible trait 1", "2-3 word visible trait 2", "2-3 word visible trait 3"], "focalPoint": { "x": 0.5, "y": 0.44 } }',
     ]
       .filter(Boolean)
       .join("\n");
@@ -100,7 +102,7 @@ export async function analyzeReelImageWithGeminiVision(
           ],
           generationConfig: {
             temperature: 0.1,
-            maxOutputTokens: 220,
+            maxOutputTokens: 280,
             responseMimeType: "application/json",
           },
         }),
@@ -118,11 +120,28 @@ export async function analyzeReelImageWithGeminiVision(
       visualDetails?: unknown;
       printedOfferPrice?: unknown;
       spokenCategory?: unknown;
+      featureCallouts?: unknown;
+      focalPoint?: { x?: unknown; y?: unknown } | null;
     };
     const priceNum = Number(parsed.printedOfferPrice);
     const printedOfferPrice =
       Number.isFinite(priceNum) && priceNum > 0 && priceNum < 500000
         ? Math.round(priceNum)
+        : undefined;
+    const callouts = Array.isArray(parsed.featureCallouts)
+      ? parsed.featureCallouts
+          .map((c) => (typeof c === "string" ? c.trim().toUpperCase().slice(0, 24) : ""))
+          .filter((c) => c.length >= 2)
+          .slice(0, 3)
+      : undefined;
+    const fx = Number(parsed.focalPoint?.x);
+    const fy = Number(parsed.focalPoint?.y);
+    const focalPoint =
+      Number.isFinite(fx) && Number.isFinite(fy)
+        ? {
+            x: Number(Math.min(0.78, Math.max(0.22, fx)).toFixed(2)),
+            y: Number(Math.min(0.78, Math.max(0.22, fy)).toFixed(2)),
+          }
         : undefined;
     return {
       visualProductName:
@@ -138,6 +157,8 @@ export async function analyzeReelImageWithGeminiVision(
         typeof parsed.spokenCategory === "string" && parsed.spokenCategory.trim()
           ? parsed.spokenCategory.trim().slice(0, 40)
           : undefined,
+      featureCallouts: callouts && callouts.length > 0 ? callouts : undefined,
+      focalPoint,
     };
   } catch {
     return null;

@@ -764,6 +764,7 @@ async function main() {
       themeId: job.theme.id,
       skillId: job.skill.id,
       skillName: job.skill.name,
+      layoutArch: job.layoutArch,
       captionStyle: job.captionStyle,
       logoVariant: job.skill.logoVariantResolved,
       renderEngine: "path_a_worker",

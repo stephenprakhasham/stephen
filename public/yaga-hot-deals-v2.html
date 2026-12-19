@@ -5250,8 +5250,13 @@ function renderReelsHistory(list){
       ? liveYtAccs.map(a=>`<a href="${esc(a.permalink || ("https://www.youtube.com/shorts/" + a.id))}" target="_blank" rel="noopener" style="color:#dc2626">▶ YT (${esc(a.channelHandle || a.channelTitle || "Short")})</a>`).join("")
       : (item.youtube && item.youtube.permalink ? `<a href="${esc(item.youtube.permalink)}" target="_blank" rel="noopener" style="color:#dc2626">▶ YT Short</a>` : "");
     const waCount = (item.whatsapp && typeof item.whatsapp.sentCount === "number") ? item.whatsapp.sentCount : 0;
+    const styleBadges = [item.layoutArch, item.captionStyle, item.skillId]
+      .filter(Boolean)
+      .map(t=>`<span style="display:inline-block;padding:1px 7px;border-radius:999px;background:#eef2ff;color:#4338ca;border:1px solid #c7d2fe;font-size:10.5px;font-weight:700">${esc(String(t).replace(/_/g," "))}</span>`)
+      .join(" ");
     return `<div class="reel-history-row">` +
       `<div><b>${esc(item.title||"")}</b> <span style="color:#6f6b70">(${esc(item.category||"")}) · ${esc(waTime(item.createdAt))}</span>` +
+      (styleBadges ? `<div style="margin-top:4px;display:flex;gap:5px;flex-wrap:wrap">${styleBadges}</div>` : "") +
       `<div style="margin-top:4px;font-size:12px;color:#374151">IG: ${esc(igText)} · FB: ${esc(fbText)} · YT: ${esc(ytText)} · WA Sent: ${waCount}</div></div>` +
       `<div style="display:flex;gap:10px;align-items:center;font-size:12.5px;font-weight:700;flex-wrap:wrap">` +
         (item.videoUrl ? `<a href="${esc(item.videoUrl)}" target="_blank" rel="noopener" style="color:#2563eb">▶ MP4</a>` : "") +

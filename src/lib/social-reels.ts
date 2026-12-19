@@ -76,6 +76,11 @@ export type ReelCaptionStyleId =
   | "neon_impact"
   | "editorial_luxe"
   | "headline_card";
+export type ReelLayoutArchitecture =
+  | "apple_takeover"
+  | "anamorphic_film"
+  | "macro_hud_loupe"
+  | "split_magazine";
 
 export interface TimedCaptionSegment {
   startSec: number;
@@ -178,6 +183,8 @@ export interface PreparedReel {
   themeId?: string;
   skillId?: Exclude<VideoEditingSkillId, "auto" | "random">;
   skillName?: string;
+  layoutArch?: ReelLayoutArchitecture;
+  captionStyle?: ReelCaptionStyleId;
   logoVariant?: Exclude<BrandLogoVariant, "auto">;
   renderEngine?: "path_a_worker" | "cloudinary";
   voiceScript?: string;
@@ -247,6 +254,7 @@ export interface ReelHistoryEntry {
   durationSec?: number;
   themeId?: string;
   skillId?: Exclude<VideoEditingSkillId, "auto">;
+  layoutArch?: ReelLayoutArchitecture;
   captionStyle?: ReelCaptionStyleId;
   songPublicId?: string;
   songTitle?: string;
@@ -2391,6 +2399,8 @@ export async function runDailyReelsPipeline(
     durationSec: prepared.durationSec,
     themeId: prepared.themeId,
     skillId: prepared.skillId,
+    layoutArch: prepared.layoutArch,
+    captionStyle: prepared.captionStyle,
     songPublicId: prepared.songPublicId,
     songTitle: prepared.songTitle,
     keyframeSheetUrl: prepared.keyframeSheetUrl,
@@ -2591,6 +2601,9 @@ export interface StudioRenderJob {
   captionBeats?: string[];
   timedCaptions?: TimedCaptionSegment[];
   captionStyle?: ReelCaptionStyleId;
+  layoutArch?: ReelLayoutArchitecture;
+  featureCallouts?: string[];
+  focalPoint?: { x: number; y: number };
   voiceDurationSec?: number;
   customHookLine?: string;
   editOverrideId?: string;
@@ -2604,6 +2617,48 @@ const REEL_CAPTION_STYLES: ReelCaptionStyleId[] = [
   "editorial_luxe",
   "headline_card",
 ];
+
+const REEL_LAYOUT_ARCHITECTURES: ReelLayoutArchitecture[] = [
+  "apple_takeover",
+  "anamorphic_film",
+  "macro_hud_loupe",
+  "split_magazine",
+];
+
+/**
+ * Picks one of 4 distinct visual architectures per Reel (avoiding the most recent 2)
+ * so every Reel breaks away from the static single-template look automatically.
+ */
+export function selectRandomLayoutArchitecture(
+  history: Array<{ dryRun?: boolean; layoutArch?: ReelLayoutArchitecture }> = []
+): ReelLayoutArchitecture {
+  const recent = new Set(
+    history
+      .filter((h) => !h.dryRun && h.layoutArch)
+      .slice(0, 2)
+      .map((h) => h.layoutArch as ReelLayoutArchitecture)
+  );
+  const pool = REEL_LAYOUT_ARCHITECTURES.filter((id) => !recent.has(id));
+  const candidates = pool.length > 0 ? pool : REEL_LAYOUT_ARCHITECTURES;
+  return candidates[Math.floor(Math.random() * candidates.length)] || "apple_takeover";
+}
+
+/**
+ * Extracts 3 concise punchy callout tags from Gemini Vision analysis (or product
+ * metadata fallback) for laser-callout HUDs & architectural motion frames.
+ */
+export function extractSmartFeatureCallouts(
+  candidate: ReelCandidate,
+  vision?: { featureCallouts?: string[]; visualDetails?: string; spokenCategory?: string } | null
+): string[] {
+  if (vision?.featureCallouts && vision.featureCallouts.length > 0) {
+    return vision.featureCallouts.slice(0, 3);
+  }
+  const cat = (vision?.spokenCategory || candidate.category || "Studio Deal").toUpperCase().slice(0, 18);
+  const priceTag = candidate.price ? `ONLY ₹${candidate.price}` : "DIRECT OFFER";
+  const codTag = candidate.shop === "wholesale" ? "BULK B2B RATE" : "100% CASH DELIVERY";
+  return [cat, priceTag, codTag];
+}
 
 /**
  * Randomly chooses an eye-catching bottom caption & typography style per Reel
@@ -2944,6 +2999,9 @@ export async function buildStudioRenderJob(
   ].filter(Boolean);
 
   const captionStyle = selectRandomCaptionStyle(history);
+  const layoutArch = selectRandomLayoutArchitecture(history);
+  const featureCallouts = extractSmartFeatureCallouts(candidate, vision);
+  const focalPoint = vision?.focalPoint || { x: 0.5, y: 0.44 };
   const voiceActuallyActive = voiceEnabled && Boolean(voiceAudioBase64 || dryRun);
   const timedCaptions = buildTimedVoiceCaptions({
     spokenScript: voiceActuallyActive ? voiceSpokenText : "",
@@ -2978,6 +3036,9 @@ export async function buildStudioRenderJob(
       captionBeats,
       timedCaptions,
       captionStyle,
+      layoutArch,
+      featureCallouts,
+      focalPoint,
       customHookLine: editOverride?.customHookLine?.trim() || undefined,
       editOverrideId: editOverride?.id || undefined,
       effectSeed: Math.floor(Math.random() * 1_000_000),
