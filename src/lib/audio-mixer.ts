@@ -257,15 +257,22 @@ export async function generateRichTamilReelScript(
         signal: AbortSignal.timeout(9000),
         body: JSON.stringify({
           contents: [{ role: "user", parts: [{ text: prompt }] }],
-          generationConfig: { temperature: 0.4, maxOutputTokens: 700 },
+          generationConfig: {
+            temperature: 0.4,
+            maxOutputTokens: 1600,
+          },
         }),
       }
     );
     if (!res.ok) return buildNativeTamilReelScript(hero, highlights);
     const data = (await res.json()) as {
-      candidates?: Array<{ content?: { parts?: Array<{ text?: string }> } }>;
+      candidates?: Array<{ content?: { parts?: Array<{ text?: string; thought?: boolean }> } }>;
     };
-    const text = data.candidates?.[0]?.content?.parts?.[0]?.text?.trim();
+    const text = (data.candidates?.[0]?.content?.parts || [])
+      .filter((p) => !p.thought && typeof p.text === "string")
+      .map((p) => p.text!)
+      .join("")
+      .trim();
     if (!text || text.length < 20) return buildNativeTamilReelScript(hero, highlights);
     if (/MRP|செந்துறை|sendurai/i.test(text)) return buildNativeTamilReelScript(hero, highlights);
     if (!hero.price && /\b\d{2,5}\s*(?:ரூபாய்|rs|rupees)/i.test(text)) {
@@ -524,15 +531,22 @@ export async function generatePromoVoiceScript(
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           contents: [{ role: "user", parts: [{ text: prompt }] }],
-          generationConfig: { temperature: 0.5, maxOutputTokens: 700 },
+          generationConfig: {
+            temperature: 0.5,
+            maxOutputTokens: 1600,
+          },
         }),
       }
     );
     if (!res.ok) return buildFallbackVoiceScript(hero, highlights);
     const data = (await res.json()) as {
-      candidates?: Array<{ content?: { parts?: Array<{ text?: string }> } }>;
+      candidates?: Array<{ content?: { parts?: Array<{ text?: string; thought?: boolean }> } }>;
     };
-    const text = data.candidates?.[0]?.content?.parts?.[0]?.text?.trim();
+    const text = (data.candidates?.[0]?.content?.parts || [])
+      .filter((p) => !p.thought && typeof p.text === "string")
+      .map((p) => p.text!)
+      .join("")
+      .trim();
     return text && text.length > 20 ? text : buildFallbackVoiceScript(hero, highlights);
   } catch {
     return buildFallbackVoiceScript(hero, highlights);
@@ -1562,12 +1576,19 @@ export async function synthesizeReelVoiceoverFitted(options: {
   const maxAttempts = Math.max(1, Math.min(4, Number(options.maxAttempts) || 3));
   const targetSec = reelSec * minFill;
 
-  const baseScript = String(options.script || "");
-  const baseTamil = String(options.tamilScript || "");
-  let script = baseScript;
-  let tamilScript = baseTamil;
+  const baseScript = String(options.script || "").trim();
+  const baseTamilRaw = String(options.tamilScript || baseScript).trim();
+  const targetStartWords = Math.round(reelVoiceWordBudget(reelSec) * 0.92);
+  let script =
+    countSpokenWords(baseScript) < targetStartWords
+      ? extendReelVoiceScriptToWords(baseScript, targetStartWords)
+      : baseScript;
+  let tamilScript =
+    countSpokenWords(baseTamilRaw) < targetStartWords
+      ? extendReelVoiceScriptToWords(baseTamilRaw, targetStartWords)
+      : baseTamilRaw;
   let best: ReelVoiceoverFitResult | null = null;
-  let extended = false;
+  let extended = tamilScript !== baseTamilRaw || script !== baseScript;
 
   // Score prefers audio that covers the reel without overrunning it; a 50s
   // track on a 31s reel is as wrong as a 16s one.
@@ -1599,23 +1620,21 @@ export async function synthesizeReelVoiceoverFitted(options: {
     if (!best || score(result) < score(best)) best = result;
     if (measuredSec >= targetSec && measuredSec <= reelSec) return best;
 
-    // Retarget by OBSERVED pace, not a fixed words-per-second constant, and
-    // move in BOTH directions. Extension alone could never fix an overrun: a
-    // real 95-word Gemini script measured 33.7s on a 31s reel.
-    const wordsNow = countSpokenWords(script);
+    // Retarget by OBSERVED pace against the script actually spoken (`tamilScript` when present),
+    // trimming or extending from the current string rather than snapping back to short base text.
+    const activeSpoken = tamilScript || script;
+    const wordsNow = countSpokenWords(activeSpoken);
     if (wordsNow > 0 && measuredSec > 0 && attempt < maxAttempts) {
       const scaled = Math.round((wordsNow * targetSec) / measuredSec);
-      const baseWords = countSpokenWords(baseTamil || baseScript);
+      const minFloorWords = Math.min(wordsNow, Math.max(25, countSpokenWords(baseTamilRaw) + 5));
       if (measuredSec > reelSec) {
-        // Too long: shrink toward the target, never below a usable script.
-        const nextWords = Math.max(baseWords + 5, Math.min(scaled, wordsNow - 1));
-        script = trimReelVoiceScriptToWords(baseScript, nextWords);
-        tamilScript = trimReelVoiceScriptToWords(baseTamil || baseScript, nextWords);
+        const nextWords = Math.max(minFloorWords, Math.min(scaled, wordsNow - 2));
+        script = trimReelVoiceScriptToWords(script || activeSpoken, nextWords);
+        tamilScript = trimReelVoiceScriptToWords(tamilScript || activeSpoken, nextWords);
       } else {
-        // Too short: pad only up to the target, never beyond it.
-        const nextWords = Math.max(baseWords + 5, Math.min(scaled, wordsNow * 3));
-        script = extendReelVoiceScriptToWords(baseScript, nextWords);
-        tamilScript = extendReelVoiceScriptToWords(baseTamil || baseScript, nextWords);
+        const nextWords = Math.max(wordsNow + 6, Math.min(scaled, wordsNow * 3));
+        script = extendReelVoiceScriptToWords(script || activeSpoken, nextWords);
+        tamilScript = extendReelVoiceScriptToWords(tamilScript || activeSpoken, nextWords);
       }
       extended = true;
     }

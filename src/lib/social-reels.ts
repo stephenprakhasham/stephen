@@ -130,6 +130,8 @@ export interface PreparedReel {
   voiceScript?: string;
   voiceEnabled?: boolean;
   voiceName?: string;
+  voiceEngineUsed?: string;
+  voiceDurationSec?: number;
   voiceGender?: "male" | "female";
   customQueueId?: string;
   stitched?: boolean;
@@ -1160,28 +1162,29 @@ export async function prepareDailyReel(
 
   const skipAiAudio = dryRun && !renderVideo;
 
-  // Phase A: Generate caption + voice script + upload 5 zoom cards + 3 Act HUD SVGs in parallel
-  const [caption, voiceScript, hudUploads, cardUploads] = await Promise.all([
+  const heroScriptSummary = {
+    title: candidate.title,
+    category: candidate.category,
+    price: candidate.price,
+    mrp: candidate.mrp,
+    shop: candidate.shop,
+  };
+  const extraHighlights = showcase.slice(1).map((item) => ({
+    title: item.title,
+    category: item.category,
+    price: item.price,
+    mrp: item.mrp,
+    shop: item.shop,
+  }));
+
+  // Phase A: Generate caption + 30s Tamil & Tanglish voice scripts + upload 5 zoom cards + 3 Act HUD SVGs in parallel
+  const [caption, voiceScript, richTamilScript, hudUploads, cardUploads] = await Promise.all([
     generateReelCaption(candidate, skipAiAudio),
     voiceEnabled
-      ? generatePromoVoiceScript(
-          {
-            title: candidate.title,
-            category: candidate.category,
-            price: candidate.price,
-            mrp: candidate.mrp,
-            shop: candidate.shop,
-          },
-          showcase.slice(1).map((item) => ({
-            title: item.title,
-            category: item.category,
-            price: item.price,
-            mrp: item.mrp,
-            shop: item.shop,
-          })),
-          skipAiAudio,
-          totalSec
-        )
+      ? generatePromoVoiceScript(heroScriptSummary, extraHighlights, skipAiAudio, totalSec)
+      : Promise.resolve(""),
+    voiceEnabled
+      ? generateRichTamilReelScript(heroScriptSummary, extraHighlights, skipAiAudio, totalSec)
       : Promise.resolve(""),
     Promise.all(
       ([0, 1, 2] as const).map(async (actIndex) => {
@@ -1232,30 +1235,15 @@ export async function prepareDailyReel(
       : (imgRes.publicId as string)
   );
 
-  // Synthesize AI Voiceover (Gemini TTS -> unlimited Chennai Tamil Neural fallback -> GTTS)
+  // Synthesize AI Voiceover (Google Chirp 3 HD -> Gemini TTS -> Edge Neural -> GTTS)
   const tamilVoiceScript =
-    voiceEnabled && voiceScript
-      ? buildNativeTamilReelScript(
-          {
-            title: candidate.title,
-            category: candidate.category,
-            price: candidate.price,
-            mrp: candidate.mrp,
-            shop: candidate.shop,
-          },
-          showcase.slice(1).map((item) => ({
-            title: item.title,
-            category: item.category,
-            price: item.price,
-            mrp: item.mrp,
-            shop: item.shop,
-          }))
-        )
+    voiceEnabled && (richTamilScript || voiceScript)
+      ? richTamilScript || buildNativeTamilReelScript(heroScriptSummary, extraHighlights)
       : "";
   const voiceFit =
-    voiceEnabled && voiceScript && !skipCloudinary && !skipAiAudio
+    voiceEnabled && (tamilVoiceScript || voiceScript) && !skipCloudinary && !skipAiAudio
       ? await synthesizeReelVoiceoverFitted({
-          script: voiceScript,
+          script: voiceScript || tamilVoiceScript,
           tamilScript: tamilVoiceScript,
           voiceName,
           durationSec: totalSec,
@@ -1364,9 +1352,11 @@ export async function prepareDailyReel(
     skillName: skill.name,
     logoVariant: skill.logoVariantResolved,
     renderEngine: "cloudinary",
-    voiceScript: voiceScript || undefined,
+    voiceScript: voiceAudio?.spokenScript || tamilVoiceScript || voiceScript || undefined,
     voiceEnabled: Boolean(voiceAudio || (skipCloudinary && voiceEnabled)),
     voiceName: voiceAudio?.voiceUsed || voiceName,
+    voiceEngineUsed: voiceAudio?.engine,
+    voiceDurationSec: voiceFit ? Number(voiceFit.measuredSec.toFixed(1)) : undefined,
     voiceGender: voiceAudio?.voiceGender || resolvedVoice.voiceGender,
     stitched: false,
     preparedAt: Date.now(),

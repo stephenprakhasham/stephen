@@ -4940,7 +4940,10 @@ async function runReelsAdminNow(dryRun){
         return;
       }
       const p = stitchData.prepared;
-      showReelsNotice(`30s+ Dry-Run Ready (${p.durationSec || 31}s · ${p.themeId || "royal_gold"}${p.voiceEnabled ? " · Voice: " + formSettings.voiceName : " · Voice Off"})! Watch with sound below.`);
+      const vBadge = p.voiceEnabled
+        ? " · Voice: " + (p.voiceName || formSettings.voiceName) + (p.voiceEngineUsed ? " [" + p.voiceEngineUsed + (p.voiceDurationSec ? " · " + p.voiceDurationSec + "s" : "") + "]" : "")
+        : " · Voice Off";
+      showReelsNotice(`30s+ Dry-Run Ready (${p.durationSec || 31}s · ${p.themeId || "royal_gold"}${vBadge})! Watch with sound below.`);
       renderReelsPreview(p.candidate, p.caption, p.videoUrl, p.voiceScript);
       return;
     }
