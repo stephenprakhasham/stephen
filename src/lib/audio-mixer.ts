@@ -1473,6 +1473,24 @@ export interface ReelVoiceoverFitResult {
   extended: boolean;
 }
 
+/** Cycles distinct fill lines until the script reaches a target word count. */
+export function extendReelVoiceScriptToWords(
+  script: string,
+  targetWords: number
+): string {
+  const base = String(script || "").trim();
+  if (!base) return base;
+  const target = Math.max(countSpokenWords(base), Math.round(targetWords));
+  let out = base;
+  for (let pass = 0; pass < 12 && countSpokenWords(out) < target; pass++) {
+    for (const line of REEL_VOICE_FILL_LINES) {
+      if (countSpokenWords(out) >= target) break;
+      out = `${out} ${line}`;
+    }
+  }
+  return out;
+}
+
 /**
  * Synthesizes the voiceover, then MEASURES the produced audio and extends the
  * script until speech covers the reel. This is the fix for voice stopping at
@@ -1496,10 +1514,21 @@ export async function synthesizeReelVoiceoverFitted(options: {
   const maxAttempts = Math.max(1, Math.min(4, Number(options.maxAttempts) || 3));
   const targetSec = reelSec * minFill;
 
-  let script = String(options.script || "");
-  let tamilScript = String(options.tamilScript || "");
+  const baseScript = String(options.script || "");
+  const baseTamil = String(options.tamilScript || "");
+  let script = baseScript;
+  let tamilScript = baseTamil;
   let best: ReelVoiceoverFitResult | null = null;
   let extended = false;
+
+  // Score prefers audio that covers the reel without overrunning it; a 50s
+  // track on a 31s reel is as wrong as a 16s one.
+  const score = (result: ReelVoiceoverFitResult) => {
+    const over = result.measuredSec - result.reelSec;
+    if (over > 0) return 1000 + over; // overrun: always worse than any fit
+    if (result.measuredSec >= targetSec) return result.reelSec - result.measuredSec;
+    return 2000 + (targetSec - result.measuredSec); // underfill: worst
+  };
 
   for (let attempt = 1; attempt <= maxAttempts; attempt++) {
     const audio = await synthesizeReelVoiceoverAudio({
@@ -1519,13 +1548,23 @@ export async function synthesizeReelVoiceoverFitted(options: {
       attempts: attempt,
       extended,
     };
-    if (!best || result.measuredSec > best.measuredSec) best = result;
-    if (measuredSec >= targetSec) return best;
+    if (!best || score(result) < score(best)) best = result;
+    if (measuredSec >= targetSec && measuredSec <= reelSec) return best;
 
-    // Extend both scripts and re-synthesize; pass count is behaviour-neutral.
-    script = extendReelVoiceScript(script, reelSec);
-    tamilScript = extendReelVoiceScript(tamilScript || script, reelSec);
-    extended = true;
+    // Retarget by OBSERVED pace, not a fixed words-per-second constant. Tamil
+    // speech slows as the script grows (47 words -> 2.94 wps, 97 -> 1.92), so a
+    // flat budget overshoots to ~50s. This converges in one retry.
+    const wordsNow = countSpokenWords(script);
+    if (wordsNow > 0 && measuredSec > 0 && attempt < maxAttempts) {
+      const scaled = Math.round((wordsNow * targetSec) / measuredSec);
+      const nextWords = Math.max(
+        countSpokenWords(baseTamil || baseScript) + 5,
+        Math.min(scaled, wordsNow * 3)
+      );
+      script = extendReelVoiceScriptToWords(baseScript, nextWords);
+      tamilScript = extendReelVoiceScriptToWords(baseTamil || baseScript, nextWords);
+      extended = true;
+    }
   }
 
   return best;
