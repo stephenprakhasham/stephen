@@ -309,7 +309,107 @@ export function buildReelVoiceBeatScaffold(durationSec?: number): string {
   ].join("\n");
 }
 
-/** Counts spoken words, ignoring stray punctuation-only tokens. */
+/** Exact duration of raw mono 16-bit PCM. */
+export function pcmDurationSec(pcm: Buffer, sampleRate = 24000): number {
+  if (!pcm || !pcm.length) return 0;
+  return pcm.length / (sampleRate * 2);
+}
+
+/**
+ * Measures MP3 duration by walking frame headers. Needed because word-count
+ * estimates cannot be trusted: a 47-word script measured ~16s of real speech
+ * against a 31s reel, leaving 15s of dead air.
+ */
+export function mp3DurationSec(buf: Buffer): number {
+  if (!buf || buf.length < 4) return 0;
+  let i = 0;
+  if (buf.length > 10 && buf.toString("ascii", 0, 3) === "ID3") {
+    const size =
+      ((buf[6] & 0x7f) << 21) |
+      ((buf[7] & 0x7f) << 14) |
+      ((buf[8] & 0x7f) << 7) |
+      (buf[9] & 0x7f);
+    i = 10 + size;
+  }
+  const BR_V1L3 = [0, 32, 40, 48, 56, 64, 80, 96, 112, 128, 160, 192, 224, 256, 320, 0];
+  const BR_V2L3 = [0, 8, 16, 24, 32, 40, 48, 56, 64, 80, 96, 112, 128, 144, 160, 0];
+  const SR: Record<number, number[]> = {
+    3: [44100, 48000, 32000, 0],
+    2: [22050, 24000, 16000, 0],
+    0: [11025, 12000, 8000, 0],
+  };
+  let total = 0;
+  let guard = 0;
+  while (i + 4 <= buf.length && guard++ < 300000) {
+    if (buf[i] !== 0xff || (buf[i + 1] & 0xe0) !== 0xe0) {
+      i++;
+      continue;
+    }
+    const verBits = (buf[i + 1] >> 3) & 0x3;
+    const layerBits = (buf[i + 1] >> 1) & 0x3;
+    const brIdx = (buf[i + 2] >> 4) & 0xf;
+    const srIdx = (buf[i + 2] >> 2) & 0x3;
+    const pad = (buf[i + 2] >> 1) & 0x1;
+    if (layerBits !== 1 || brIdx === 0 || brIdx === 15 || srIdx === 3) {
+      i++;
+      continue;
+    }
+    const isV1 = verBits === 3;
+    const sampleRate = SR[verBits]?.[srIdx] || 0;
+    if (!sampleRate) {
+      i++;
+      continue;
+    }
+    const bitrate = (isV1 ? BR_V1L3 : BR_V2L3)[brIdx] * 1000;
+    const samplesPerFrame = isV1 ? 1152 : 576;
+    const frameLen = Math.floor(((samplesPerFrame / 8) * bitrate) / sampleRate) + pad;
+    if (frameLen <= 0) {
+      i++;
+      continue;
+    }
+    total += samplesPerFrame / sampleRate;
+    i += frameLen;
+  }
+  return total;
+}
+
+/** Duration of a synthesized voice buffer in either supported format. */
+export function voiceBufferDurationSec(
+  buffer: Buffer,
+  format: "pcm24k" | "mp3"
+): number {
+  return format === "mp3" ? mp3DurationSec(buffer) : pcmDurationSec(buffer, 24000);
+}
+
+/**
+ * Lines appended when measured speech falls short of the reel length. Distinct
+ * copy rather than a repeated CTA, so the fill does not sound like a glitch.
+ */
+const REEL_VOICE_FILL_LINES = [
+  `ஸ்டாக் முடியறதுக்குள்ள ரெடி ஸ்டாக்கில் இருக்கு!`,
+  `கேஷ் ஆன் டெலிவரி வசதி இருக்கு!`,
+  `இந்த ஆஃபர் நீண்ட நாள் இருக்காது!`,
+  `நல்ல குவாலிட்டி, நல்ல விலை!`,
+  `வாட்ஸ்அப் ${STORE_PHONE_SPEECH}-ல உடனே ஆர்டர் பண்ணுங்க!`,
+];
+
+/** Cycles distinct fill lines until the word budget is reached. */
+export function extendReelVoiceScript(script: string, durationSec?: number): string {
+  const base = String(script || "").trim();
+  if (!base) return base;
+  const budget = reelVoiceWordBudget(durationSec);
+  if (countSpokenWords(base) >= budget) return base;
+  let out = base;
+  for (let pass = 0; pass < 10 && countSpokenWords(out) < budget; pass++) {
+    for (const line of REEL_VOICE_FILL_LINES) {
+      if (countSpokenWords(out) >= budget) break;
+      out = `${out} ${line}`;
+    }
+  }
+  return out;
+}
+
+
 export function countSpokenWords(script: string): number {
   return String(script || "")
     .replace(/[।,.!?;:—–]/g, " ")
@@ -1361,6 +1461,74 @@ export async function synthesizeReelVoiceoverAudio(options: {
   }
 
   return null;
+}
+
+/** Result of a fitted synthesis, including how much of the reel is actually covered. */
+export interface ReelVoiceoverFitResult {
+  audio: ReelVoiceoverResult;
+  measuredSec: number;
+  reelSec: number;
+  fillRatio: number;
+  attempts: number;
+  extended: boolean;
+}
+
+/**
+ * Synthesizes the voiceover, then MEASURES the produced audio and extends the
+ * script until speech covers the reel. This is the fix for voice stopping at
+ * ~16s of a 31s reel: word-count estimates are unreliable across TTS engines,
+ * so the only trustworthy signal is the decoded duration of the returned buffer.
+ */
+export async function synthesizeReelVoiceoverFitted(options: {
+  script: string;
+  tamilScript?: string;
+  voiceName?: ReelVoiceName;
+  durationSec?: number;
+  dryRun?: boolean;
+  minFillRatio?: number;
+  maxAttempts?: number;
+}): Promise<ReelVoiceoverFitResult | null> {
+  const reelSec =
+    Number.isFinite(Number(options.durationSec)) && Number(options.durationSec) >= 10
+      ? Number(options.durationSec)
+      : 31;
+  const minFill = Number(options.minFillRatio) || REEL_VOICE_MIN_FILL_RATIO;
+  const maxAttempts = Math.max(1, Math.min(4, Number(options.maxAttempts) || 3));
+  const targetSec = reelSec * minFill;
+
+  let script = String(options.script || "");
+  let tamilScript = String(options.tamilScript || "");
+  let best: ReelVoiceoverFitResult | null = null;
+  let extended = false;
+
+  for (let attempt = 1; attempt <= maxAttempts; attempt++) {
+    const audio = await synthesizeReelVoiceoverAudio({
+      script,
+      tamilScript,
+      voiceName: options.voiceName,
+      dryRun: options.dryRun,
+    });
+    if (!audio) return best;
+
+    const measuredSec = voiceBufferDurationSec(audio.buffer, audio.format);
+    const result: ReelVoiceoverFitResult = {
+      audio,
+      measuredSec,
+      reelSec,
+      fillRatio: reelSec > 0 ? measuredSec / reelSec : 0,
+      attempts: attempt,
+      extended,
+    };
+    if (!best || result.measuredSec > best.measuredSec) best = result;
+    if (measuredSec >= targetSec) return best;
+
+    // Extend both scripts and re-synthesize; pass count is behaviour-neutral.
+    script = extendReelVoiceScript(script, reelSec);
+    tamilScript = extendReelVoiceScript(tamilScript || script, reelSec);
+    extended = true;
+  }
+
+  return best;
 }
 
 export interface MasterAudioMixInput {

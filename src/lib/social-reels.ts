@@ -8,11 +8,8 @@ import {
   generateRichTamilReelScript,
   isMaleReelVoice,
   mixMasterReelAudioWav,
-  padReelVoiceScript,
-  countSpokenWords,
-  reelVoiceWordBudget,
   synthesizeGeminiVoicePcm,
-  synthesizeReelVoiceoverAudio,
+  synthesizeReelVoiceoverFitted,
   type GeminiVoiceName,
   type ReelVoiceName,
 } from "@/lib/audio-mixer";
@@ -1255,19 +1252,23 @@ export async function prepareDailyReel(
           }))
         )
       : "";
-  const voiceAudio =
+  const voiceFit =
     voiceEnabled && voiceScript && !skipCloudinary && !skipAiAudio
-      ? await synthesizeReelVoiceoverAudio({
-          script: padReelVoiceScript(voiceScript, totalSec),
-          tamilScript: padReelVoiceScript(tamilVoiceScript, totalSec),
+      ? await synthesizeReelVoiceoverFitted({
+          script: voiceScript,
+          tamilScript: tamilVoiceScript,
           voiceName,
+          durationSec: totalSec,
           dryRun: false,
         })
       : null;
+  const voiceAudio = voiceFit?.audio || null;
   const voicePcm = voiceAudio?.format === "pcm24k" ? voiceAudio.buffer : null;
   const voiceMp3DataUri = voiceAudio?.format === "mp3" ? voiceAudio.dataUri : null;
   console.log(
-    `[voice] ${countSpokenWords(tamilVoiceScript)} words (budget ${reelVoiceWordBudget(totalSec)}) · reel ${totalSec}s · voice ${voiceAudio ? (voiceAudio.format === "mp3" ? "mp3" : "pcm24k") : "NONE"}`
+    voiceFit
+      ? `[voice] measured ${voiceFit.measuredSec.toFixed(1)}s of ${voiceFit.reelSec}s reel (fill ${(voiceFit.fillRatio * 100).toFixed(0)}%) · ${voiceFit.audio.format} · attempts ${voiceFit.attempts}${voiceFit.extended ? " · extended" : ""}`
+      : `[voice] NONE produced · reel ${totalSec}s`
   );
 
   const customSongId =
@@ -2336,12 +2337,14 @@ export async function buildStudioRenderJob(
   let voiceUsedName: string = resolvedVoice.voiceName;
   let voiceUsedGender: "male" | "female" = resolvedVoice.voiceGender;
   if (voiceEnabled && (tamilScript || voiceScript) && options.includeVoicePcm !== false && !dryRun) {
-    const voiceRes = await synthesizeReelVoiceoverAudio({
+    const voiceFit = await synthesizeReelVoiceoverFitted({
       script: voiceScript,
       tamilScript: tamilScript || buildNativeTamilReelScript(heroScriptSummary, extraHighlights),
       voiceName: resolvedVoice.voiceName,
+      durationSec,
       dryRun: false,
     });
+    const voiceRes = voiceFit?.audio || null;
     if (voiceRes) {
       voiceAudioBase64 = voiceRes.buffer.toString("base64");
       voiceAudioFormat = voiceRes.format;
@@ -2351,6 +2354,11 @@ export async function buildStudioRenderJob(
       if (voiceRes.format === "pcm24k") {
         voicePcmBase64 = voiceAudioBase64;
       }
+      console.log(
+        `[voice] measured ${voiceFit!.measuredSec.toFixed(1)}s of ${voiceFit!.reelSec}s reel (fill ${(voiceFit!.fillRatio * 100).toFixed(0)}%) · ${voiceRes.format} · attempts ${voiceFit!.attempts}${voiceFit!.extended ? " · extended" : ""}`
+      );
+    } else {
+      console.log(`[voice] NONE produced · reel ${durationSec}s`);
     }
   }
 
