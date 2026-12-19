@@ -2,6 +2,7 @@ import crypto from "node:crypto";
 import { NextRequest, NextResponse } from "next/server";
 import { requireWhatsAppAdmin } from "@/lib/whatsapp-auth";
 import { safeTokenMatch } from "@/lib/whatsapp-cloud";
+import { getYouTubeStatus } from "@/lib/youtube-social";
 import { synthesizeGoogleChirp3TamilMp3 } from "@/lib/audio-mixer";
 import {
   dispatchGitHubRenderWorkflow,
@@ -40,6 +41,16 @@ async function handleCron(req: NextRequest) {
   const stageParam = req.nextUrl.searchParams.get("stage");
   const dryRun = req.nextUrl.searchParams.get("dryRun") === "1";
   const ifDue = req.nextUrl.searchParams.get("ifDue") === "1";
+
+  if (stageParam === "youtube-status") {
+    const youtubeStatus = await getYouTubeStatus(req.nextUrl.origin);
+    return NextResponse.json({
+      ok: true,
+      hasClientId: Boolean(process.env.YOUTUBE_CLIENT_ID?.trim()),
+      hasClientSecret: Boolean(process.env.YOUTUBE_CLIENT_SECRET?.trim()),
+      youtubeStatus,
+    });
+  }
 
   if (stageParam === "synthesize-voice" && req.method === "POST") {
     const body = (await req.json().catch(() => null)) as {

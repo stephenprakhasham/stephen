@@ -26,14 +26,13 @@ export const metadata: Metadata = {
 export default async function YagaHotDealsPage({
   searchParams,
 }: {
-  searchParams: Promise<{ category?: string }>;
+  searchParams: Promise<{ category?: string; yt?: string }>;
 }) {
   const params = await searchParams;
-  const category = params.category;
-  const v = "20261218c";
-  const src = category
-    ? `/yaga-hot-deals-v2.html?v=${v}&category=${encodeURIComponent(category)}`
-    : `/yaga-hot-deals-v2.html?v=${v}`;
+  const qs = new URLSearchParams({ v: "20261219yt1" });
+  if (params.category) qs.set("category", params.category);
+  if (params.yt) qs.set("yt", params.yt);
+  const src = `/yaga-hot-deals-v2.html?${qs.toString()}`;
 
   return <HotDealsFrame src={src} />;
 }
