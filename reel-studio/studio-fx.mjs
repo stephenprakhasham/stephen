@@ -78,6 +78,12 @@ function analyzeCutoutAlpha(rgba, width, height) {
   if (maxX < minX || maxY < minY) {
     return { fgRatio, centerRatio, centerX: 0.5, centerY: 0.5, bottomY: 0.88, spanW: 0.7, spanH: 0.7 };
   }
+  const padX = Math.max(6, Math.round((maxX - minX) * 0.035));
+  const padY = Math.max(6, Math.round((maxY - minY) * 0.035));
+  const cropLeft = Math.max(0, minX - padX);
+  const cropTop = Math.max(0, minY - padY);
+  const cropRight = Math.min(width - 1, maxX + padX);
+  const cropBottom = Math.min(height - 1, maxY + padY);
   return {
     fgRatio,
     centerRatio,
@@ -86,6 +92,14 @@ function analyzeCutoutAlpha(rgba, width, height) {
     bottomY: maxY / height,
     spanW: Math.max(0.15, (maxX - minX) / width),
     spanH: Math.max(0.15, (maxY - minY) / height),
+    cropBox: {
+      left: cropLeft,
+      top: cropTop,
+      width: Math.max(16, cropRight - cropLeft + 1),
+      height: Math.max(16, cropBottom - cropTop + 1),
+      srcWidth: width,
+      srcHeight: height,
+    },
   };
 }
 
@@ -150,19 +164,38 @@ async function extractCutout(rawImg) {
     .raw()
     .toBuffer();
 
-  const pngBuf = await sharp(rgbBuf, {
+  let composite = sharp(rgbBuf, {
     raw: { width: out.width, height: out.height, channels: 3 },
-  })
-    .joinChannel(softAlpha, {
-      raw: { width: out.width, height: out.height, channels: 1 },
-    })
-    .png({ compressionLevel: 7 })
-    .toBuffer();
+  }).joinChannel(softAlpha, {
+    raw: { width: out.width, height: out.height, channels: 1 },
+  });
+
+  let finalStats = { ...stats };
+  if (stats.cropBox && (stats.spanW < 0.88 || stats.spanH < 0.88)) {
+    composite = composite
+      .extract({
+        left: stats.cropBox.left,
+        top: stats.cropBox.top,
+        width: stats.cropBox.width,
+        height: stats.cropBox.height,
+      })
+      .resize(1040, 1040, { fit: "inside" });
+    finalStats = {
+      ...stats,
+      centerX: 0.5,
+      centerY: 0.5,
+      bottomY: 0.96,
+      spanW: 0.93,
+      spanH: 0.93,
+    };
+  }
+
+  const pngBuf = await composite.png({ compressionLevel: 7 }).toBuffer();
 
   return {
     hasCutout: true,
     cutoutDataUrl: `data:image/png;base64,${pngBuf.toString("base64")}`,
-    ...stats,
+    ...finalStats,
   };
 }
 
@@ -176,15 +209,30 @@ async function extractDepthMap(rawImg, cutoutInfo) {
     const depth = res?.depth;
     if (!depth || !depth.data) return null;
 
-    // Smooth depth transitions slightly to eliminate 2.5D parallax edge tearing
-    const pngBuf = await sharp(Buffer.from(depth.data), {
+    let depthPipe = sharp(Buffer.from(depth.data), {
       raw: { width: depth.width, height: depth.height, channels: depth.channels || 1 },
     })
       .greyscale()
       .normalise()
-      .blur(2.4)
-      .png({ compressionLevel: 7 })
-      .toBuffer();
+      .blur(2.4);
+
+    if (
+      cutoutInfo?.hasCutout &&
+      cutoutInfo?.cropBox &&
+      (cutoutInfo.spanW < 0.88 || cutoutInfo.spanH < 0.88) &&
+      cutoutInfo.cropBox.srcWidth > 0 &&
+      cutoutInfo.cropBox.srcHeight > 0
+    ) {
+      const sx = depth.width / cutoutInfo.cropBox.srcWidth;
+      const sy = depth.height / cutoutInfo.cropBox.srcHeight;
+      const left = Math.max(0, Math.floor(cutoutInfo.cropBox.left * sx));
+      const top = Math.max(0, Math.floor(cutoutInfo.cropBox.top * sy));
+      const width = Math.max(16, Math.min(depth.width - left, Math.ceil(cutoutInfo.cropBox.width * sx)));
+      const height = Math.max(16, Math.min(depth.height - top, Math.ceil(cutoutInfo.cropBox.height * sy)));
+      depthPipe = depthPipe.extract({ left, top, width, height });
+    }
+
+    const pngBuf = await depthPipe.png({ compressionLevel: 7 }).toBuffer();
 
     return `data:image/png;base64,${pngBuf.toString("base64")}`;
   } catch (err) {
@@ -242,11 +290,36 @@ export async function enrichShowcaseWithCinemaFx(items = []) {
         if (r.ok) srcBuf = Buffer.from(await r.arrayBuffer());
       }
       if (srcBuf) {
-        const resizedPng = await sharp(srcBuf)
+        let resizedPng = await sharp(srcBuf)
           .rotate()
-          .resize(768, 768, { fit: "inside", withoutEnlargement: true })
+          .resize(1040, 1040, { fit: "inside" })
           .png()
           .toBuffer();
+
+        // Strip empty solid/white padding around e-commerce photos while keeping subject generous
+        try {
+          const preMeta = await sharp(resizedPng).metadata();
+          const trimmedBuf = await sharp(resizedPng).trim({ threshold: 16 }).png().toBuffer();
+          const trimMeta = await sharp(trimmedBuf).metadata();
+          if (
+            preMeta.width &&
+            preMeta.height &&
+            trimMeta.width &&
+            trimMeta.height &&
+            trimMeta.width >= preMeta.width * 0.32 &&
+            trimMeta.height >= preMeta.height * 0.32 &&
+            (trimMeta.width < preMeta.width * 0.92 || trimMeta.height < preMeta.height * 0.92)
+          ) {
+            resizedPng = await sharp(trimmedBuf)
+              .extend({ top: 18, bottom: 18, left: 18, right: 18, background: { r: 255, g: 255, b: 255, alpha: 0 } })
+              .resize(1040, 1040, { fit: "inside" })
+              .png()
+              .toBuffer();
+            extra.dataUrl = `data:image/png;base64,${resizedPng.toString("base64")}`;
+          }
+        } catch {
+          // Non-uniform image or trim unsupported: keep full image safely
+        }
 
         const stats = await sharp(resizedPng).stats().catch(() => null);
         if (stats?.dominant) {

@@ -274,15 +274,15 @@ export function buildStudioReelFrameSvg(opts: StudioFrameSvgOptions): string {
       <stop offset="100%" stop-color="${palette.secondaryAccent}" stop-opacity="0"/>
     </radialGradient>
   </defs>
-  <rect x="0" y="0" width="1080" height="540" fill="url(#topFade)"/>
-  <rect x="0" y="0" width="1080" height="600" fill="url(#topGlow)"/>
-  <rect x="0" y="1300" width="1080" height="620" fill="url(#botFade)"/>
-  <rect x="0" y="1280" width="1080" height="640" fill="url(#botGlow)"/>
-  <rect x="46" y="458" width="988" height="872" rx="44" fill="none" stroke="url(#goldMetallic)" stroke-opacity="0.72" stroke-width="4"/>
-  <path d="M 32 528 L 32 456 Q 32 440 48 440 L 120 440" fill="none" stroke="${palette.highlight}" stroke-width="7" stroke-linecap="round"/>
-  <path d="M 960 440 L 1032 440 Q 1048 440 1048 456 L 1048 528" fill="none" stroke="${palette.highlight}" stroke-width="7" stroke-linecap="round"/>
-  <path d="M 32 1260 L 32 1332 Q 32 1348 48 1348 L 120 1348" fill="none" stroke="${palette.highlight}" stroke-width="7" stroke-linecap="round"/>
-  <path d="M 960 1348 L 1032 1348 Q 1048 1348 1048 1332 L 1048 1260" fill="none" stroke="${palette.highlight}" stroke-width="7" stroke-linecap="round"/>
+  <rect x="0" y="0" width="1080" height="450" fill="url(#topFade)"/>
+  <rect x="0" y="0" width="1080" height="490" fill="url(#topGlow)"/>
+  <rect x="0" y="1390" width="1080" height="530" fill="url(#botFade)"/>
+  <rect x="0" y="1360" width="1080" height="560" fill="url(#botGlow)"/>
+  <rect x="30" y="404" width="1020" height="984" rx="44" fill="none" stroke="url(#goldMetallic)" stroke-opacity="0.72" stroke-width="4"/>
+  <path d="M 18 474 L 18 402 Q 18 386 34 386 L 106 386" fill="none" stroke="${palette.highlight}" stroke-width="7" stroke-linecap="round"/>
+  <path d="M 974 386 L 1046 386 Q 1062 386 1062 402 L 1062 474" fill="none" stroke="${palette.highlight}" stroke-width="7" stroke-linecap="round"/>
+  <path d="M 18 1320 L 18 1392 Q 18 1408 34 1408 L 106 1408" fill="none" stroke="${palette.highlight}" stroke-width="7" stroke-linecap="round"/>
+  <path d="M 974 1408 L 1046 1408 Q 1062 1408 1062 1392 L 1062 1320" fill="none" stroke="${palette.highlight}" stroke-width="7" stroke-linecap="round"/>
   <g transform="translate(-28, 114) rotate(-38)">
     <rect x="0" y="0" width="320" height="44" fill="url(#fireGrad)"/>
     <text x="166" y="30" text-anchor="middle" font-family="sans-serif" font-size="21" font-weight="900" fill="#180804" letter-spacing="2">${escapeXml(palette.ribbonText)}</text>
@@ -352,7 +352,7 @@ function buildSlideSegment(slide: ReelSlideSpec, isBase: boolean): string {
   if (slide.overlayPublicId) {
     // Unflattened fallback composition when flat poster wasn't pre-rendered
     parts.push("c_fill,w_1080,h_1920,g_center,e_blur:900,e_brightness:-30");
-    parts.push(`l_${imgLayer},c_fit,w_956,h_820,r_36/fl_layer_apply,g_center,y_-36`);
+    parts.push(`l_${imgLayer},c_fit,w_1044,h_1140,r_36/fl_layer_apply,g_center,y_-48`);
     parts.push(`l_${toCloudinaryLayerId(slide.overlayPublicId)},w_1080,h_1920/fl_layer_apply`);
   }
   parts.push(`e_zoompan:du_${du};fps_30;from_(zoom_1.0);to_(zoom_${zoomTo.toFixed(2)})/c_fill,w_1080,h_1920`);
@@ -383,7 +383,7 @@ export function buildCleanZoomCardUrl(
   return (
     `https://res.cloudinary.com/${encodeURIComponent(cloudName)}/image/upload/` +
     `c_fill,w_1080,h_1920,g_center,e_blur:600,e_brightness:-15,e_saturation:35/` +
-    `l_${rawLayer},c_fit,w_1020,h_1060,r_42/fl_layer_apply,g_center,y_-20/` +
+    `l_${rawLayer},c_fit,w_1060,h_1280,r_36/fl_layer_apply,g_center,y_-54/` +
     `q_90,f_jpg/${cleanBase}.jpg`
   );
 }

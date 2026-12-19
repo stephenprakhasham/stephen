@@ -205,27 +205,27 @@
 
   #headlineWrap {
     position: absolute;
-    left: 56px;
-    right: 56px;
-    top: 150px;
+    left: 48px;
+    right: 48px;
+    top: 138px;
     text-align: center;
   }
   #kickerBadge {
     display: inline-block;
-    font-size: 17px;
+    font-size: 16px;
     font-weight: 800;
-    letter-spacing: 4px;
+    letter-spacing: 3.5px;
     text-transform: uppercase;
     color: var(--highlight, #fde047);
-    margin-bottom: 8px;
+    margin-bottom: 6px;
     text-shadow: 0 2px 14px rgba(0, 0, 0, 0.85);
   }
   #mainTitle {
     font-family: 'Playfair Display', 'Montserrat', 'Noto Sans Tamil', serif;
-    font-size: 56px;
-    line-height: 1.12;
+    font-size: 50px;
+    line-height: 1.08;
     font-weight: 900;
-    letter-spacing: 0.5px;
+    letter-spacing: 0.4px;
     color: #ffffff;
     text-shadow: 0 10px 36px rgba(0, 0, 0, 0.92), 0 2px 10px rgba(0, 0, 0, 0.8);
     display: -webkit-box;
@@ -234,27 +234,27 @@
     overflow: hidden;
   }
   #subTitle {
-    margin-top: 10px;
-    font-size: 21px;
+    margin-top: 8px;
+    font-size: 20px;
     font-weight: 600;
-    letter-spacing: 1px;
+    letter-spacing: 0.8px;
     color: rgba(255, 255, 255, 0.82);
     text-shadow: 0 4px 18px rgba(0, 0, 0, 0.9);
   }
   #titleAccentRule {
-    margin: 14px auto 0;
+    margin: 10px auto 0;
     width: 140px;
     height: 3px;
     border-radius: 99px;
     background: linear-gradient(90deg, transparent, var(--highlight, #fde047), var(--accent, #ff7900), transparent);
   }
 
-  /* Bottom Safe Zone (1400 -> 1820) */
+  /* Bottom Safe Zone (1425 -> 1856) */
   #kineticPop {
     position: absolute;
-    left: 60px;
-    right: 60px;
-    bottom: 404px;
+    left: 56px;
+    right: 56px;
+    bottom: 356px;
     text-align: center;
   }
   #kineticPopSpan {
@@ -262,13 +262,13 @@
     flex-wrap: wrap;
     justify-content: center;
     gap: 10px;
-    padding: 10px 24px;
+    padding: 9px 22px;
     border-radius: 999px;
     background: rgba(10, 8, 18, 0.84);
     border: 1px solid rgba(255, 255, 255, 0.18);
-    font-size: 28px;
+    font-size: 26px;
     font-weight: 800;
-    letter-spacing: 1px;
+    letter-spacing: 0.8px;
     color: rgba(255, 255, 255, 0.90);
     text-shadow: 0 2px 12px rgba(0, 0, 0, 0.8);
   }
@@ -279,19 +279,19 @@
 
   #bottomPanel {
     position: absolute;
-    left: 56px;
-    right: 56px;
-    bottom: 92px;
+    left: 52px;
+    right: 52px;
+    bottom: 64px;
     display: flex;
     flex-direction: column;
-    gap: 14px;
+    gap: 12px;
   }
   #priceCard {
     display: flex;
     align-items: center;
     justify-content: space-between;
     gap: 18px;
-    padding: 20px 30px;
+    padding: 16px 28px;
     border-radius: 26px;
     background: linear-gradient(135deg, rgba(16, 13, 28, 0.92), rgba(8, 6, 16, 0.96));
     border: 1.5px solid rgba(255, 255, 255, 0.22);
@@ -312,7 +312,7 @@
   }
   #offerPriceText {
     font-family: 'Space Grotesk', 'Montserrat', sans-serif;
-    font-size: 62px;
+    font-size: 56px;
     font-weight: 800;
     letter-spacing: -1px;
     color: #fff;
@@ -324,7 +324,7 @@
     align-items: center;
     justify-content: center;
     gap: 14px;
-    padding: 15px 24px;
+    padding: 14px 24px;
     border-radius: 999px;
     background: linear-gradient(105deg, rgba(22, 163, 74, 0.94), rgba(21, 128, 61, 0.96));
     border: 1px solid rgba(187, 247, 208, 0.45);
@@ -471,7 +471,7 @@
 
 <script>
 (function(){
-  const W = 1080, H = 1920, FLOOR_Y = 1355;
+  const W = 1080, H = 1920, FLOOR_Y = 1418;
   const W_GL = 540, H_GL = 960;
   const REFLECTION_CACHE = new Map();
   const clamp = (v, min=0, max=1) => Math.max(min, Math.min(max, v));
@@ -649,10 +649,10 @@
         float alpha = col.a * uOpacity;
 
         if (uHasCutout < 0.5) {
-          // Full-scene poster / dark-studio image: keep core 84% crisp & sharp, softly feather just outer 10%
+          // Full-scene poster / dark-studio image: keep core 90% razor-sharp, gently feather outer border
           vec2 d = abs(uv - 0.5) * 2.0;
-          float rounded = length(max(d - vec2(0.76, 0.76), 0.0));
-          float edgeMask = 1.0 - smoothstep(0.08, 0.24, rounded);
+          float rounded = length(max(d - vec2(0.84, 0.84), 0.0));
+          float edgeMask = 1.0 - smoothstep(0.06, 0.20, rounded);
           alpha *= edgeMask;
         } else {
           // Fade out soft border fringe slightly
@@ -746,29 +746,24 @@
   }
 
   function computeProductRect(imgW, imgH, centerShiftX = 0, yOffset = 0, scaleMul = 1.0, bottomY = 0.95) {
-    // Contain-fit inside the hero box so the subject always fills the most
-    // available area for its aspect ratio. Previously the box was width-first
-    // (820x880) which left ~30% of the frame empty above the product.
-    const maxW = 1000 * scaleMul;
-    const maxH = 1120 * scaleMul;
+    // Enlarged hero framing: fill up to 1050x1240 between headline (y~328) and Obsidian floor (FLOOR_Y=1418).
+    const maxW = 1050 * scaleMul;
+    const maxH = 1240 * scaleMul;
     const safeW = imgW > 0 ? imgW : 720;
     const safeH = imgH > 0 ? imgH : 720;
     const fit = Math.min(maxW / safeW, maxH / safeH);
     let drawW = safeW * fit;
     let drawH = safeH * fit;
     const clampedBottom = Math.max(0.45, Math.min(1.0, Number(bottomY) || 0.95));
-    const padBelow = (1.0 - clampedBottom) * drawH;
-    // Keep the hero below the headline block (#headlineWrap ends ~y=355).
-    // top = FLOOR_Y - clampedBottom*drawH + 6 + yOffset, so solve for drawH.
-    const TOP_SAFE_Y = 372;
-    const maxHForTitle = (FLOOR_Y + 6 + yOffset - TOP_SAFE_Y) / clampedBottom;
+    const TOP_SAFE_Y = 328;
+    const maxHForTitle = (FLOOR_Y + 8 + yOffset - TOP_SAFE_Y) / clampedBottom;
     if (drawH > maxHForTitle) {
       const shrink = maxHForTitle / drawH;
       drawH = maxHForTitle;
       drawW *= shrink;
     }
     const left = (W - drawW) * 0.5 + centerShiftX;
-    const top = (FLOOR_Y - drawH) + (1.0 - clampedBottom) * drawH + 6 + yOffset;
+    const top = (FLOOR_Y - drawH) + (1.0 - clampedBottom) * drawH + 8 + yOffset;
     return [left, top, drawW, drawH];
   }
 
@@ -783,7 +778,18 @@
 
     const imgW = texObj.img.naturalWidth || texObj.img.width || 720;
     const imgH = texObj.img.naturalHeight || texObj.img.height || 720;
-    const rect = computeProductRect(imgW, imgH, shiftX, shiftY, scaleMul, texObj.hasCutout ? texObj.bottomY : 0.98);
+    const subjectBoost =
+      texObj.hasCutout && texObj.spanW && texObj.spanH && Math.max(texObj.spanW, texObj.spanH) < 0.78
+        ? Math.min(1.38, 0.90 / Math.max(texObj.spanW, texObj.spanH))
+        : 1.0;
+    const rect = computeProductRect(
+      imgW,
+      imgH,
+      shiftX,
+      shiftY,
+      scaleMul * subjectBoost,
+      texObj.hasCutout ? texObj.bottomY : 0.98
+    );
 
     if (GL && texObj.glColorTex) {
       const gl = GL;
@@ -841,13 +847,31 @@
     const accent = item?.dominantHex || th.accent || "#ff7900";
     const highlight = th.highlight || "#fde047";
 
-    // 1. Deep Cyclorama Backdrop Gradient
+    // 1. Deep Cyclorama Backdrop Gradient + Ambient Subject Glow Fill (eliminates empty stage gaps)
     const bgGrad = ctx.createRadialGradient(540, 740, 80, 540, 840, 1280);
-    bgGrad.addColorStop(0, accent + "2c");
+    bgGrad.addColorStop(0, accent + "36");
     bgGrad.addColorStop(0.42, "#100c1c");
     bgGrad.addColorStop(1, "#040308");
     ctx.fillStyle = bgGrad;
     ctx.fillRect(0, 0, W, H);
+
+    if (item?.img && !item.hasCutout) {
+      const ambKey = "amb_" + (item.id || item.imageUrl || item.img.src?.slice(0, 64));
+      let ambCanvas = REFLECTION_CACHE.get(ambKey);
+      if (!ambCanvas) {
+        ambCanvas = document.createElement("canvas");
+        ambCanvas.width = 270;
+        ambCanvas.height = 320;
+        const actx = ambCanvas.getContext("2d");
+        actx.filter = "blur(18px) saturate(1.35) brightness(0.48)";
+        actx.drawImage(item.img, -20, -20, 310, 360);
+        REFLECTION_CACHE.set(ambKey, ambCanvas);
+      }
+      ctx.save();
+      ctx.globalAlpha = 0.52;
+      ctx.drawImage(ambCanvas, 0, 280, W, FLOOR_Y - 260);
+      ctx.restore();
+    }
 
     // 2. Soft Volumetric Studio Spotlight Haze (feathered radial beams — zero hard triangle lines)
     ctx.save();
@@ -1228,8 +1252,8 @@
       const orbitX = isMacroShot ? dir * lerp(-0.85, 0.85, easeInOut(u)) : Math.sin(t * 0.72) * 0.72;
       const orbitY = isMacroShot ? Math.cos(t * 0.65) * 0.35 : Math.cos(t * 0.55) * 0.32;
       const zoom = isMacroShot
-        ? lerp(1.42, 1.64, easeInOut(u))
-        : lerp(1.00, 1.14, easeInOut(u)) + (inTr ? (1.0 - trP) * 0.08 : 0);
+        ? lerp(1.48, 1.72, easeInOut(u))
+        : lerp(1.06, 1.22, easeInOut(u)) + (inTr ? (1.0 - trP) * 0.08 : 0);
       const slideShiftX = inTr && cutIdx > 1 ? lerp(dir * 160, 0, trP) : 0;
       const floatY = Math.sin(t * 1.45) * 10;
 
