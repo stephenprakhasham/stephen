@@ -14,7 +14,9 @@
     "test:whatsapp": "node scripts/test-whatsapp-bot.mjs",
     "test:voice": "node scripts/test-voice-sales.mjs",
     "test:reel-voice": "node scripts/test-reel-voice.mjs",
-    "test:ai": "node scripts/test-ai-v2.mjs"
+    "test:ai": "node scripts/test-ai-v2.mjs",
+    "predeploy": "node scripts/predeploy-check.mjs",
+    "release": "node scripts/predeploy-check.mjs && vercel --prod"
   },
   "dependencies": {
     "@supabase/ssr": "^0.6.1",
