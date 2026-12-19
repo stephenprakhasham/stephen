@@ -502,9 +502,6 @@
   let JOB = null;
   let CUT_TIMES = [];
   let BPM = 118;
-  // Per-skill subject scale. Was declared but never populated, so every skill
-  // framed the hero identically. Set from the skill profile in __INIT_STUDIO__.
-  let SKILL_SCALE_MUL = 1.0;
   let lastPhraseKey = "";
   let DUST_PARTICLES = [];
   let BOKEH_ORBS = [];
@@ -1031,16 +1028,6 @@
     const dur = Number(job.durationSec) || 31.5;
     const sk = job.skill || {};
     const th = job.theme || {};
-    // depth_kinetic_poster benefits from a slightly larger hero so the giant
-    // wordmark reads as a backdrop rather than a gap-filler; macro/steady
-    // skills stay neutral.
-    const skillScaleById = {
-      depth_kinetic_poster: 1.12,
-      velocity_beat_freeze: 1.06,
-      cyber_glitch_trailerslam: 1.08,
-      wholesale_catalogue: 1.04,
-    };
-    SKILL_SCALE_MUL = Number(skillScaleById[sk.id]) || 1.0;
     BPM = (sk.id === "luxury_velvet" || sk.id === "wholesale_catalogue" || sk.id === "analog_luxury_halation") ? 112 : 122;
 
     // Pacing tailored for smooth cinematic shots (~2.8s-3.5s hero shots rather than rushed 1s jumps)
@@ -1257,7 +1244,6 @@
           blur: trP * 0.75,
           shiftX: lerp(0, -dir * 160, trP),
           shiftY: floatY,
-          scaleMul: SKILL_SCALE_MUL,
           accentRgb,
           highlightRgb,
         });
@@ -1275,7 +1261,6 @@
         chromatic,
         shiftX: slideShiftX,
         shiftY: floatY,
-        scaleMul: SKILL_SCALE_MUL,
         accentRgb,
         highlightRgb,
       });
