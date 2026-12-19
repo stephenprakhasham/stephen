@@ -52,6 +52,8 @@ async function loadEnvLocal() {
 
 // Configurable stub state for offline matrix
 let stubScenario = "chirp_ok";
+let stubMultiYt = false;
+let stubYtUploadCount = 0;
 const realFetch = globalThis.fetch;
 
 function installStubFetch() {
@@ -170,10 +172,49 @@ function installStubFetch() {
     }
 
     if (/upload\.youtube\.stub\/session123/.test(target)) {
+      stubYtUploadCount += 1;
+      const vidId = stubYtUploadCount > 1 ? `ytShort999_${stubYtUploadCount}` : "ytShort999";
       return {
         ok: true,
         status: 200,
-        json: async () => ({ id: "ytShort999" }),
+        json: async () => ({ id: vidId }),
+        text: async () => "",
+      };
+    }
+
+    if (stubMultiYt && /marketing\/youtubeAccounts\.json/.test(target)) {
+      return {
+        ok: true,
+        status: 200,
+        json: async () => ({
+          UC_YAGA_1: {
+            channelId: "UC_YAGA_1",
+            channelTitle: "Sendurai Yaga's Mart",
+            channelHandle: "@senduraiyagasmart",
+            refreshToken: "stub-refresh-1",
+            enabled: true,
+            privacyStatus: "public",
+            connectedAt: 1000,
+          },
+          UC_STEPHEN_2: {
+            channelId: "UC_STEPHEN_2",
+            channelTitle: "Stephen 007",
+            channelHandle: "@stephen00700",
+            refreshToken: "stub-refresh-2",
+            enabled: true,
+            privacyStatus: "public",
+            connectedAt: 2000,
+          },
+          UC_PAUSED_3: {
+            channelId: "UC_PAUSED_3",
+            channelTitle: "Paused Channel",
+            channelHandle: "@paused",
+            refreshToken: "stub-refresh-3",
+            enabled: false,
+            privacyStatus: "public",
+            connectedAt: 3000,
+          },
+        }),
         text: async () => "",
       };
     }
@@ -403,6 +444,33 @@ async function runOfflineMatrix(audioMixer, reels, youtubeSocial) {
   });
   checkEqual("publishYouTubeShort returns uploaded video id", ytLiveStub.id, "ytShort999");
   checkEqual("publishYouTubeShort returns youtube.com/shorts URL", ytLiveStub.permalink, "https://www.youtube.com/shorts/ytShort999");
+
+  stubMultiYt = true;
+  stubYtUploadCount = 0;
+  const ytMultiRes = await youtubeSocial.publishYouTubeShortAllChannels({
+    videoUrl: "https://res.cloudinary.com/demo/video/upload/sample.mp4",
+    title: ytMeta.title,
+    description: ytMeta.description,
+    tags: ytMeta.tags,
+    privacyStatus: "unlisted",
+    dryRun: false,
+  });
+  check("publishYouTubeShortAllChannels succeeds across 2 enabled channels (ignores paused)", ytMultiRes.ok && (ytMultiRes.accounts?.length === 2));
+  check("publishYouTubeShortAllChannels uploads both @senduraiyagasmart and @stephen00700", Boolean(
+    ytMultiRes.accounts?.some((a) => a.channelId === "UC_YAGA_1" && a.ok && a.id) &&
+    ytMultiRes.accounts?.some((a) => a.channelId === "UC_STEPHEN_2" && a.ok && a.id)
+  ));
+
+  const ytBackfillRes = await youtubeSocial.publishYouTubeShortAllChannels({
+    videoUrl: "https://res.cloudinary.com/demo/video/upload/sample.mp4",
+    title: ytMeta.title,
+    description: ytMeta.description,
+    dryRun: false,
+    skipChannelIds: ["UC_YAGA_1"],
+  });
+  checkEqual("publishYouTubeShortAllChannels skipChannelIds only uploads missing channel", ytBackfillRes.accounts?.length, 1);
+  checkEqual("publishYouTubeShortAllChannels backfill targets UC_STEPHEN_2", ytBackfillRes.accounts?.[0]?.channelId, "UC_STEPHEN_2");
+  stubMultiYt = false;
 }
 
 async function runLiveMatrix(audioMixer, reels) {

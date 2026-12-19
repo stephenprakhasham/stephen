@@ -34,8 +34,10 @@ import {
 } from "@/lib/meta-social";
 import {
   formatYouTubeShortMetadata,
-  publishYouTubeShort,
+  listStoredYouTubeAccounts,
+  publishYouTubeShortAllChannels,
   sanitizeYouTubePrivacy,
+  type YouTubeChannelPublishOutcome,
   type YouTubePrivacyStatus,
   type YouTubePublishResult,
 } from "@/lib/youtube-social";
@@ -1964,6 +1966,7 @@ export async function runDailyReelsPipeline(
     renderVideo?: boolean;
     trigger?: "cron" | "manual";
     ifDue?: boolean;
+    localVideoPath?: string;
   } = {}
 ) {
   const stage = options.stage || "all";
@@ -2150,8 +2153,9 @@ export async function runDailyReelsPipeline(
       caption: prepared.caption,
       linkUrl: prepared.candidate.linkUrl,
     });
-    return publishYouTubeShort({
+    return publishYouTubeShortAllChannels({
       videoUrl: prepared.videoUrl,
+      localVideoPath: options.localVideoPath,
       title: ytMeta.title,
       description: ytMeta.description,
       tags: ytMeta.tags,
@@ -2248,7 +2252,11 @@ export async function retryReelYouTubePublish(historyId: string): Promise<{
   entry?: ReelHistoryEntry;
   reason?: string;
 }> {
-  const [settings, history] = await Promise.all([getReelsSettings(), listReelHistory()]);
+  const [settings, history, connectedAccounts] = await Promise.all([
+    getReelsSettings(),
+    listReelHistory(),
+    listStoredYouTubeAccounts(),
+  ]);
   const entry = history.find((item) => item.id === historyId);
   if (!entry) {
     return { ok: false, reason: "History entry not found." };
@@ -2256,32 +2264,100 @@ export async function retryReelYouTubePublish(historyId: string): Promise<{
   if (!entry.videoUrl) {
     return { ok: false, reason: "This history item has no MP4 videoUrl to upload." };
   }
+
+  const enabledAccounts = connectedAccounts.filter((a) => a.enabled !== false);
+  if (enabledAccounts.length === 0) {
+    return { ok: false, reason: "No enabled YouTube channels connected yet." };
+  }
+
+  // Determine which enabled channels already succeeded for this Reel (preserving legacy single-channel results)
+  const existingOk: YouTubeChannelPublishOutcome[] = [];
+  if (Array.isArray(entry.youtube?.accounts)) {
+    for (const accOut of entry.youtube.accounts) {
+      if (accOut?.ok && !accOut?.skipped && accOut?.id) {
+        existingOk.push(accOut);
+      }
+    }
+  } else if (entry.youtube?.ok && !entry.youtube?.skipped && entry.youtube?.id) {
+    const matched =
+      enabledAccounts.find(
+        (a) => a.channelTitle === entry.youtube?.channelTitle || a.channelHandle === entry.youtube?.channelTitle
+      ) || enabledAccounts[0];
+    if (matched?.channelId) {
+      existingOk.push({
+        channelId: matched.channelId,
+        channelTitle: matched.channelTitle || entry.youtube.channelTitle || "YouTube Channel",
+        channelHandle: matched.channelHandle,
+        ok: true,
+        id: entry.youtube.id,
+        permalink: entry.youtube.permalink,
+      });
+    }
+  }
+
+  const doneIds = new Set(existingOk.map((x) => x.channelId).filter(Boolean));
+  const missingIds = enabledAccounts.map((a) => a.channelId || "").filter((id) => id && !doneIds.has(id));
+  if (missingIds.length === 0) {
+    return {
+      ok: true,
+      youtube: entry.youtube,
+      entry,
+      reason: "Already live on all connected YouTube channels.",
+    };
+  }
+
   const ytMeta = formatYouTubeShortMetadata({
     title: entry.title,
     category: entry.category,
     shop: entry.shop,
     caption: entry.caption,
   });
-  const youtube = await publishYouTubeShort({
+  const newRes = await publishYouTubeShortAllChannels({
     videoUrl: entry.videoUrl,
     title: ytMeta.title,
     description: ytMeta.description,
     tags: ytMeta.tags,
     privacyStatus: sanitizeYouTubePrivacy(settings.youtubePrivacy),
+    onlyChannelIds: missingIds,
     dryRun: false,
   });
+
+  const mergedAccounts: YouTubeChannelPublishOutcome[] = [...existingOk];
+  for (const out of newRes.accounts || []) {
+    const idx = mergedAccounts.findIndex((m) => m.channelId && m.channelId === out.channelId);
+    if (idx >= 0) mergedAccounts[idx] = out;
+    else mergedAccounts.push(out);
+  }
+  const primaryLive = mergedAccounts.find((m) => m.ok && !m.skipped) || existingOk[0];
+  const anyNewOk = Boolean((newRes.accounts || []).some((o) => o.ok && !o.skipped) || (newRes.ok && !newRes.skipped));
+  const firstErr = (newRes.accounts || []).find((o) => !o.ok)?.reason || newRes.reason;
+
+  const youtube: YouTubePublishResult = {
+    ok: Boolean(primaryLive || newRes.ok),
+    skipped: !primaryLive && newRes.skipped,
+    id: primaryLive?.id || newRes.id,
+    permalink: primaryLive?.permalink || newRes.permalink,
+    channelTitle: mergedAccounts
+      .filter((m) => m.ok && !m.skipped)
+      .map((m) => m.channelHandle || m.channelTitle)
+      .join(" + "),
+    privacyStatus: sanitizeYouTubePrivacy(settings.youtubePrivacy),
+    accounts: mergedAccounts.length ? mergedAccounts : newRes.accounts,
+    reason: firstErr,
+  };
+
   const updated: ReelHistoryEntry = {
     ...entry,
     youtube,
   };
-  if (youtube.ok && !youtube.skipped) {
+  if (anyNewOk || existingOk.length > 0) {
     await saveReelHistoryEntry(updated);
   }
   return {
-    ok: youtube.ok && !youtube.skipped,
+    ok: anyNewOk || Boolean(primaryLive && !firstErr),
     youtube,
     entry: updated,
-    reason: youtube.reason,
+    reason: firstErr,
   };
 }
 

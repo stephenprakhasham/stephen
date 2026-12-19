@@ -29,7 +29,7 @@ export default async function YagaHotDealsPage({
   searchParams: Promise<{ category?: string; yt?: string }>;
 }) {
   const params = await searchParams;
-  const qs = new URLSearchParams({ v: "20261219yt2" });
+  const qs = new URLSearchParams({ v: "20261219yt3" });
   if (params.category) qs.set("category", params.category);
   if (params.yt) qs.set("yt", params.yt);
   const src = `/yaga-hot-deals-v2.html?${qs.toString()}`;

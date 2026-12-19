@@ -16,6 +16,7 @@ import {
   buildYouTubeAuthUrl,
   disconnectYouTubeChannel,
   getYouTubeStatus,
+  toggleYouTubeChannel,
 } from "@/lib/youtube-social";
 import {
   addReelSong,
@@ -120,6 +121,7 @@ export async function GET(req: Request) {
       youtubeChannelHandle: youtubeStatus?.channelHandle || "",
       youtubeChannelId: youtubeStatus?.channelId || "",
       youtubeRedirectUri: youtubeStatus?.redirectUri || "",
+      youtubeChannels: youtubeStatus?.channels || [],
       youtubeReason: youtubeStatus?.reason || "",
     },
     youtubeStatus,
@@ -175,10 +177,13 @@ export async function POST(req: Request) {
       | "dispatch_worker"
       | "youtube_auth_url"
       | "disconnect_youtube"
+      | "toggle_youtube_channel"
       | "retry_youtube"
       | "quick_edit_rerender"
       | "clear_edit_override";
     historyId?: string;
+    channelId?: string;
+    enabled?: boolean;
     returnTo?: string;
     editOverride?: {
       candidateKey?: string;
@@ -539,10 +544,21 @@ export async function POST(req: Request) {
   }
 
   if (body.action === "disconnect_youtube") {
-    await disconnectYouTubeChannel();
+    await disconnectYouTubeChannel(body.channelId ? String(body.channelId).trim() : undefined);
     const origin = new URL(req.url).origin;
     const youtubeStatus = await getYouTubeStatus(origin).catch(() => null);
     return NextResponse.json({ ok: true, youtubeStatus });
+  }
+
+  if (body.action === "toggle_youtube_channel") {
+    const channelId = String(body.channelId || "").trim();
+    if (!channelId) {
+      return NextResponse.json({ ok: false, error: "channelId is required." }, { status: 400 });
+    }
+    const ok = await toggleYouTubeChannel(channelId, body.enabled !== false);
+    const origin = new URL(req.url).origin;
+    const youtubeStatus = await getYouTubeStatus(origin).catch(() => null);
+    return NextResponse.json({ ok, youtubeStatus }, { status: ok ? 200 : 404 });
   }
 
   if (body.action === "retry_youtube") {

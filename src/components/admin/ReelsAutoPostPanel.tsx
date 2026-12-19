@@ -2,6 +2,13 @@
 
 import { useCallback, useEffect, useState } from "react";
 
+interface YouTubeChannelItem {
+  channelId: string;
+  channelTitle: string;
+  channelHandle?: string;
+  enabled: boolean;
+}
+
 interface SocialStatus {
   cloudinaryConfigured: boolean;
   cloudName: string;
@@ -17,6 +24,7 @@ interface SocialStatus {
   youtubeChannelTitle?: string;
   youtubeChannelHandle?: string;
   youtubeRedirectUri?: string;
+  youtubeChannels?: YouTubeChannelItem[];
 }
 
 interface ReelSongClip {
@@ -93,12 +101,24 @@ interface ReelCandidate {
   linkUrl: string;
 }
 
+interface YouTubeChannelPublishOutcome {
+  channelId: string;
+  channelTitle: string;
+  channelHandle?: string;
+  ok: boolean;
+  skipped?: boolean;
+  id?: string;
+  permalink?: string;
+  reason?: string;
+}
+
 interface ChannelResult {
   ok: boolean;
   skipped?: boolean;
   id?: string;
   permalink?: string;
   reason?: string;
+  accounts?: YouTubeChannelPublishOutcome[];
 }
 
 interface ReelHistoryEntry {
@@ -495,7 +515,11 @@ export function ReelsAutoPostPanel() {
           <Pill ok={Boolean(status?.fbConfigured)} label="Facebook Reels" />
           <Pill
             ok={Boolean(status?.youtubeConnected)}
-            label={`YouTube Shorts${status?.youtubeChannelTitle ? ` (${status.youtubeChannelTitle})` : ""}`}
+            label={
+              status?.youtubeChannels && status.youtubeChannels.length > 1
+                ? `YouTube Shorts (${status.youtubeChannels.filter((c) => c.enabled).length}/${status.youtubeChannels.length})`
+                : `YouTube Shorts${status?.youtubeChannelTitle ? ` (${status.youtubeChannelTitle})` : ""}`
+            }
           />
           <Pill ok={Boolean(status?.whatsappConfigured)} label="WhatsApp Video" />
         </div>
@@ -655,9 +679,79 @@ export function ReelsAutoPostPanel() {
                 }}
                 style={{ fontSize: "12px", padding: "4px 10px" }}
               >
-                {status?.youtubeConnected ? "↻ Switch YouTube Channel" : "▶ Connect YouTube"}
+                {status?.youtubeConnected ? "▶ + Add Another YouTube" : "▶ Connect YouTube"}
               </button>
             </div>
+            {status?.youtubeChannels && status.youtubeChannels.length > 0 && (
+              <div style={{ display: "grid", gap: "6px" }}>
+                {status.youtubeChannels.map((ch) => (
+                  <div
+                    key={ch.channelId}
+                    style={{
+                      display: "flex",
+                      alignItems: "center",
+                      justifyContent: "space-between",
+                      gap: "8px",
+                      padding: "6px 10px",
+                      borderRadius: "8px",
+                      border: "1px solid #fecaca",
+                      background: "#fff5f5",
+                      fontSize: "12px",
+                    }}
+                  >
+                    <label style={{ display: "flex", alignItems: "center", gap: "6px", cursor: "pointer" }}>
+                      <input
+                        type="checkbox"
+                        checked={ch.enabled !== false}
+                        disabled={busy}
+                        onChange={async (e) => {
+                          setBusy(true);
+                          try {
+                            const res = await fetch("/api/admin/social/reels", {
+                              method: "POST",
+                              headers: { "Content-Type": "application/json" },
+                              body: JSON.stringify({
+                                action: "toggle_youtube_channel",
+                                channelId: ch.channelId,
+                                enabled: e.target.checked,
+                              }),
+                            });
+                            if (res.ok) await loadData();
+                          } finally {
+                            setBusy(false);
+                          }
+                        }}
+                      />
+                      <span>
+                        {ch.channelTitle}
+                        {ch.channelHandle ? ` (${ch.channelHandle})` : ""}
+                      </span>
+                    </label>
+                    <button
+                      type="button"
+                      className="btn outline"
+                      disabled={busy}
+                      onClick={async () => {
+                        setBusy(true);
+                        try {
+                          const res = await fetch("/api/admin/social/reels", {
+                            method: "POST",
+                            headers: { "Content-Type": "application/json" },
+                            body: JSON.stringify({ action: "disconnect_youtube", channelId: ch.channelId }),
+                          });
+                          if (res.ok) await loadData();
+                        } finally {
+                          setBusy(false);
+                        }
+                      }}
+                      style={{ fontSize: "11px", padding: "2px 8px" }}
+                    >
+                      Remove
+                    </button>
+                  </div>
+                ))}
+              </div>
+            )}
 
             <label style={{ display: "grid", gap: "4px", fontSize: "13px" }}>
               <span>WhatsApp 6:00 AM Delivery</span>
@@ -1186,11 +1280,20 @@ export function ReelsAutoPostPanel() {
                       YT:{" "}
                       {!item.youtube
                         ? "Not run"
-                        : item.youtube.ok
-                          ? item.youtube.skipped
-                            ? `Skipped (${item.youtube.reason || "Off"})`
-                            : "✓ Live"
-                          : `✕ ${item.youtube.reason || "Failed"}`}
+                        : item.youtube.accounts && item.youtube.accounts.length > 0
+                          ? (() => {
+                              const live = item.youtube.accounts.filter((a) => a.ok && !a.skipped && a.id).length;
+                              return live > 0
+                                ? `✓ ${live}/${item.youtube.accounts.length} Live`
+                                : item.youtube.skipped
+                                  ? `Skipped (${item.youtube.reason || "Off"})`
+                                  : `✕ ${item.youtube.reason || "Failed"}`;
+                            })()
+                          : item.youtube.ok
+                            ? item.youtube.skipped
+                              ? `Skipped (${item.youtube.reason || "Off"})`
+                              : "✓ Live"
+                            : `✕ ${item.youtube.reason || "Failed"}`}
                     </span>
                     <span>WA Sent: {item.whatsapp?.sentCount ?? 0}</span>
                   </div>
@@ -1216,11 +1319,19 @@ export function ReelsAutoPostPanel() {
                       FB Reel
                     </a>
                   )}
-                  {item.youtube?.permalink && (
-                    <a href={item.youtube.permalink} target="_blank" rel="noreferrer" style={{ color: "#dc2626" }}>
-                      YT Short
-                    </a>
-                  )}
+                  {item.youtube?.accounts && item.youtube.accounts.length > 0
+                    ? item.youtube.accounts
+                        .filter((a) => a.ok && !a.skipped && a.permalink)
+                        .map((a) => (
+                          <a key={a.channelId} href={a.permalink} target="_blank" rel="noreferrer" style={{ color: "#dc2626" }}>
+                            YT ({a.channelHandle || a.channelTitle})
+                          </a>
+                        ))
+                    : item.youtube?.permalink && (
+                        <a href={item.youtube.permalink} target="_blank" rel="noreferrer" style={{ color: "#dc2626" }}>
+                          YT Short
+                        </a>
+                      )}
                 </div>
               </div>
             ))}

@@ -788,7 +788,8 @@ async function main() {
         const pubRes = await reels.runDailyReelsPipeline({
           stage: "publish",
           dryRun: false,
-          trigger: "manual",
+          trigger: args.ifDue ? "cron" : "manual",
+          localVideoPath: outMp4,
         });
         console.log("[studio] Publish result:", JSON.stringify(pubRes, null, 2));
       }

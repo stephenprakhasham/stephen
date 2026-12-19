@@ -1847,8 +1847,9 @@ if (window.self === window.top) {
                   <span id="reelYtStatusText">Checking YouTube channel connection…</span>
                   <div style="display:flex;gap:6px;flex-wrap:wrap">
                     <button type="button" id="reelYtConnectBtn" class="btn-secondary" style="padding:5px 10px;font-size:11.5px;border-color:#dc2626;color:#b91c1c;background:#fff">▶ Connect YouTube</button>
-                    <button type="button" id="reelYtDisconnectBtn" class="btn-secondary hidden" style="padding:5px 10px;font-size:11.5px;color:#6b7280">Disconnect</button>
+                    <button type="button" id="reelYtDisconnectBtn" class="btn-secondary hidden" style="padding:5px 10px;font-size:11.5px;color:#6b7280">Disconnect All</button>
                   </div>
+                  <div id="reelYtChannelsList" style="width:100%;display:grid;gap:6px;margin-top:4px"></div>
                 </div>
               </div>
             </div>
@@ -4729,24 +4730,87 @@ function renderReelsConfigBar(st, eligible){
 }
 
 function renderYouTubeConnectBox(yt){
-  const txt = $("reelYtStatusText"), btn = $("reelYtConnectBtn"), dis = $("reelYtDisconnectBtn");
+  const txt = $("reelYtStatusText"), btn = $("reelYtConnectBtn"), dis = $("reelYtDisconnectBtn"), list = $("reelYtChannelsList");
   if(!txt) return;
   if(!yt || !yt.envConfigured){
     txt.innerHTML = 'OAuth env vars pending — add <code>YOUTUBE_CLIENT_ID</code> &amp; <code>YOUTUBE_CLIENT_SECRET</code> in Vercel.';
     if(btn){ btn.textContent = "▶ Connect YouTube"; btn.disabled = true; }
     if(dis) dis.classList.add("hidden");
+    if(list) list.innerHTML = "";
     return;
   }
   if(btn) btn.disabled = false;
-  if(yt.connected){
+  const channels = Array.isArray(yt.channels) ? yt.channels : [];
+  if(channels.length > 0 || yt.connected){
+    const activeCount = channels.filter(c=>c && c.enabled !== false).length || (yt.connected ? 1 : 0);
     const label = yt.channelHandle ? `${yt.channelTitle} (${yt.channelHandle})` : (yt.channelTitle || "Connected");
-    txt.innerHTML = `<span style="color:#166534">✓ Connected: <b>${esc(label)}</b></span>`;
-    if(btn) btn.textContent = "↻ Switch Channel";
-    if(dis) dis.classList.remove("hidden");
+    txt.innerHTML = channels.length > 1
+      ? `<span style="color:#166534">✓ <b>${activeCount}/${channels.length} YouTube Channels</b> active for Shorts auto-post</span>`
+      : `<span style="color:#166534">✓ Connected: <b>${esc(label)}</b></span>`;
+    if(btn) btn.textContent = "▶ + Add Another YouTube Channel";
+    if(dis){
+      dis.classList.remove("hidden");
+      dis.textContent = channels.length > 1 ? "Disconnect All" : "Disconnect";
+    }
   }else{
     txt.innerHTML = `Ready! Callback URL: <code>${esc(yt.redirectUri || "")}</code>`;
     if(btn) btn.textContent = "▶ Connect YouTube Channel";
     if(dis) dis.classList.add("hidden");
+  }
+  if(list){
+    if(channels.length === 0){
+      list.innerHTML = "";
+    }else{
+      list.innerHTML = channels.map(ch=>{
+        const chUrl = ch.channelHandle ? ("https://www.youtube.com/" + (ch.channelHandle.startsWith("@") ? ch.channelHandle : ("@" + ch.channelHandle))) : ("https://www.youtube.com/channel/" + ch.channelId);
+        const chLabel = ch.channelHandle ? `${ch.channelTitle} (${ch.channelHandle})` : (ch.channelTitle || ch.channelId);
+        return `<div style="display:flex;align-items:center;justify-content:space-between;gap:8px;padding:6px 8px;border-radius:8px;background:#fff;border:1px solid #fecaca">` +
+          `<label style="display:flex;align-items:center;gap:7px;cursor:pointer;color:#111827;font-size:12px">` +
+            `<input type="checkbox" data-yt-toggle="${esc(ch.channelId)}"${ch.enabled !== false ? " checked" : ""}>` +
+            `<a href="${esc(chUrl)}" target="_blank" rel="noopener" style="color:#b91c1c;text-decoration:none">▶ ${esc(chLabel)}</a>` +
+          `</label>` +
+          `<button type="button" class="btn-secondary" data-yt-remove="${esc(ch.channelId)}" style="padding:2px 8px;font-size:11px;min-height:24px;color:#6b7280">Remove</button>` +
+        `</div>`;
+      }).join("");
+      list.querySelectorAll("[data-yt-toggle]").forEach(cb=>{
+        cb.onchange = async ()=>{
+          const channelId = cb.getAttribute("data-yt-toggle");
+          if(!channelId) return;
+          cb.disabled = true;
+          try{
+            const res = await fetch("/api/admin/social/reels", {
+              method:"POST", credentials:"include", headers: await waAuthHeaders({"Content-Type":"application/json"}),
+              body: JSON.stringify({ action: "toggle_youtube_channel", channelId, enabled: !!cb.checked })
+            });
+            const data = await res.json().catch(()=>({}));
+            if(res.ok && data.ok){
+              showReelsNotice(`YouTube channel ${cb.checked ? "enabled" : "paused"} for auto-post.`);
+              await refreshReelsAdmin();
+            }else{
+              cb.checked = !cb.checked;
+              showReelsNotice(data.error || "Could not update YouTube channel.");
+            }
+          }finally{ cb.disabled = false; }
+        };
+      });
+      list.querySelectorAll("[data-yt-remove]").forEach(rmBtn=>{
+        rmBtn.onclick = async ()=>{
+          const channelId = rmBtn.getAttribute("data-yt-remove");
+          if(!channelId || !confirm("Remove this YouTube channel from auto-posting?")) return;
+          rmBtn.disabled = true;
+          try{
+            const res = await fetch("/api/admin/social/reels", {
+              method:"POST", credentials:"include", headers: await waAuthHeaders({"Content-Type":"application/json"}),
+              body: JSON.stringify({ action: "disconnect_youtube", channelId })
+            });
+            if(res.ok){
+              showReelsNotice("YouTube channel removed.");
+              await refreshReelsAdmin();
+            }
+          }finally{ rmBtn.disabled = false; }
+        };
+      });
+    }
   }
 }
 
@@ -4855,13 +4919,30 @@ function renderReelsHistory(list){
   reelsHistoryPage = Math.min(Math.max(1, reelsHistoryPage), totalPages);
   const start = (reelsHistoryPage - 1) * REELS_PAGE_SIZE;
   const pageItems = reelsHistoryCache.slice(start, start + REELS_PAGE_SIZE);
+  const enabledYtChannels = (lastReelsAdminData && lastReelsAdminData.youtubeStatus && Array.isArray(lastReelsAdminData.youtubeStatus.channels))
+    ? lastReelsAdminData.youtubeStatus.channels.filter(c=>c && c.enabled !== false)
+    : [];
   box.innerHTML = pageItems.map(item=>{
     const igText = item.instagram && item.instagram.ok ? (item.instagram.skipped ? "Skipped" : "✓ Live") : ("✕ " + ((item.instagram&&item.instagram.reason)||"Failed"));
     const fbText = item.facebook && item.facebook.ok ? (item.facebook.skipped ? "Skipped" : "✓ Live") : ("✕ " + ((item.facebook&&item.facebook.reason)||"Failed"));
+    const ytAccs = item.youtube && Array.isArray(item.youtube.accounts) ? item.youtube.accounts : [];
+    const liveYtAccs = ytAccs.filter(a=>a && a.ok && !a.skipped && a.id);
     const ytText = !item.youtube
       ? "Not run"
-      : (item.youtube.ok ? (item.youtube.skipped ? `Skipped (${item.youtube.reason||"Off"})` : "✓ Live") : ("✕ " + (item.youtube.reason||"Failed")));
-    const showYtRetry = !!(item.videoUrl && (!item.youtube || !item.youtube.ok || item.youtube.skipped));
+      : (ytAccs.length > 0
+          ? (liveYtAccs.length > 0
+              ? `✓ ${liveYtAccs.length}/${ytAccs.length} Live`
+              : (item.youtube.skipped ? `Skipped (${item.youtube.reason||"Off"})` : `✕ ${item.youtube.reason||"Failed"}`))
+          : (item.youtube.ok ? (item.youtube.skipped ? `Skipped (${item.youtube.reason||"Off"})` : "✓ Live") : ("✕ " + (item.youtube.reason||"Failed"))));
+    const hasMissingEnabledYt = enabledYtChannels.length > 0 && enabledYtChannels.some(ch=>{
+      if(ytAccs.length > 0) return !ytAccs.some(a=>a.channelId === ch.channelId && a.ok && !a.skipped && a.id);
+      if(item.youtube && item.youtube.ok && !item.youtube.skipped && item.youtube.id) return enabledYtChannels.length > 1;
+      return true;
+    });
+    const showYtRetry = !!(item.videoUrl && (hasMissingEnabledYt || !item.youtube || !item.youtube.ok || item.youtube.skipped));
+    const ytLinksHtml = liveYtAccs.length > 0
+      ? liveYtAccs.map(a=>`<a href="${esc(a.permalink || ("https://www.youtube.com/shorts/" + a.id))}" target="_blank" rel="noopener" style="color:#dc2626">▶ YT (${esc(a.channelHandle || a.channelTitle || "Short")})</a>`).join("")
+      : (item.youtube && item.youtube.permalink ? `<a href="${esc(item.youtube.permalink)}" target="_blank" rel="noopener" style="color:#dc2626">▶ YT Short</a>` : "");
     const waCount = (item.whatsapp && typeof item.whatsapp.sentCount === "number") ? item.whatsapp.sentCount : 0;
     return `<div class="reel-history-row">` +
       `<div><b>${esc(item.title||"")}</b> <span style="color:#6f6b70">(${esc(item.category||"")}) · ${esc(waTime(item.createdAt))}</span>` +
@@ -4871,7 +4952,7 @@ function renderReelsHistory(list){
         (item.keyframeSheetUrl ? `<a href="${esc(item.keyframeSheetUrl)}" target="_blank" rel="noopener" style="color:#7c3aed">🎞️ Frames</a>` : "") +
         (item.instagram&&item.instagram.permalink ? `<a href="${esc(item.instagram.permalink)}" target="_blank" rel="noopener" style="color:#db2777">IG Reel</a>` : "") +
         (item.facebook&&item.facebook.permalink ? `<a href="${esc(item.facebook.permalink)}" target="_blank" rel="noopener" style="color:#1d4ed8">FB Reel</a>` : "") +
-        (item.youtube&&item.youtube.permalink ? `<a href="${esc(item.youtube.permalink)}" target="_blank" rel="noopener" style="color:#dc2626">▶ YT Short</a>` : "") +
+        ytLinksHtml +
         `<button type="button" class="btn-secondary" data-tweak-reel="${esc(item.id)}" style="padding:3px 9px;font-size:11px;min-height:26px;border-color:#a5b4fc;color:#4338ca">✏️ Tweak</button>` +
         (showYtRetry ? `<button type="button" class="btn-secondary" data-retry-yt="${esc(item.id)}" style="padding:3px 9px;font-size:11px;min-height:26px;border-color:#fca5a5;color:#b91c1c">↻ Push YT</button>` : "") +
       `</div>` +
@@ -4907,8 +4988,11 @@ function renderReelsHistory(list){
         });
         const data = await res.json().catch(()=>({}));
         if(res.ok && data.ok){
-          showReelsNotice("YouTube Short published! " + (data.youtube?.permalink || ""));
-          if(Array.isArray(data.history)) renderReelsHistory(data.history);
+          const accs = Array.isArray(data.youtube?.accounts) ? data.youtube.accounts.filter(a=>a && a.ok && !a.skipped && a.permalink) : [];
+          showReelsNotice(accs.length > 0
+            ? ("YouTube Shorts live on " + accs.map(a=>a.channelHandle || a.channelTitle || a.id).join(", ") + "!")
+            : ("YouTube Short published! " + (data.youtube?.permalink || "")));
+          await refreshReelsAdmin();
         }else{
           showReelsNotice(data.reason || data.error || "YouTube Short upload failed.");
         }
@@ -5332,14 +5416,14 @@ if($("reelYtConnectBtn")){
 }
 if($("reelYtDisconnectBtn")){
   $("reelYtDisconnectBtn").onclick = async ()=>{
-    if(!confirm("Disconnect YouTube channel from auto-posting?")) return;
+    if(!confirm("Disconnect ALL connected YouTube channels from auto-posting?")) return;
     setReelsBusy(true);
     try{
       const res = await fetch("/api/admin/social/reels", {
         method:"POST", credentials:"include", headers: await waAuthHeaders({"Content-Type":"application/json"}),
         body: JSON.stringify({ action: "disconnect_youtube" })
       });
-      if(res.ok){ showReelsNotice("YouTube channel disconnected."); await refreshReelsAdmin(); }
+      if(res.ok){ showReelsNotice("All YouTube channels disconnected."); await refreshReelsAdmin(); }
     }finally{ setReelsBusy(false); }
   };
 }
