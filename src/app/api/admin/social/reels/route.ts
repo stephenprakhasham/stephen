@@ -55,7 +55,10 @@ import {
   listVideoEditingSkills,
   selectVideoEditingSkill,
 } from "@/lib/video-skills";
-import { syncTrendingTamilSong } from "@/lib/trending-audio";
+import {
+  syncTrendingTamilSong,
+  syncTrendingTamilSongBatch,
+} from "@/lib/trending-audio";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -186,7 +189,9 @@ export async function POST(req: Request) {
       | "quick_edit_rerender"
       | "clear_edit_override"
       | "fetch_trending_song_now"
+      | "batch_fetch_trending_songs"
       | "activate_song_rotation";
+    count?: number;
     historyId?: string;
     channelId?: string;
     enabled?: boolean;
@@ -670,6 +675,25 @@ export async function POST(req: Request) {
         trendingAudioStats: computeTrendingAudioStats(songs, settings),
       },
       { status: syncRes.ok ? 200 : 500 }
+    );
+  }
+
+  if (body.action === "batch_fetch_trending_songs") {
+    const count = Math.min(30, Math.max(1, Number(body.count) || 25));
+    const batchRes = await syncTrendingTamilSongBatch({ count });
+    const [songs, settings] = await Promise.all([listReelSongs(), getReelsSettings()]);
+    return NextResponse.json(
+      {
+        ok: batchRes.ok,
+        addedCount: batchRes.addedCount,
+        addedSongs: batchRes.addedSongs,
+        milestoneReached: batchRes.milestoneReached,
+        reason: batchRes.reason,
+        songs,
+        settings,
+        trendingAudioStats: computeTrendingAudioStats(songs, settings),
+      },
+      { status: batchRes.ok ? 200 : 500 }
     );
   }
 

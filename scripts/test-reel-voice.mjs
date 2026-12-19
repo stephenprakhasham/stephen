@@ -533,7 +533,7 @@ async function runOfflineMatrix(audioMixer, reels, youtubeSocial, trendingAudio)
   stubMultiYt = false;
 
   console.log("\n[7] 3-Day Auto-Trending Audio Agent & 100-Song Rotation");
-  const reelsStatePath = path.join(PROJECT_ROOT, ".data", "reels-auto-state.json");
+  const reelsStatePath = path.join(PROJECT_ROOT, ".data", "social-reels.json");
   let savedReelsStateRaw = null;
   if (existsSync(reelsStatePath)) {
     savedReelsStateRaw = await fs.readFile(reelsStatePath, "utf8");
@@ -582,6 +582,18 @@ async function runOfflineMatrix(audioMixer, reels, youtubeSocial, trendingAudio)
     const rot = await reels.activateHundredSongRotation();
     checkEqual("activateHundredSongRotation reactivates all songs into rotation", rot.activatedCount, 2);
     checkEqual("activateHundredSongRotation sets songMode=auto_rotate", rot.settings.songMode, "auto_rotate");
+
+    const batchRes = await trendingAudio.syncTrendingTamilSongBatch({
+      count: 2,
+      now: day4 + 5000,
+      overrideCandidates: [
+        { externalKey: "itunes:2001", title: "Track Alpha", artist: "Artist A", previewUrl: "https://audio-ssl.itunes.apple.com/stub/a.m4a", source: "itunes_search_tamil", rankScore: 900 },
+        { externalKey: "itunes:2002", title: "Track Beta", artist: "Artist B", previewUrl: "https://audio-ssl.itunes.apple.com/stub/b.m4a", source: "itunes_search_tamil", rankScore: 850 },
+      ],
+    });
+    checkEqual("syncTrendingTamilSongBatch imports 2 unique active songs", batchRes.addedCount, 2);
+    check("syncTrendingTamilSongBatch marks imported songs active for immediate rotation", Boolean(batchRes.addedSongs.every((s) => s.active === true)));
+    checkEqual("syncTrendingTamilSongBatch activates songMode=auto_rotate", batchRes.stats.totalSongs, 4);
   } finally {
     process.env.CLOUDINARY_CLOUD_NAME = prevCloud.name;
     process.env.CLOUDINARY_API_KEY = prevCloud.key;

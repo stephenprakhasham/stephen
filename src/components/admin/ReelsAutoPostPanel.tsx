@@ -980,6 +980,34 @@ export function ReelsAutoPostPanel() {
                   type="button"
                   className="btn outline"
                   disabled={busy}
+                  style={{ fontSize: "11.5px", padding: "4px 9px", borderColor: "#ec4899", color: "#9d174d" }}
+                  onClick={async () => {
+                    setBusy(true);
+                    setNotice("Batch-importing 25 trending 30s Tamil songs into playlist…");
+                    try {
+                      const res = await fetch("/api/admin/social/reels", {
+                        method: "POST",
+                        headers: { "Content-Type": "application/json" },
+                        body: JSON.stringify({ action: "batch_fetch_trending_songs", count: 25 }),
+                      });
+                      const d = await res.json().catch(() => ({}));
+                      if (res.ok && d.ok) {
+                        setNotice(`Imported ${d.addedCount || 0} active Tamil songs for Auto-Rotation.`);
+                        await loadData();
+                      } else {
+                        setNotice(d.reason || d.error || "Batch import failed.");
+                      }
+                    } finally {
+                      setBusy(false);
+                    }
+                  }}
+                >
+                  🚀 Batch Fill 25 Songs
+                </button>
+                <button
+                  type="button"
+                  className="btn outline"
+                  disabled={busy}
                   style={{ fontSize: "11.5px", padding: "4px 9px" }}
                   onClick={async () => {
                     setBusy(true);
@@ -1003,6 +1031,34 @@ export function ReelsAutoPostPanel() {
                   }}
                 >
                   ⚡ Fetch Trending 30s Tamil Song
+                </button>
+                <button
+                  type="button"
+                  className="btn outline"
+                  disabled={busy}
+                  style={{ fontSize: "11.5px", padding: "4px 9px", borderColor: "#ec4899", color: "#9d174d" }}
+                  onClick={async () => {
+                    setBusy(true);
+                    setNotice("Batch-importing 25 trending 30s Tamil songs into playlist…");
+                    try {
+                      const res = await fetch("/api/admin/social/reels", {
+                        method: "POST",
+                        headers: { "Content-Type": "application/json" },
+                        body: JSON.stringify({ action: "batch_fetch_trending_songs", count: 25 }),
+                      });
+                      const d = await res.json().catch(() => ({}));
+                      if (res.ok && d.ok) {
+                        setNotice(`Imported ${d.addedCount || 0} active Tamil songs for Auto-Rotation.`);
+                        await loadData();
+                      } else {
+                        setNotice(d.reason || d.error || "Batch import failed.");
+                      }
+                    } finally {
+                      setBusy(false);
+                    }
+                  }}
+                >
+                  🚀 Batch Fill 25 Songs
                 </button>
                 <button
                   type="button"

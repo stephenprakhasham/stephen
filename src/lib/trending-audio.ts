@@ -41,6 +41,10 @@ const TAMIL_SEARCH_QUERIES = [
   "tamil kuthu",
   "yuvan tamil",
   "hiphop tamizha",
+  "tamil love hits",
+  "dhanush tamil",
+  "tamil melody",
+  "sivakarthikeyan tamil",
 ];
 
 function normalizeSongKeyTitle(raw: string): string {
@@ -146,7 +150,7 @@ export async function fetchAppleTamilTrendingCandidates(
 
   // 2. iTunes India Search across latest Tamil trending queries
   for (const term of TAMIL_SEARCH_QUERIES) {
-    if (found.size >= 35) break;
+    if (found.size >= 60) break;
     try {
       const searchUrl = `https://itunes.apple.com/search?term=${encodeURIComponent(
         term
@@ -374,6 +378,171 @@ export async function syncTrendingTamilSong(options: {
     ok: true,
     retiredCount: retired.retiredCount,
     addedSong: added,
+    stats: computeTrendingAudioStats(refreshedSongs, savedSettings),
+  };
+}
+
+export interface TrendingBatchSyncResult {
+  ok: boolean;
+  reason?: string;
+  addedCount: number;
+  addedSongs: ReelSongClip[];
+  milestoneReached?: boolean;
+  stats: TrendingAudioStats;
+}
+
+/**
+ * Batch-imports up to `count` (default 25) unique Tamil trending 30s tracks in parallel
+ * Cloudinary uploads and activates them immediately for multi-song Auto-Rotation.
+ */
+export async function syncTrendingTamilSongBatch(options: {
+  count?: number;
+  dryRun?: boolean;
+  now?: number;
+  overrideCandidates?: TrendingAudioCandidate[];
+} = {}): Promise<TrendingBatchSyncResult> {
+  const now = options.now ?? Date.now();
+  const dryRun = Boolean(options.dryRun);
+  const requestedCount = Math.min(35, Math.max(1, Number(options.count) || 25));
+
+  const [settings, songs] = await Promise.all([getReelsSettings(), listReelSongs()]);
+  const targetPool = Math.max(10, Number(settings.autoTrendingMaxPool) || 100);
+  const remainingSlots = Math.max(0, targetPool - songs.length);
+
+  if (remainingSlots === 0) {
+    if (!settings.masterRotationActivatedAt && !dryRun) {
+      const rot = await activateHundredSongRotation();
+      const updated = await listReelSongs();
+      return {
+        ok: true,
+        addedCount: 0,
+        addedSongs: [],
+        milestoneReached: true,
+        reason: `${targetPool}-song library already full! Master Auto-Rotation is active.`,
+        stats: computeTrendingAudioStats(updated, rot.settings),
+      };
+    }
+    return {
+      ok: true,
+      addedCount: 0,
+      addedSongs: [],
+      reason: `Library already has ${songs.length}/${targetPool} songs.`,
+      stats: computeTrendingAudioStats(songs, settings),
+    };
+  }
+
+  const take = Math.min(requestedCount, remainingSlots);
+  const candidates = (
+    options.overrideCandidates || (await fetchAppleTamilTrendingCandidates(songs))
+  ).slice(0, take);
+
+  if (candidates.length === 0) {
+    return {
+      ok: false,
+      addedCount: 0,
+      addedSongs: [],
+      reason: "No new unused Tamil trending tracks found right now.",
+      stats: computeTrendingAudioStats(songs, settings),
+    };
+  }
+
+  const cfg = getCloudinaryConfig();
+  const uploaded: Array<{
+    cand: TrendingAudioCandidate;
+    publicId: string;
+    mp3Url: string;
+  }> = [];
+
+  // Upload in fast 5-wide concurrent batches to stay well below Vercel 60s timeout
+  for (let i = 0; i < candidates.length; i += 5) {
+    const chunk = candidates.slice(i, i + 5);
+    const resChunk = await Promise.all(
+      chunk.map(async (cand, offset) => {
+        const cleanSlug =
+          normalizeSongKeyTitle(cand.title).replace(/\s+/g, "_").slice(0, 28) || "tamil_hit";
+        const publicId = `trending_${cleanSlug}_${now}_${i + offset}`;
+        const up = await uploadAudioToCloudinary(cand.previewUrl, publicId, {
+          folder: "yaga-audio",
+          dryRun,
+        });
+        if (!up.ok || !up.publicId) return null;
+        const rawUrl = up.secureUrl || "";
+        const mp3Url =
+          cfg && up.publicId
+            ? `https://res.cloudinary.com/${encodeURIComponent(
+                cfg.cloudName
+              )}/video/upload/f_mp3/${encodeURIComponent(up.publicId).replace(/%2F/g, "/")}.mp3`
+            : rawUrl.replace(/\.(m4a|aac|mp4|wav|ogg)(\?.*)?$/i, ".mp3");
+        return { cand, publicId: up.publicId, mp3Url };
+      })
+    );
+    for (const r of resChunk) {
+      if (r) uploaded.push(r);
+    }
+  }
+
+  if (uploaded.length === 0) {
+    return {
+      ok: false,
+      addedCount: 0,
+      addedSongs: [],
+      reason: "Cloudinary upload failed for trending tracks.",
+      stats: computeTrendingAudioStats(songs, settings),
+    };
+  }
+
+  if (dryRun) {
+    return {
+      ok: true,
+      addedCount: uploaded.length,
+      addedSongs: [],
+      reason: `dryRun: would batch-import ${uploaded.length} active Tamil tracks.`,
+      stats: computeTrendingAudioStats(songs, settings),
+    };
+  }
+
+  // Persist sequentially to avoid local JSON state write races
+  const addedSongs: ReelSongClip[] = [];
+  for (const item of uploaded) {
+    const displayTitle = `${item.cand.title} — ${item.cand.artist}`.slice(0, 64);
+    const saved = await addReelSong({
+      title: displayTitle,
+      publicId: item.publicId,
+      secureUrl: item.mp3Url,
+      durationSec: 30.5,
+      moodTag: item.cand.genre || "Tamil Trending",
+      source: "auto_trending",
+      externalKey: item.cand.externalKey,
+      artist: item.cand.artist,
+      sourceUrl: item.cand.previewUrl,
+      archivedForRotation: false,
+      active: true,
+    });
+    addedSongs.push(saved);
+  }
+
+  const savedSettings = await saveReelsSettings({
+    songMode: "auto_rotate",
+    pinnedSongId: "",
+    audioPreset: "custom",
+    customAudioPublicId: addedSongs[0]?.publicId,
+    lastTrendingSyncAt: now,
+  });
+
+  let refreshedSongs = await listReelSongs();
+  let milestoneReached = false;
+  if (refreshedSongs.length >= targetPool && !savedSettings.masterRotationActivatedAt) {
+    await activateHundredSongRotation();
+    refreshedSongs = await listReelSongs();
+    milestoneReached = true;
+  }
+
+  return {
+    ok: true,
+    addedCount: addedSongs.length,
+    addedSongs,
+    milestoneReached,
+    reason: `Batch-imported ${addedSongs.length} active 30s Tamil trending songs for Auto-Rotation!`,
     stats: computeTrendingAudioStats(refreshedSongs, savedSettings),
   };
 }
