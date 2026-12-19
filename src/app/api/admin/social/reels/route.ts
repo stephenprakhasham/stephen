@@ -27,6 +27,7 @@ import {
   getMetaSocialStatus,
   getPendingInstagramReel,
   getPreparedReel,
+  getReelEditOverride,
   getReelsSettings,
   listReelCandidates,
   listReelHistory,
@@ -37,6 +38,8 @@ import {
   retryReelYouTubePublish,
   runDailyReelsPipeline,
   saveCustomReelQueue,
+  savePreparedReel,
+  saveReelEditOverride,
   saveReelsSettings,
   stitchDailyReel,
   toggleReelSong,
@@ -68,7 +71,7 @@ export async function GET(req: Request) {
   }
 
   const origin = new URL(req.url).origin;
-  const [settings, history, candidates, pendingIg, songs, prepared, customQueue, latestWorkerRun, youtubeStatus] = await Promise.all([
+  const [settings, history, candidates, pendingIg, songs, prepared, customQueue, editOverride, latestWorkerRun, youtubeStatus] = await Promise.all([
     getReelsSettings(),
     listReelHistory(),
     listReelCandidates(),
@@ -76,6 +79,7 @@ export async function GET(req: Request) {
     listReelSongs(),
     getPreparedReel(),
     getCustomReelQueue(),
+    getReelEditOverride(),
     getLatestGitHubRenderRun().catch(() => null),
     getYouTubeStatus(origin).catch(() => null),
   ]);
@@ -130,6 +134,7 @@ export async function GET(req: Request) {
       price: c.price,
     })),
     customQueue,
+    editOverride,
     nextCandidate,
     nextCaptionPreview: nextCandidate ? buildFallbackReelCaption(nextCandidate) : "",
     predictedSkill,
@@ -170,9 +175,22 @@ export async function POST(req: Request) {
       | "dispatch_worker"
       | "youtube_auth_url"
       | "disconnect_youtube"
-      | "retry_youtube";
+      | "retry_youtube"
+      | "quick_edit_rerender"
+      | "clear_edit_override";
     historyId?: string;
     returnTo?: string;
+    editOverride?: {
+      candidateKey?: string;
+      title?: string;
+      price?: number;
+      category?: string;
+      customHookLine?: string;
+      skillId?: string;
+      themeId?: string;
+      voiceName?: ReelVoiceName;
+      dispatchNow?: boolean;
+    };
     settings?: Partial<ReelsSettings>;
     prepared?: PreparedReel;
     voiceName?: ReelVoiceName;
@@ -535,6 +553,39 @@ export async function POST(req: Request) {
     const res = await retryReelYouTubePublish(id);
     const history = await listReelHistory();
     return NextResponse.json({ ...res, history }, { status: res.ok ? 200 : 400 });
+  }
+
+  if (body.action === "quick_edit_rerender") {
+    const eo = body.editOverride || {};
+    const overrideRecord = {
+      id: `eo_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 6)}`,
+      candidateKey: eo.candidateKey ? String(eo.candidateKey).trim() : undefined,
+      title: eo.title ? String(eo.title).trim().slice(0, 100) : undefined,
+      price: Number(eo.price) > 0 ? Number(eo.price) : undefined,
+      category: eo.category ? String(eo.category).trim().slice(0, 50) : undefined,
+      customHookLine: eo.customHookLine ? String(eo.customHookLine).trim().slice(0, 80) : undefined,
+      skillId: eo.skillId ? (String(eo.skillId).trim() as ReelsSettings["skillPreset"]) : undefined,
+      themeId: eo.themeId ? (String(eo.themeId).trim() as ReelsSettings["themePreset"]) : undefined,
+      voiceName: eo.voiceName,
+      createdAt: Date.now(),
+    };
+    await Promise.all([saveReelEditOverride(overrideRecord), savePreparedReel(null)]);
+    const dis =
+      eo.dispatchNow !== false
+        ? await dispatchGitHubRenderWorkflow({ mode: "publish" })
+        : { ok: true, dispatched: false };
+    return NextResponse.json({
+      ok: dis.ok,
+      editOverride: overrideRecord,
+      dispatched: Boolean(dis.dispatched),
+      actionsUrl: "actionsUrl" in dis ? dis.actionsUrl : undefined,
+      reason: "reason" in dis ? dis.reason : undefined,
+    });
+  }
+
+  if (body.action === "clear_edit_override") {
+    await saveReelEditOverride(null);
+    return NextResponse.json({ ok: true, editOverride: null });
   }
 
   if (body.action === "upload_audio") {

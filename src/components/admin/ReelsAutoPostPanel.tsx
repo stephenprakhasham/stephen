@@ -109,6 +109,7 @@ interface ReelHistoryEntry {
   category: string;
   videoUrl: string;
   caption: string;
+  keyframeSheetUrl?: string;
   dryRun: boolean;
   createdAt: number;
   instagram: ChannelResult;
@@ -1198,6 +1199,11 @@ export function ReelsAutoPostPanel() {
                   {item.videoUrl && (
                     <a href={item.videoUrl} target="_blank" rel="noreferrer" style={{ color: "#2563eb" }}>
                       MP4
+                    </a>
+                  )}
+                  {item.keyframeSheetUrl && (
+                    <a href={item.keyframeSheetUrl} target="_blank" rel="noreferrer" style={{ color: "#7c3aed" }}>
+                      Frames
                     </a>
                   )}
                   {item.instagram?.permalink && (

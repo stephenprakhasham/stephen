@@ -34,6 +34,7 @@
     pointer-events: none;
   }
   #studioStageCanvas { z-index: 1; }
+  #threeStageCanvas { z-index: 2; mix-blend-mode: screen; opacity: 0.92; }
   #depthBgText {
     position: absolute;
     left: -160px;
@@ -59,6 +60,24 @@
     -webkit-mask-image: radial-gradient(ellipse 68% 72% at 50% 50%, #000 35%, transparent 100%);
   }
   #heroGlCanvas, #heroFallbackCanvas { z-index: 3; }
+  #sceneFeaturePill {
+    position: absolute;
+    left: 44px;
+    top: 342px;
+    padding: 9px 18px;
+    border-radius: 999px;
+    background: rgba(12, 10, 24, 0.84);
+    border: 1px solid rgba(255, 255, 255, 0.24);
+    backdrop-filter: blur(8px);
+    font-size: 16px;
+    font-weight: 800;
+    letter-spacing: 1.5px;
+    color: var(--highlight, #fde047);
+    text-transform: uppercase;
+    display: none;
+    z-index: 10;
+    box-shadow: 0 10px 26px rgba(0, 0, 0, 0.45);
+  }
   #videoStageWrap {
     position: absolute;
     inset: 0;
@@ -414,6 +433,7 @@
 <body>
 <div id="stage">
   <canvas id="studioStageCanvas" class="fullLayer" width="1080" height="1920"></canvas>
+  <canvas id="threeStageCanvas" class="fullLayer" width="540" height="960"></canvas>
   <div id="depthBgText"></div>
   <canvas id="heroGlCanvas" class="fullLayer" width="540" height="960"></canvas>
   <canvas id="heroFallbackCanvas" class="fullLayer" width="1080" height="1920" style="display:none"></canvas>
@@ -453,6 +473,7 @@
       <div id="titleAccentRule"></div>
     </div>
 
+    <div id="sceneFeaturePill">PRO STUDIO CURATION</div>
     <div id="offerBurstBadge">FLASH DEAL</div>
     <div id="kineticPop"><span id="kineticPopSpan"></span></div>
 
@@ -539,7 +560,158 @@
   let CUT_TL = null;
   let TITLE_SPLIT = null;
   let HERO_SPRING_EASE = null;
+  let THREE_CTX = null;
   let DUST_PARTICLES = [];
+
+  function initThreeStage(accentHex, highlightHex) {
+    if (THREE_CTX || !window.THREE) return THREE_CTX;
+    try {
+      const THREE = window.THREE;
+      const canvas = document.getElementById("threeStageCanvas");
+      if (!canvas) return null;
+      const renderer = new THREE.WebGLRenderer({
+        canvas,
+        alpha: true,
+        antialias: true,
+        preserveDrawingBuffer: true,
+        powerPreference: "high-performance",
+      });
+      renderer.setSize(W_GL, H_GL, false);
+      renderer.setClearColor(0x000000, 0);
+
+      const scene = new THREE.Scene();
+      const camera = new THREE.PerspectiveCamera(42, W_GL / H_GL, 0.1, 100);
+      camera.position.set(0, 0.35, 7.2);
+      camera.lookAt(0, -0.3, 0);
+
+      const accentColor = new THREE.Color(accentHex || "#ff7900");
+      const highlightColor = new THREE.Color(highlightHex || "#fde047");
+
+      scene.add(new THREE.AmbientLight(0xffffff, 0.55));
+      const keyLight = new THREE.PointLight(highlightColor, 8.5, 22);
+      keyLight.position.set(2.5, 3.2, 4.0);
+      scene.add(keyLight);
+
+      const rimLight = new THREE.PointLight(accentColor, 9.5, 22);
+      rimLight.position.set(-2.8, -1.2, 3.2);
+      scene.add(rimLight);
+
+      // 3D Turntable Halo Rings near obsidian floor (FLOOR_Y ~ y = -2.28 in cam space)
+      const pedestalGroup = new THREE.Group();
+      pedestalGroup.position.set(0, -2.18, 0);
+
+      const outerRing = new THREE.Mesh(
+        new THREE.TorusGeometry(2.15, 0.042, 16, 96),
+        new THREE.MeshStandardMaterial({
+          color: highlightColor,
+          emissive: accentColor,
+          emissiveIntensity: 0.72,
+          metalness: 0.85,
+          roughness: 0.18,
+        })
+      );
+      outerRing.rotation.x = Math.PI * 0.44;
+      pedestalGroup.add(outerRing);
+
+      const innerRing = new THREE.Mesh(
+        new THREE.TorusGeometry(1.58, 0.024, 12, 80),
+        new THREE.MeshStandardMaterial({
+          color: 0xffffff,
+          emissive: highlightColor,
+          emissiveIntensity: 0.9,
+          metalness: 0.92,
+          roughness: 0.12,
+        })
+      );
+      innerRing.rotation.x = Math.PI * 0.44;
+      innerRing.position.y = 0.08;
+      pedestalGroup.add(innerRing);
+      scene.add(pedestalGroup);
+
+      // Volumetric orbital wireframe ring framing hero product depth
+      const orbitalHalo = new THREE.Mesh(
+        new THREE.TorusGeometry(2.55, 0.015, 10, 96),
+        new THREE.MeshBasicMaterial({
+          color: highlightColor,
+          transparent: true,
+          opacity: 0.28,
+        })
+      );
+      orbitalHalo.position.set(0, 0.18, -1.2);
+      scene.add(orbitalHalo);
+
+      // 8 Floating Metallic/Glass Prisms orbiting smoothly in 3D space
+      const prismGeom = new THREE.OctahedronGeometry(0.18, 0);
+      const prisms = Array.from({ length: 8 }, (_, idx) => {
+        const mesh = new THREE.Mesh(
+          prismGeom,
+          new THREE.MeshStandardMaterial({
+            color: idx % 2 === 0 ? highlightColor : accentColor,
+            emissive: idx % 2 === 0 ? accentColor : highlightColor,
+            emissiveIntensity: 0.55,
+            metalness: 0.8,
+            roughness: 0.2,
+            transparent: true,
+            opacity: 0.55,
+          })
+        );
+        scene.add(mesh);
+        return {
+          mesh,
+          angle0: (idx / 8) * Math.PI * 2,
+          radius: 2.35 + (idx % 3) * 0.45,
+          yBase: -1.2 + (idx % 4) * 0.88,
+          speed: (idx % 2 === 0 ? 1 : -1) * (0.28 + (idx % 3) * 0.09),
+        };
+      });
+
+      THREE_CTX = { renderer, scene, camera, pedestalGroup, outerRing, innerRing, orbitalHalo, prisms, keyLight, rimLight };
+      return THREE_CTX;
+    } catch (err) {
+      console.warn("[three-stage] unavailable, using 2D cyclorama only:", err?.message || err);
+      return null;
+    }
+  }
+
+  function renderThreeStage(t, beatPulse, sceneIdx) {
+    if (!THREE_CTX) return;
+    const { renderer, scene, camera, pedestalGroup, outerRing, innerRing, orbitalHalo, prisms, keyLight, rimLight } = THREE_CTX;
+    const spinMul = sceneIdx === 2 ? 1.45 : sceneIdx === 3 ? 1.8 : 1.0;
+    outerRing.rotation.z = t * 0.42 * spinMul;
+    innerRing.rotation.z = -t * 0.68 * spinMul;
+    const ringScale = 1.0 + beatPulse * 0.045;
+    pedestalGroup.scale.set(ringScale, 1, ringScale);
+
+    orbitalHalo.rotation.x = Math.sin(t * 0.35) * 0.45 + 0.3;
+    orbitalHalo.rotation.y = t * 0.24 * spinMul;
+
+    keyLight.position.x = Math.sin(t * 0.62) * 3.2;
+    keyLight.position.y = 2.6 + Math.cos(t * 0.48) * 0.8;
+    rimLight.position.x = -Math.sin(t * 0.54) * 3.2;
+
+    for (const p of prisms) {
+      const a = p.angle0 + t * p.speed;
+      p.mesh.position.x = Math.cos(a) * p.radius;
+      p.mesh.position.z = Math.sin(a) * 1.4 - 0.8;
+      p.mesh.position.y = p.yBase + Math.sin(t * 1.15 + p.angle0) * 0.22;
+      p.mesh.rotation.x = t * 0.9 + p.angle0;
+      p.mesh.rotation.y = t * 1.2;
+    }
+    camera.position.x = Math.sin(t * 0.38) * 0.14;
+    renderer.render(scene, camera);
+  }
+
+  function computeBeatCutTimes(dur, bpm) {
+    const barBeats = bpm >= 118 ? 7 : 6;
+    const stepSec = (60 / bpm) * barBeats;
+    const cuts = [1.65];
+    let cursor = 1.65 + stepSec;
+    while (cursor < dur - 1.5) {
+      cuts.push(Math.round(cursor * 100) / 100);
+      cursor += stepSec;
+    }
+    return cuts;
+  }
   let BOKEH_ORBS = [];
   let BOKEH_SPRITE = null;
   let WARM_GLOW_SPRITE = null;
@@ -1143,8 +1315,10 @@
     const th = job.theme || {};
     BPM = (sk.id === "luxury_velvet" || sk.id === "wholesale_catalogue" || sk.id === "analog_luxury_halation") ? 112 : 122;
 
-    // Pacing tailored for smooth cinematic shots (~2.8s-3.5s hero shots rather than rushed 1s jumps)
-    CUT_TIMES = [1.65, 5.2, 8.8, 12.6, 16.4, 20.2, 24.0, 27.6].filter((ct) => ct < dur - 1.2);
+    // Snap every visual scene cut & Whoosh SFX to musical downbeats matching BPM
+    CUT_TIMES = computeBeatCutTimes(dur, BPM);
+
+    initThreeStage(th.accent || "#ff7900", th.highlight || "#fde047");
 
     const depthWord = String(job.candidate?.category || "YAGA'S MART")
       .replace(/[^A-Za-z0-9\s]/g, " ")
@@ -1357,20 +1531,30 @@
     document.getElementById("cineBarTop").style.height = barH + "px";
     document.getElementById("cineBarBot").style.height = barH + "px";
 
-    // Select showcase subject cleanly across Acts:
-    // Act 1 (1.65..8.8): Hero Studio Pedestal | Act 2A (8.8..12.6): Hero Macro Detail
-    // Act 2B (12.6..24.0): Collection Runway across showcase items | Act 3 (24.0+): Hero Finale
+    // 4-Scene Musical Structure:
+    // Scene 0 (Act 1: cut 1..2): Hero Hook Slam | Scene 1 (Act 2A: cut 3): 3D Macro Detail
+    // Scene 2 (Act 2B: cut 4..max-2): Multi-SKU Runway | Scene 3 (Act 3: last 2 cuts): COD Urgency Finale
     let activeIdx = 0;
     let isMacroShot = false;
-    if (t >= 8.8 && t < 12.6) {
+    let sceneMode = 0;
+    const finaleStartCut = Math.max(4, CUT_TIMES.length - 2);
+    if (cutIdx >= finaleStartCut) {
+      activeIdx = 0;
+      sceneMode = 3;
+    } else if (cutIdx === 3) {
       activeIdx = 0;
       isMacroShot = true;
-    } else if (t >= 12.6 && t < 24.0 && items.length >= 2) {
-      activeIdx = 1 + ((cutIdx - 3) % Math.max(1, items.length - 1));
+      sceneMode = 1;
+    } else if (cutIdx >= 4 && items.length >= 2) {
+      activeIdx = 1 + ((cutIdx - 4) % Math.max(1, items.length - 1));
       activeIdx = Math.min(items.length - 1, Math.max(1, activeIdx));
-    } else if (t >= 12.6 && t < 24.0 && items.length === 1) {
+      sceneMode = 2;
+    } else if (cutIdx >= 4 && items.length === 1) {
       isMacroShot = cutIdx % 2 === 1;
+      sceneMode = 2;
     }
+
+    renderThreeStage(t, beatPulse, sceneMode);
 
     const activeItem = items[activeIdx] || hero;
     const prevIdx = Math.max(0, activeIdx - 1);
@@ -1498,26 +1682,31 @@
     const titleEl = document.getElementById("mainTitle");
     const subEl = document.getElementById("subTitle");
 
-    if (t < 8.8) {
+    const featurePill = document.getElementById("sceneFeaturePill");
+    if (sceneMode === 0) {
       setText(actPill, th.ribbonText || "FEATURED");
       setText(kicker, `${(hero.category || "COLLECTION").toUpperCase()} · STUDIO SPOTLIGHT`);
-      setText(titleEl, hero.title);
+      setText(titleEl, JOB.customHookLine || hero.title);
       setText(subEl, "Direct Offer · Instant WhatsApp Booking");
-    } else if (t < 12.6) {
+      if (featurePill) { featurePill.textContent = "VIRAL STUDIO PICK"; featurePill.style.display = t >= 1.65 ? "block" : "none"; }
+    } else if (sceneMode === 1) {
       setText(actPill, "DETAIL VIEW");
       setText(kicker, "CRAFTSMANSHIP & FINISH");
       setText(titleEl, hero.title);
       setText(subEl, "Quality Checked · 100% Cash on Delivery");
-    } else if (t < 24.0) {
+      if (featurePill) { featurePill.textContent = "3D MACRO DETAIL"; featurePill.style.display = "block"; }
+    } else if (sceneMode === 2) {
       setText(actPill, items.length >= 2 ? `DEAL ${activeIdx + 1} / ${items.length}` : "STUDIO VIEW");
       setText(kicker, `${(displayItem.category || "COLLECTION").toUpperCase()} PICK`);
       setText(titleEl, displayItem.title);
       setText(subEl, "Trending Today · Fast Dispatch");
+      if (featurePill) { featurePill.textContent = items.length >= 2 ? `COLLECTION ${activeIdx + 1}/${items.length}` : "CURATED FAVORITE"; featurePill.style.display = "block"; }
     } else {
       setText(actPill, "ORDER NOW");
       setText(kicker, "LIMITED STOCK · BOOK TODAY");
       setText(titleEl, hero.title);
       setText(subEl, "DM or WhatsApp +91 97876 08569");
+      if (featurePill) { featurePill.textContent = "100% COD AVAILABLE"; featurePill.style.display = "block"; }
     }
 
     const headEl = document.getElementById("headlineWrap");
@@ -1529,7 +1718,7 @@
           try { TITLE_SPLIT.revert(); } catch {}
           TITLE_SPLIT = null;
         }
-        window.gsap.set(["#kickerBadge", "#subTitle", "#titleAccentRule", "#actPill", "#priceCard", "#offerBurstBadge", "#kineticPop"], {
+        window.gsap.set(["#kickerBadge", "#subTitle", "#titleAccentRule", "#actPill", "#priceCard", "#offerBurstBadge", "#sceneFeaturePill", "#kineticPop"], {
           clearProps: "transform,opacity",
         });
         if (window.SplitText) {
@@ -1568,6 +1757,12 @@
             { scale: 0.72, opacity: 0 },
             { scale: 1, opacity: 1, duration: 0.34, ease: "back.out(2.1)" },
             0
+          )
+          .fromTo(
+            "#sceneFeaturePill",
+            { x: -30, opacity: 0 },
+            { x: 0, opacity: 1, duration: 0.36, ease: "back.out(1.7)" },
+            0.08
           )
           .fromTo(
             "#offerBurstBadge",

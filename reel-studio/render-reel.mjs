@@ -6,6 +6,7 @@ import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import ffmpegStatic from "ffmpeg-static";
 import puppeteer from "puppeteer-core";
+import sharp from "sharp";
 import {
   buildCutSfxWavBuffer,
   buildProceduralBeatWavBuffer,
@@ -454,6 +455,14 @@ async function main() {
         await page.addScriptTag({ path: scriptPath });
       }
     }
+    const threeModulePath = path.join(__dirname, "node_modules", "three", "build", "three.module.js");
+    if (existsSync(threeModulePath)) {
+      await page.addScriptTag({
+        type: "module",
+        content: `import * as THREE from "${pathToFileURL(threeModulePath).href}"; window.THREE = THREE;`,
+      });
+      await page.waitForFunction(() => Boolean(window.THREE), { timeout: 5000 }).catch(() => null);
+    }
     await page.evaluate(async () => {
       if (document.fonts && document.fonts.ready) await document.fonts.ready;
     });
@@ -529,11 +538,20 @@ async function main() {
       }
     );
 
+    const sheetMarks = [
+      Math.min(totalFrames - 1, Math.round(0.85 * fps)),
+      Math.min(totalFrames - 1, Math.round(3.6 * fps)),
+      Math.min(totalFrames - 1, Math.round(10.5 * fps)),
+      Math.min(totalFrames - 1, Math.max(Math.round(14 * fps), Math.round((durationSec - 4.0) * fps))),
+    ];
+    const sheetFrameSet = new Set(sheetMarks);
+    const sheetBuffers = new Map();
+
     const frameCheckpoints = new Set(
       args.saveFrames
         ? [
             Math.round(0.85 * fps),  // Act 0 Luxury Brand Intro
-            Math.round(3.6 * fps),   // Act 1 Google Flow 3D Pedestal + Volumetric Reveal
+            Math.round(3.6 * fps),   // Act 1 3D Pedestal + Volumetric Reveal
             Math.round(10.5 * fps),  // Act 2A Macro Shallow-DoF + Studio Light Sweep
             Math.round(16.5 * fps),  // Act 2B Collection Runway / Alternate Angle
             Math.round(25.5 * fps),  // Act 3 Grand Finale + Offer Seal
@@ -557,6 +575,9 @@ async function main() {
         console.log(`[studio] Progress: ${f}/${totalFrames} frames (${Math.round((f / totalFrames) * 100)}%)`);
       }
       const jpg = Buffer.from(jpgB64, "base64");
+      if (sheetFrameSet.has(f)) {
+        sheetBuffers.set(f, jpg);
+      }
       if (frameCheckpoints.has(f)) {
         const png = await page.screenshot({ type: "png" });
         const snapPath = path.join(path.dirname(outMp4), `preview_f${f}.png`);
@@ -688,6 +709,38 @@ async function main() {
     };
 
     const stamp = Date.now().toString(36);
+    let keyframeSheetUrl;
+    try {
+      const orderedTiles = sheetMarks.map((m) => sheetBuffers.get(m)).filter(Boolean);
+      if (orderedTiles.length === 4) {
+        const resizedTiles = await Promise.all(
+          orderedTiles.map((b) => sharp(b).resize(540, 960, { fit: "cover" }).toBuffer())
+        );
+        const sheetJpg = await sharp({
+          create: { width: 1080, height: 1920, channels: 3, background: { r: 8, g: 7, b: 16 } },
+        })
+          .composite([
+            { input: resizedTiles[0], left: 0, top: 0 },
+            { input: resizedTiles[1], left: 540, top: 0 },
+            { input: resizedTiles[2], left: 0, top: 960 },
+            { input: resizedTiles[3], left: 540, top: 960 },
+          ])
+          .jpeg({ quality: 84 })
+          .toBuffer();
+        const sheetUp = await cloudinary.uploadImageToCloudinary(
+          `data:image/jpeg;base64,${sheetJpg.toString("base64")}`,
+          `sheet_${job.skill.id}_${job.candidate.id}_${stamp}`,
+          { folder: "yaga-reels-master", config: cfg }
+        );
+        if (sheetUp.ok && sheetUp.secureUrl) {
+          keyframeSheetUrl = sheetUp.secureUrl;
+          console.log(`[studio] Uploaded 2x2 Keyframe Sheet: ${keyframeSheetUrl}`);
+        }
+      }
+    } catch (sheetErr) {
+      console.warn("[studio] Keyframe contact sheet skipped:", sheetErr?.message || sheetErr);
+    }
+
     const [upData, waUpData] = await Promise.all([
       uploadMp4(outMp4, `pro_${job.skill.id}_${job.candidate.id}_${stamp}`),
       uploadMp4(outWaMp4, `wa_${job.skill.id}_${job.candidate.id}_${stamp}`).catch(() => null),
@@ -718,12 +771,18 @@ async function main() {
       voiceName: job.voiceName || undefined,
       voiceGender: job.voiceGender || undefined,
       customQueueId: job.customQueueId || undefined,
+      keyframeSheetUrl,
+      customHookLine: job.customHookLine || undefined,
+      editOverrideId: job.editOverrideId || undefined,
       stitched: true,
       preparedAt: Date.now(),
     };
 
     if (!args.dryRun) {
       await reels.savePreparedReel(prepared);
+      if (job.editOverrideId) {
+        await reels.saveReelEditOverride(null);
+      }
       console.log("[studio] Registered finished Path A MP4 into marketing/reelsPrepared.");
       if (args.publish) {
         const pubRes = await reels.runDailyReelsPipeline({

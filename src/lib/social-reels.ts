@@ -143,8 +143,24 @@ export interface PreparedReel {
   voiceDurationSec?: number;
   voiceGender?: "male" | "female";
   customQueueId?: string;
+  keyframeSheetUrl?: string;
+  customHookLine?: string;
+  editOverrideId?: string;
   stitched?: boolean;
   preparedAt: number;
+}
+
+export interface ReelEditOverride {
+  id: string;
+  candidateKey?: string;
+  title?: string;
+  price?: number;
+  category?: string;
+  customHookLine?: string;
+  skillId?: VideoEditingSkillId;
+  themeId?: ReelThemePreset;
+  voiceName?: ReelVoiceName;
+  createdAt: number;
 }
 
 export interface CustomReelMediaItem {
@@ -189,6 +205,8 @@ export interface ReelHistoryEntry {
   skillId?: Exclude<VideoEditingSkillId, "auto">;
   songPublicId?: string;
   songTitle?: string;
+  keyframeSheetUrl?: string;
+  customHookLine?: string;
   renderEngine?: "path_a_worker" | "cloudinary";
   voiceEnabled?: boolean;
   voiceName?: string;
@@ -210,6 +228,7 @@ interface LocalReelsState {
   songs?: ReelSongClip[];
   prepared: PreparedReel | null;
   customQueue?: CustomReelQueue | null;
+  editOverride?: ReelEditOverride | null;
   pendingIg?: PendingInstagramReel | null;
   history: ReelHistoryEntry[];
 }
@@ -532,6 +551,29 @@ export async function saveCustomReelQueue(queue: CustomReelQueue | null): Promis
   await Promise.all([
     writeLocalReelsState(state),
     rtdbSet("marketing/reelsCustomQueue", queue),
+  ]);
+}
+
+export async function getReelEditOverride(): Promise<ReelEditOverride | null> {
+  const [local, remote] = await Promise.all([
+    readLocalReelsState(),
+    rtdbGet<ReelEditOverride>("marketing/reelsEditOverride"),
+  ]);
+  const candidate =
+    remote?.createdAt && (!local.editOverride || remote.createdAt >= local.editOverride.createdAt)
+      ? remote
+      : local.editOverride || null;
+  if (!candidate?.id) return null;
+  if (Date.now() - candidate.createdAt > 24 * 60 * 60 * 1000) return null;
+  return candidate;
+}
+
+export async function saveReelEditOverride(override: ReelEditOverride | null): Promise<void> {
+  const state = await readLocalReelsState();
+  state.editOverride = override;
+  await Promise.all([
+    writeLocalReelsState(state),
+    rtdbSet("marketing/reelsEditOverride", override),
   ]);
 }
 
@@ -2139,6 +2181,8 @@ export async function runDailyReelsPipeline(
     skillId: prepared.skillId,
     songPublicId: prepared.songPublicId,
     songTitle: prepared.songTitle,
+    keyframeSheetUrl: prepared.keyframeSheetUrl,
+    customHookLine: prepared.customHookLine,
     renderEngine: prepared.renderEngine,
     voiceEnabled: prepared.voiceEnabled,
     voiceName: prepared.voiceName,
@@ -2162,6 +2206,9 @@ export async function runDailyReelsPipeline(
     ];
     if (prepared.customQueueId) {
       writes.push(saveCustomReelQueue(null));
+    }
+    if (prepared.editOverrideId) {
+      writes.push(saveReelEditOverride(null));
     }
     const pendingIgItem = igAccountResults.find(
       (x) =>
@@ -2258,6 +2305,8 @@ export interface StudioRenderJob {
   voiceAudioFormat?: "pcm24k" | "mp3";
   voiceEngineUsed?: string;
   captionBeats?: string[];
+  customHookLine?: string;
+  editOverrideId?: string;
   effectSeed?: number;
 }
 
@@ -2268,12 +2317,13 @@ export interface StudioRenderJob {
 export async function buildStudioRenderJob(
   options: { dryRun?: boolean; includeVoicePcm?: boolean } = {}
 ): Promise<{ ok: boolean; job?: StudioRenderJob; reason?: string }> {
-  const [settings, history, candidates, songs, customQueue] = await Promise.all([
+  const [settings, history, candidates, songs, customQueue, editOverride] = await Promise.all([
     getReelsSettings(),
     listReelHistory(),
     listReelCandidates(),
     listReelSongs(),
     options.dryRun ? Promise.resolve(null) : getCustomReelQueue(),
+    options.dryRun ? Promise.resolve(null) : getReelEditOverride(),
   ]);
   const dryRun = Boolean(options.dryRun);
   const customImages = (customQueue?.media || []).filter((m) => m.type === "image");
@@ -2281,12 +2331,17 @@ export async function buildStudioRenderJob(
   const hasCustomVideo = customVideos.length > 0;
   const hasCustomMedia = Boolean(customQueue?.media?.length);
 
+  const overrideTarget =
+    !hasCustomMedia && editOverride?.candidateKey
+      ? candidates.find((c) => c.candidateKey === editOverride.candidateKey)
+      : null;
   const matchedCustomTarget = customQueue?.candidateKey
     ? candidates.find((c) => c.candidateKey === customQueue.candidateKey)
     : null;
   let candidate = hasCustomMedia
     ? matchedCustomTarget || null
-    : pickNextReelCandidate(candidates, settings.sourceMode, history, true, settings.categoryFilter);
+    : overrideTarget ||
+      pickNextReelCandidate(candidates, settings.sourceMode, history, true, settings.categoryFilter);
 
   const customVideoFrameThumbUrl =
     !customImages[0]?.url && customVideos[0]?.url?.includes("/video/upload/")
@@ -2365,6 +2420,15 @@ export async function buildStudioRenderJob(
       price: candidate.price || vision.printedOfferPrice,
     };
   }
+  if (editOverride) {
+    const editedPrice = Number(editOverride.price);
+    candidate = {
+      ...candidate,
+      ...(editOverride.title?.trim() ? { title: editOverride.title.trim().slice(0, 100) } : {}),
+      ...(editOverride.category?.trim() ? { category: editOverride.category.trim().slice(0, 50) } : {}),
+      ...(Number.isFinite(editedPrice) && editedPrice > 0 ? { price: editedPrice } : {}),
+    };
+  }
   const baseCandidate: ReelCandidate = candidate;
 
   const recentSkillIds = history
@@ -2394,21 +2458,23 @@ export async function buildStudioRenderJob(
     kind: candidate.kind,
     price: candidate.price,
     mrp: candidate.mrp,
-    skillOverride: settings.skillPreset || "random",
+    skillOverride: editOverride?.skillId || settings.skillPreset || "random",
     logoOverride: settings.logoVariant || "auto",
     recentSkillIds,
     hasCustomVideo,
   });
   const theme = selectReelThemePalette(
-    settings.themePreset && settings.themePreset !== "auto_rotate"
-      ? settings.themePreset
-      : "auto_rotate",
+    editOverride?.themeId && editOverride.themeId !== "auto_rotate"
+      ? editOverride.themeId
+      : settings.themePreset && settings.themePreset !== "auto_rotate"
+        ? settings.themePreset
+        : "auto_rotate",
     Math.floor(Math.random() * 100)
   );
   const song = pickNextReelSong(songs, settings, history);
   const durationSec = Math.min(45, Math.max(30, Number(settings.durationSec) || 31));
   const voiceEnabled = settings.voiceEnabled !== false;
-  const resolvedVoice = resolveReelVoiceForRun(settings.voiceName, history);
+  const resolvedVoice = resolveReelVoiceForRun(editOverride?.voiceName || settings.voiceName, history);
 
   const extraHighlights = hasCustomMedia
     ? []
@@ -2510,6 +2576,8 @@ export async function buildStudioRenderJob(
       voiceAudioFormat,
       voiceEngineUsed,
       captionBeats,
+      customHookLine: editOverride?.customHookLine?.trim() || undefined,
+      editOverrideId: editOverride?.id || undefined,
       effectSeed: Math.floor(Math.random() * 1_000_000),
     },
   };

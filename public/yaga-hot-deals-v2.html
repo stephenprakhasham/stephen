@@ -2047,6 +2047,66 @@ if (window.self === window.top) {
             </div>
           </div>
         </div>
+        <div id="reelQuickEditCard" class="reel-card hidden" style="margin-top:16px;border:1.5px solid #a5b4fc;background:linear-gradient(135deg,#eef2ff,#fff)">
+          <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap">
+            <strong>✏️ Quick Tweak &amp; Re-Render Reel (Phase 3 Non-Destructive Edit)</strong>
+            <button type="button" id="reelQuickEditCancelBtn" class="btn-secondary" style="padding:5px 10px;font-size:12px">✕ Close</button>
+          </div>
+          <input type="hidden" id="qeCandidateKey" />
+          <div style="display:grid;grid-template-columns:2fr 1fr 1.5fr;gap:8px;margin-top:10px">
+            <label style="display:grid;gap:3px;font-size:12px;font-weight:700">
+              <span>Product Title</span>
+              <input id="qeTitle" type="text" maxlength="100" placeholder="Custom headline title">
+            </label>
+            <label style="display:grid;gap:3px;font-size:12px;font-weight:700">
+              <span>Offer Rate (₹)</span>
+              <input id="qePrice" type="number" min="1" placeholder="e.g. 499">
+            </label>
+            <label style="display:grid;gap:3px;font-size:12px;font-weight:700">
+              <span>Custom Hook Headline (Top)</span>
+              <input id="qeHookLine" type="text" maxlength="80" placeholder="e.g. MEGA DIWALI FLASH DROP!">
+            </label>
+          </div>
+          <div style="display:grid;grid-template-columns:1fr 1fr 1fr;gap:8px;margin-top:8px">
+            <label style="display:grid;gap:3px;font-size:12px;font-weight:700">
+              <span>Skill Profile</span>
+              <select id="qeSkillId">
+                <option value="auto">Keep Auto / Settings</option>
+                <option value="depth_kinetic_poster">Depth-Mask Kinetic Poster</option>
+                <option value="velocity_beat_freeze">Viral Velocity Beat-Freeze</option>
+                <option value="analog_luxury_halation">Analog Luxury Halation</option>
+                <option value="glass_3d_orbit">3D Glassmorphism &amp; Laser Wipe</option>
+                <option value="imax_anamorphic_blockbuster">IMAX Anamorphic Blockbuster</option>
+                <option value="luxury_velvet">Luxury Velvet Showcase</option>
+              </select>
+            </label>
+            <label style="display:grid;gap:3px;font-size:12px;font-weight:700">
+              <span>Color Theme</span>
+              <select id="qeThemeId">
+                <option value="auto_rotate">Keep Auto / Settings</option>
+                <option value="royal_gold">Royal Gold</option>
+                <option value="cyber_emerald">Cyber Emerald</option>
+                <option value="crimson_luxe">Crimson Luxe</option>
+                <option value="midnight_cyan">Midnight Cyan</option>
+              </select>
+            </label>
+            <label style="display:grid;gap:3px;font-size:12px;font-weight:700">
+              <span>AI Speaker Voice</span>
+              <select id="qeVoiceName">
+                <option value="attractive_mix">✨ Smart Attractive Mix</option>
+                <option value="Zephyr">Zephyr (Female · Bright)</option>
+                <option value="Puck">Puck (Male · Upbeat)</option>
+                <option value="Leda">Leda (Female · Charming)</option>
+                <option value="Orus">Orus (Male · Crisp)</option>
+                <option value="Sadachbia">Sadachbia (Male · Storyteller)</option>
+                <option value="Kore">Kore (Female · Studio)</option>
+              </select>
+            </label>
+          </div>
+          <div style="display:flex;gap:8px;margin-top:10px">
+            <button type="button" id="reelQuickEditRunBtn" class="admin-action" style="flex:1">🚀 Apply Tweak &amp; Re-Render Video Now</button>
+          </div>
+        </div>
         <div class="reel-card" style="margin-top:16px">
           <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap">
             <strong style="font-size:15px">📜 Reels Auto-Post History (<span id="reelsHistoryCount">0</span>)</strong>
@@ -4762,7 +4822,10 @@ function renderReelsPreview(candidate, caption, lastMp4, voiceScript, predictedS
     ? `<div style="margin-bottom:8px;padding:7px 10px;border-radius:8px;background:#eef2ff;border:1px solid #c7d2fe;font-size:12px;color:#3730a3"><b>🎬 Director Skill:</b> ${esc(predictedSkill.name)} (${esc(predictedSkill.selectionReason || "")})${nextSong ? " · <b>🎵 Song:</b> " + esc(nextSong.title) : ""}</div>`
     : "";
   const preparedBadge = prepared && prepared.videoUrl
-    ? `<div style="margin-bottom:8px;padding:8px 10px;border-radius:8px;background:#dcfce7;border:1px solid #86efac;font-size:12px;color:#14532d"><b>✅ Prepared MP4 Ready for 6:00 AM IST:</b> ${esc(prepared.skillName || prepared.skillId || "Cinema V3")}${prepared.songTitle ? " · 🎵 " + esc(prepared.songTitle) : ""} · Voice: ${prepared.voiceEnabled ? "ON" : "OFF"}</div>`
+    ? `<div style="margin-bottom:8px;padding:8px 10px;border-radius:8px;background:#dcfce7;border:1px solid #86efac;font-size:12px;color:#14532d"><b>✅ Prepared MP4 Ready for Next Auto-Post:</b> ${esc(prepared.skillName || prepared.skillId || "Cinema Studio")}${prepared.songTitle ? " · 🎵 " + esc(prepared.songTitle) : ""} · Voice: ${prepared.voiceEnabled ? "ON" : "OFF"}</div>`
+    : "";
+  const sheetHtml = prepared && prepared.keyframeSheetUrl
+    ? `<div style="margin-bottom:8px"><div style="font-size:11.5px;font-weight:700;color:#475569;margin-bottom:4px">🎞️ 4-Scene Keyframe Contact Sheet (Intro · Hero · Macro · Finale):</div><a href="${esc(prepared.keyframeSheetUrl)}" target="_blank" rel="noopener"><img src="${esc(prepared.keyframeSheetUrl)}" alt="4-Scene Keyframe Contact Sheet" style="width:100%;max-height:260px;object-fit:contain;border-radius:10px;border:1px solid #cbd5e1;background:#080710"/></a></div>`
     : "";
   box.innerHTML =
     `<div style="display:flex;gap:12px;align-items:center;margin-bottom:10px">` +
@@ -4772,6 +4835,7 @@ function renderReelsPreview(candidate, caption, lastMp4, voiceScript, predictedS
     `</div>` +
     preparedBadge +
     skillHtml +
+    sheetHtml +
     (voiceScript ? `<div style="margin-bottom:8px;padding:8px 10px;border-radius:8px;background:#f0fdf4;border:1px solid #bbf7d0;font-size:12px;color:#166534"><b>🎙️ AI Voiceover Script:</b> ${esc(voiceScript)}</div>` : "") +
     (lastMp4 ? `<div style="margin-bottom:8px"><video src="${esc(lastMp4)}" controls playsinline style="width:100%;max-height:320px;border-radius:10px;background:#000"></video><div style="margin-top:4px"><a href="${esc(lastMp4)}" target="_blank" rel="noopener" style="color:#2563eb;font-weight:700;font-size:12.5px">▶ Open Generated 30s+ MP4 in New Tab</a></div></div>` : "") +
     `<pre style="margin:0;padding:10px;border-radius:10px;background:#faf8f4;border:1px solid #e6ddd2;font-size:12px;white-space:pre-wrap;font-family:inherit;color:#20202a">${esc(caption||"")}</pre>`;
@@ -4804,13 +4868,32 @@ function renderReelsHistory(list){
       `<div style="margin-top:4px;font-size:12px;color:#374151">IG: ${esc(igText)} · FB: ${esc(fbText)} · YT: ${esc(ytText)} · WA Sent: ${waCount}</div></div>` +
       `<div style="display:flex;gap:10px;align-items:center;font-size:12.5px;font-weight:700;flex-wrap:wrap">` +
         (item.videoUrl ? `<a href="${esc(item.videoUrl)}" target="_blank" rel="noopener" style="color:#2563eb">▶ MP4</a>` : "") +
+        (item.keyframeSheetUrl ? `<a href="${esc(item.keyframeSheetUrl)}" target="_blank" rel="noopener" style="color:#7c3aed">🎞️ Frames</a>` : "") +
         (item.instagram&&item.instagram.permalink ? `<a href="${esc(item.instagram.permalink)}" target="_blank" rel="noopener" style="color:#db2777">IG Reel</a>` : "") +
         (item.facebook&&item.facebook.permalink ? `<a href="${esc(item.facebook.permalink)}" target="_blank" rel="noopener" style="color:#1d4ed8">FB Reel</a>` : "") +
         (item.youtube&&item.youtube.permalink ? `<a href="${esc(item.youtube.permalink)}" target="_blank" rel="noopener" style="color:#dc2626">▶ YT Short</a>` : "") +
+        `<button type="button" class="btn-secondary" data-tweak-reel="${esc(item.id)}" style="padding:3px 9px;font-size:11px;min-height:26px;border-color:#a5b4fc;color:#4338ca">✏️ Tweak</button>` +
         (showYtRetry ? `<button type="button" class="btn-secondary" data-retry-yt="${esc(item.id)}" style="padding:3px 9px;font-size:11px;min-height:26px;border-color:#fca5a5;color:#b91c1c">↻ Push YT</button>` : "") +
       `</div>` +
     `</div>`;
   }).join("");
+  box.querySelectorAll("[data-tweak-reel]").forEach(btn=>{
+    btn.onclick = ()=>{
+      const id = btn.getAttribute("data-tweak-reel");
+      const entry = reelsHistoryCache.find(x=>x.id === id);
+      const card = $("reelQuickEditCard");
+      if(!card || !entry) return;
+      if($("qeCandidateKey")) $("qeCandidateKey").value = entry.candidateKey || "";
+      if($("qeTitle")) $("qeTitle").value = entry.title || "";
+      if($("qePrice")) $("qePrice").value = "";
+      if($("qeHookLine")) $("qeHookLine").value = entry.customHookLine || "";
+      if($("qeSkillId")) $("qeSkillId").value = entry.skillId || "auto";
+      if($("qeThemeId")) $("qeThemeId").value = entry.themeId || "auto_rotate";
+      if($("qeVoiceName")) $("qeVoiceName").value = entry.voiceName || "attractive_mix";
+      card.classList.remove("hidden");
+      card.scrollIntoView({ behavior: "smooth", block: "center" });
+    };
+  });
   box.querySelectorAll("[data-retry-yt]").forEach(btn=>{
     btn.onclick = async ()=>{
       const id = btn.getAttribute("data-retry-yt");
@@ -5191,6 +5274,44 @@ if($("reelFinalizeIgBtn")){
   };
 }
 if($("reelRefreshBtn")) $("reelRefreshBtn").onclick = ()=> refreshReelsAdmin();
+if($("reelQuickEditCancelBtn")){
+  $("reelQuickEditCancelBtn").onclick = ()=>{
+    const card = $("reelQuickEditCard"); if(card) card.classList.add("hidden");
+  };
+}
+if($("reelQuickEditRunBtn")){
+  $("reelQuickEditRunBtn").onclick = async ()=>{
+    setReelsBusy(true);
+    try{
+      const priceVal = Number(($("qePrice") && $("qePrice").value) || 0);
+      const payload = {
+        action: "quick_edit_rerender",
+        editOverride: {
+          candidateKey: ($("qeCandidateKey") && $("qeCandidateKey").value) || undefined,
+          title: ($("qeTitle") && $("qeTitle").value.trim()) || undefined,
+          price: priceVal > 0 ? priceVal : undefined,
+          customHookLine: ($("qeHookLine") && $("qeHookLine").value.trim()) || undefined,
+          skillId: ($("qeSkillId") && $("qeSkillId").value) || undefined,
+          themeId: ($("qeThemeId") && $("qeThemeId").value) || undefined,
+          voiceName: ($("qeVoiceName") && $("qeVoiceName").value) || undefined,
+          dispatchNow: true
+        }
+      };
+      showReelsNotice("✏️ Tweaks saved — dispatching Motion Studio Worker for quick re-render & auto-post…");
+      const res = await fetch("/api/admin/social/reels", {
+        method:"POST", credentials:"include", headers: await waAuthHeaders({"Content-Type":"application/json"}),
+        body: JSON.stringify(payload)
+      });
+      const data = await res.json().catch(()=>({}));
+      if(res.ok && data.ok){
+        const card = $("reelQuickEditCard"); if(card) card.classList.add("hidden");
+        showReelsNotice("🚀 Quick-Edit Re-Render triggered on GitHub Motion Studio! Check History in ~2 min" + (data.actionsUrl ? ": " + data.actionsUrl : "."));
+      }else{
+        showReelsNotice(data.reason || data.error || "Could not dispatch re-render.");
+      }
+    }finally{ setReelsBusy(false); }
+  };
+}
 if($("reelYtConnectBtn")){
   $("reelYtConnectBtn").onclick = async ()=>{
     setReelsBusy(true);
