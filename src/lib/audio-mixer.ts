@@ -209,7 +209,12 @@ export async function generateRichTamilReelScript(
   durationSec?: number
 ): Promise<string> {
   const apiKey = process.env.GEMINI_API_KEY?.trim();
-  if (dryRun || !apiKey) {
+  // Root cause of the thin, drone-like voiceover: this gate used to return the
+  // 47-word template whenever the caller passed dryRun (which the admin
+  // "prepare" button does). The template then got padded with filler to fill
+  // 31s. Script generation is ~1.7s and cheap, so only a missing key should
+  // force the fallback. TTS itself is still gated separately by dryRun.
+  if (!apiKey) {
     return buildNativeTamilReelScript(hero, highlights);
   }
 
@@ -476,7 +481,9 @@ export async function generatePromoVoiceScript(
   durationSec?: number
 ): Promise<string> {
   const apiKey = process.env.GEMINI_API_KEY?.trim();
-  if (dryRun || !apiKey) {
+  // Same dryRun gate bug as the Tamil generator: returning the thin fallback
+  // whenever dryRun was set starved the script of real content.
+  if (!apiKey) {
     return buildFallbackVoiceScript(hero, highlights);
   }
 
@@ -1396,9 +1403,10 @@ export async function synthesizeReelVoiceoverAudio(options: {
   // 1. Primary: Google Cloud Chirp 3 HD native Tamil (ultra-crisp energetic commercial pace)
   const chirpMp3 = await synthesizeGoogleChirp3TamilMp3(tamilScript || tanglishScript, {
     voiceName: chirpVoice,
-    // 1.32 keeps the commercial reel energy. At 1.24 the extended (longer)
-    // Tamil script audibly dragged; Chirp3 slows further as text grows.
-    speakingRate: 1.32,
+    // Tuned against measured output: a real 86-97 word Gemini ad script lands
+    // at 27.6-29.1s here, so the reel fills WITHOUT filler padding. At 1.24 the
+    // same script stretched long and the padded fallback sounded like a drone.
+    speakingRate: 1.40,
     timeoutMs: 12000,
   });
   if (chirpMp3 && chirpMp3.length > 0) {
@@ -1499,6 +1507,39 @@ export function extendReelVoiceScriptToWords(
 }
 
 /**
+ * Shrinks a script to a word target at sentence boundaries, keeping the opening
+ * hook and the closing CTA intact. Needed because the fitted loop can overshoot
+ * (95 Gemini words measured 33.7s on a 31s reel) and extension alone can never
+ * bring it back down.
+ */
+export function trimReelVoiceScriptToWords(script: string, targetWords: number): string {
+  const base = String(script || "").trim();
+  if (!base) return base;
+  const target = Math.max(20, Math.round(targetWords));
+  if (countSpokenWords(base) <= target) return base;
+
+  const sentences = base.split(/(?<=[.!?])\s+/).filter(Boolean);
+  if (sentences.length <= 2) {
+    return base.split(/\s+/).slice(0, target).join(" ");
+  }
+
+  const head = sentences[0];
+  const tail = sentences[sentences.length - 1];
+  let middle = sentences.slice(1, -1);
+  while (
+    middle.length > 0 &&
+    countSpokenWords([head, ...middle, tail].join(" ")) > target
+  ) {
+    middle = middle.slice(0, -1);
+  }
+
+  const out = [head, ...middle, tail].join(" ");
+  return countSpokenWords(out) > target
+    ? out.split(/\s+/).slice(0, target).join(" ")
+    : out;
+}
+
+/**
  * Synthesizes the voiceover, then MEASURES the produced audio and extends the
  * script until speech covers the reel. This is the fix for voice stopping at
  * ~16s of a 31s reel: word-count estimates are unreliable across TTS engines,
@@ -1558,18 +1599,24 @@ export async function synthesizeReelVoiceoverFitted(options: {
     if (!best || score(result) < score(best)) best = result;
     if (measuredSec >= targetSec && measuredSec <= reelSec) return best;
 
-    // Retarget by OBSERVED pace, not a fixed words-per-second constant. Tamil
-    // speech slows as the script grows (47 words -> 2.94 wps, 97 -> 1.92), so a
-    // flat budget overshoots to ~50s. This converges in one retry.
+    // Retarget by OBSERVED pace, not a fixed words-per-second constant, and
+    // move in BOTH directions. Extension alone could never fix an overrun: a
+    // real 95-word Gemini script measured 33.7s on a 31s reel.
     const wordsNow = countSpokenWords(script);
     if (wordsNow > 0 && measuredSec > 0 && attempt < maxAttempts) {
       const scaled = Math.round((wordsNow * targetSec) / measuredSec);
-      const nextWords = Math.max(
-        countSpokenWords(baseTamil || baseScript) + 5,
-        Math.min(scaled, wordsNow * 3)
-      );
-      script = extendReelVoiceScriptToWords(baseScript, nextWords);
-      tamilScript = extendReelVoiceScriptToWords(baseTamil || baseScript, nextWords);
+      const baseWords = countSpokenWords(baseTamil || baseScript);
+      if (measuredSec > reelSec) {
+        // Too long: shrink toward the target, never below a usable script.
+        const nextWords = Math.max(baseWords + 5, Math.min(scaled, wordsNow - 1));
+        script = trimReelVoiceScriptToWords(baseScript, nextWords);
+        tamilScript = trimReelVoiceScriptToWords(baseTamil || baseScript, nextWords);
+      } else {
+        // Too short: pad only up to the target, never beyond it.
+        const nextWords = Math.max(baseWords + 5, Math.min(scaled, wordsNow * 3));
+        script = extendReelVoiceScriptToWords(baseScript, nextWords);
+        tamilScript = extendReelVoiceScriptToWords(baseTamil || baseScript, nextWords);
+      }
       extended = true;
     }
   }
