@@ -19,8 +19,10 @@ import {
   toggleYouTubeChannel,
 } from "@/lib/youtube-social";
 import {
+  activateHundredSongRotation,
   addReelSong,
   buildFallbackReelCaption,
+  computeTrendingAudioStats,
   deleteReelSong,
   dispatchGitHubRenderWorkflow,
   getCustomReelQueue,
@@ -53,6 +55,7 @@ import {
   listVideoEditingSkills,
   selectVideoEditingSkill,
 } from "@/lib/video-skills";
+import { syncTrendingTamilSong } from "@/lib/trending-audio";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -143,6 +146,7 @@ export async function GET(req: Request) {
     skills: listVideoEditingSkills(),
     songs,
     nextSong,
+    trendingAudioStats: computeTrendingAudioStats(songs, settings),
     prepared,
     pendingIg,
     history,
@@ -180,7 +184,9 @@ export async function POST(req: Request) {
       | "toggle_youtube_channel"
       | "retry_youtube"
       | "quick_edit_rerender"
-      | "clear_edit_override";
+      | "clear_edit_override"
+      | "fetch_trending_song_now"
+      | "activate_song_rotation";
     historyId?: string;
     channelId?: string;
     enabled?: boolean;
@@ -645,6 +651,38 @@ export async function POST(req: Request) {
       audioPublicId: up.publicId,
       song: songEntry,
       songs,
+    });
+  }
+
+  if (body.action === "fetch_trending_song_now") {
+    const syncRes = await syncTrendingTamilSong({ force: true });
+    const [songs, settings] = await Promise.all([listReelSongs(), getReelsSettings()]);
+    return NextResponse.json(
+      {
+        ok: syncRes.ok,
+        skipped: syncRes.skipped,
+        reason: syncRes.reason,
+        addedSong: syncRes.addedSong,
+        retiredCount: syncRes.retiredCount,
+        milestoneReached: syncRes.milestoneReached,
+        songs,
+        settings,
+        trendingAudioStats: computeTrendingAudioStats(songs, settings),
+      },
+      { status: syncRes.ok ? 200 : 500 }
+    );
+  }
+
+  if (body.action === "activate_song_rotation") {
+    const rot = await activateHundredSongRotation();
+    const songs = await listReelSongs();
+    return NextResponse.json({
+      ok: true,
+      activatedCount: rot.activatedCount,
+      totalSongs: rot.totalSongs,
+      songs,
+      settings: rot.settings,
+      trendingAudioStats: computeTrendingAudioStats(songs, rot.settings),
     });
   }
 

@@ -2031,6 +2031,23 @@ if (window.self === window.top) {
                     </select>
                   </label>
                 </div>
+                <div id="reelTrendingAgentBox" style="display:grid;gap:8px;padding:12px;border-radius:12px;background:linear-gradient(135deg,#eef2ff,#fff7ed);border:1px solid #c7d2fe;font-size:12px">
+                  <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap">
+                    <strong style="color:#312e81;font-size:12.5px">🔥 3-Day Auto-Trending Tamil Audio Agent</strong>
+                    <label style="display:inline-flex;align-items:center;gap:6px;cursor:pointer;font-weight:700;color:#1e293b">
+                      <input id="reelAutoTrendingAudio" type="checkbox" checked style="width:15px;height:15px;accent-color:#4f46e5">
+                      <span>Auto-Fetch Every 3 Days</span>
+                    </label>
+                  </div>
+                  <div id="reelTrendingPoolText" style="color:#475569;font-weight:700">0 / 100 Trending Songs Collected · Auto-unpins &amp; inactivates after 3 days</div>
+                  <div style="height:8px;border-radius:999px;background:#e2e8f0;overflow:hidden">
+                    <div id="reelTrendingProgressBar" style="height:100%;width:0%;background:linear-gradient(90deg,#6366f1,#ec4899);transition:width .3s"></div>
+                  </div>
+                  <div style="display:flex;gap:8px;flex-wrap:wrap">
+                    <button type="button" id="reelFetchTrendingBtn" class="btn-secondary" style="flex:1;padding:7px 11px;font-size:12px;border-color:#818cf8;color:#3730a3;background:#fff">⚡ Fetch Fresh 30s Tamil Song Now</button>
+                    <button type="button" id="reelActivateRotationBtn" class="btn-secondary" style="flex:1;padding:7px 11px;font-size:12px;border-color:#34d399;color:#065f46;background:#fff">♻️ Activate 100-Song Rotation</button>
+                  </div>
+                </div>
                 <div class="studio-playlist-box">
                   <b>🎵 Multi-Song Cloudinary Playlist (Direct Upload · Multiple .mp3 / .wav Files)</b>
                   <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;min-width:0">
@@ -5027,20 +5044,53 @@ function renderYouTubeConnectBox(yt){
   }
 }
 
+function formatSongCountdown(ts){
+  const diff = Number(ts || 0) - Date.now();
+  if(!(diff > 0)) return "Expired · Retiring soon";
+  const hrs = Math.floor(diff / 3600000);
+  const d = Math.floor(hrs / 24);
+  const h = hrs % 24;
+  return d > 0 ? `Unpins in ${d}d ${h}h` : `Unpins in ${Math.max(1, h)}h`;
+}
+
+function renderTrendingAudioBox(stats){
+  const txt = $("reelTrendingPoolText"), bar = $("reelTrendingProgressBar");
+  if(!stats) return;
+  const total = Number(stats.totalSongs) || 0;
+  const target = Number(stats.targetPool) || 100;
+  const pct = Math.min(100, Math.round((total / Math.max(1, target)) * 100));
+  if(bar) bar.style.width = `${pct}%`;
+  if(txt){
+    if(stats.masterRotationActivatedAt){
+      txt.innerHTML = `<span style="color:#065f46">♻️ Master Rotation Active! <b>${total}/${target}</b> songs cycling cleanly</span>`;
+    }else if(stats.pinnedSongTitle && stats.pinnedUntil && stats.pinnedUntil > Date.now()){
+      txt.innerHTML = `Library: <b>${total} / ${target}</b> (${stats.archivedSongs || 0} archived) · 📌 <b>${esc(stats.pinnedSongTitle)}</b> (${esc(formatSongCountdown(stats.pinnedUntil))})`;
+    }else{
+      txt.innerHTML = `Library: <b>${total} / ${target} trending songs</b> (${stats.activeSongs || 0} active · ${stats.archivedSongs || 0} archived) · Fetches 1 fresh 30s Tamil hit every ${stats.intervalDays || 3} days`;
+    }
+  }
+}
+
 let reelsSongsCache = [];
 function renderReelSongPlaylist(songs, pinnedId){
   reelsSongsCache = Array.isArray(songs) ? songs : [];
   const box = $("reelSongPlaylist"); if(!box) return;
   if(!reelsSongsCache.length){
-    box.innerHTML = '<div style="color:#6f6b70">No uploaded songs yet. Choose multiple .mp3/.wav files above to build your playlist.</div>';
+    box.innerHTML = '<div style="color:#6f6b70">No uploaded songs yet. Click ⚡ Fetch Fresh 30s Tamil Song Now above or upload .mp3/.wav files.</div>';
     return;
   }
   box.innerHTML = reelsSongsCache.map(s=>{
     const isPinned = pinnedId && (pinnedId === s.id || pinnedId === s.publicId);
     const dur = s.durationSec ? ` · ${s.durationSec}s` : "";
+    const autoBadge = s.source === "auto_trending" ? `<span style="font-size:10.5px;padding:1px 6px;border-radius:999px;background:#eef2ff;color:#4338ca;border:1px solid #c7d2fe;margin-left:4px">Auto</span>` : "";
+    const lifeBadge = (s.active && s.autoInactivateAt)
+      ? `<span style="font-size:10.5px;color:#b45309;margin-left:6px">⏳ ${esc(formatSongCountdown(s.autoInactivateAt))}</span>`
+      : (!s.active && s.archivedForRotation)
+        ? `<span style="font-size:10.5px;color:#64748b;margin-left:6px">📦 100-Pool Archive</span>`
+        : "";
     return `<div style="display:grid;gap:6px;padding:9px 10px;border-radius:9px;background:#fff;border:1px solid ${isPinned?"#f59e0b":(s.active?"#86efac":"#e5e7eb")};min-width:0">` +
       `<div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;min-width:0">` +
-        `<div style="font-weight:700;color:#111827;min-width:0;flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${esc(s.title)}${esc(dur)} ${isPinned?'<span style="color:#d97706">★ Pinned</span>':''}</div>` +
+        `<div style="font-weight:700;color:#111827;min-width:0;flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${esc(s.title)}${esc(dur)}${autoBadge} ${isPinned?'<span style="color:#d97706">★ Pinned</span>':''}${lifeBadge}</div>` +
         `<div style="display:flex;gap:5px;flex-shrink:0;flex-wrap:wrap">` +
           `<button type="button" class="btn-secondary" data-pin-song="${esc(s.id)}" style="padding:4px 9px;font-size:11px;min-height:28px;${isPinned?"background:#fef3c7;border-color:#f59e0b;color:#92400e":""}">${isPinned?"★ Pinned":"📌 Pin"}</button>` +
           `<button type="button" class="btn-secondary" data-toggle-song="${esc(s.id)}" data-next-active="${s.active?"0":"1"}" style="padding:4px 9px;font-size:11px;min-height:28px;${s.active?"background:#dcfce7;border-color:#86efac;color:#166534":""}">${s.active?"Active":"Paused"}</button>` +
@@ -5262,8 +5312,10 @@ async function refreshReelsAdmin(){
       if($("reelSongMode")) $("reelSongMode").value = data.settings.songMode || (data.settings.audioPreset === "custom" ? "auto_rotate" : "built_in");
       if($("reelAudioPreset")) $("reelAudioPreset").value = data.settings.audioPreset || "tamil_kuthu";
       if($("reelUseMotionWorker")) $("reelUseMotionWorker").checked = data.settings.useMotionStudioWorker !== false;
+      if($("reelAutoTrendingAudio")) $("reelAutoTrendingAudio").checked = data.settings.autoTrendingAudio !== false;
       if($("reelCustomAudioStatus")) $("reelCustomAudioStatus").textContent = (data.songs && data.songs.length) ? (`${data.songs.filter(x=>x.active).length} active song(s) in playlist`) : "Using built-in studio beat.";
     }
+    renderTrendingAudioBox(data.trendingAudioStats || null);
     if($("reelDispatchWorkerBtn")){
       if(data.status && data.status.githubWorkerConfigured) $("reelDispatchWorkerBtn").classList.remove("hidden");
       else $("reelDispatchWorkerBtn").classList.add("hidden");
@@ -5307,13 +5359,14 @@ function collectReelsFormSettings(){
     voiceEnabled: !($("reelVoiceEnabled") && !$("reelVoiceEnabled").checked),
     voiceName: ($("reelVoiceName") && $("reelVoiceName").value) || "auto_alternate",
     useMotionStudioWorker: !($("reelUseMotionWorker") && !$("reelUseMotionWorker").checked),
+    autoTrendingAudio: !($("reelAutoTrendingAudio") && !$("reelAutoTrendingAudio").checked),
     songMode: ($("reelSongMode") && $("reelSongMode").value) || "built_in",
     audioPreset: ($("reelAudioPreset") && $("reelAudioPreset").value) || "tamil_kuthu"
   };
 }
 
 function setReelsBusy(flag){
-  ["reelSaveBtn","reelDryRunBtn","reelRunNowBtn","reelFinalizeIgBtn","reelDispatchWorkerBtn","reelRefreshBtn","reelVoicePreviewBtn","reelAudioUploadBtn","reelCustomMediaUploadBtn","reelSaveCustomQueueBtn","reelPostCustomNowBtn","reelClearCustomQueueBtn","reelYtConnectBtn","reelYtDisconnectBtn"].forEach(id=>{
+  ["reelSaveBtn","reelDryRunBtn","reelRunNowBtn","reelFinalizeIgBtn","reelDispatchWorkerBtn","reelRefreshBtn","reelVoicePreviewBtn","reelAudioUploadBtn","reelFetchTrendingBtn","reelActivateRotationBtn","reelCustomMediaUploadBtn","reelSaveCustomQueueBtn","reelPostCustomNowBtn","reelClearCustomQueueBtn","reelYtConnectBtn","reelYtDisconnectBtn"].forEach(id=>{
     const el = $(id); if(el) el.disabled = !!flag;
   });
 }
@@ -5666,6 +5719,49 @@ if($("reelDispatchWorkerBtn")){
         showReelsNotice("Path-A Studio Worker triggered! Finished MP4 will appear in ~1 min: " + (data.actionsUrl || ""));
       }else{
         showReelsNotice(data.reason || data.error || "Could not dispatch worker.");
+      }
+    }finally{ setReelsBusy(false); }
+  };
+}
+if($("reelFetchTrendingBtn")){
+  $("reelFetchTrendingBtn").onclick = async ()=>{
+    setReelsBusy(true);
+    showReelsNotice("Fetching fresh trending Tamil 30s song from Apple Music India / iTunes & auto-pinning for 3 days…");
+    try{
+      const res = await fetch("/api/admin/social/reels", {
+        method:"POST", credentials:"include", headers: await waAuthHeaders({"Content-Type":"application/json"}),
+        body: JSON.stringify({ action: "fetch_trending_song_now" })
+      });
+      const data = await res.json().catch(()=>({}));
+      if(res.ok && data.ok){
+        if(data.addedSong){
+          showReelsNotice(`✓ Uploaded & Pinned 30s track for 3 days: "${data.addedSong.title}"!`);
+        }else{
+          showReelsNotice(data.reason || "Trending song library updated.");
+        }
+        await refreshReelsAdmin();
+      }else{
+        showReelsNotice(data.reason || data.error || "Could not fetch trending Tamil song.");
+      }
+    }finally{ setReelsBusy(false); }
+  };
+}
+if($("reelActivateRotationBtn")){
+  $("reelActivateRotationBtn").onclick = async ()=>{
+    if(!confirm("Reactivate all archived songs in your library and switch to Auto-Rotate Mode (zero repeats)?")) return;
+    setReelsBusy(true);
+    showReelsNotice("Activating full song pool rotation mode…");
+    try{
+      const res = await fetch("/api/admin/social/reels", {
+        method:"POST", credentials:"include", headers: await waAuthHeaders({"Content-Type":"application/json"}),
+        body: JSON.stringify({ action: "activate_song_rotation" })
+      });
+      const data = await res.json().catch(()=>({}));
+      if(res.ok && data.ok){
+        showReelsNotice(`♻️ Activated ${data.activatedCount || 0} songs into Master Auto-Rotation Mode!`);
+        await refreshReelsAdmin();
+      }else{
+        showReelsNotice(data.error || "Could not activate rotation mode.");
       }
     }finally{ setReelsBusy(false); }
   };

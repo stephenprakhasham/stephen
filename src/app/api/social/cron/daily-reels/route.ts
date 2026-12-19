@@ -4,6 +4,7 @@ import { requireWhatsAppAdmin } from "@/lib/whatsapp-auth";
 import { safeTokenMatch } from "@/lib/whatsapp-cloud";
 import { getYouTubeStatus } from "@/lib/youtube-social";
 import { synthesizeGoogleChirp3TamilMp3 } from "@/lib/audio-mixer";
+import { syncTrendingTamilSong } from "@/lib/trending-audio";
 import {
   dispatchGitHubRenderWorkflow,
   getReelsSettings,
@@ -50,6 +51,12 @@ async function handleCron(req: NextRequest) {
       hasClientSecret: Boolean(process.env.YOUTUBE_CLIENT_SECRET?.trim()),
       youtubeStatus,
     });
+  }
+
+  if (stageParam === "trending-audio") {
+    const force = req.nextUrl.searchParams.get("force") === "1";
+    const res = await syncTrendingTamilSong({ dryRun, force });
+    return NextResponse.json(res, { status: res.ok ? 200 : 500 });
   }
 
   if (stageParam === "synthesize-voice" && req.method === "POST") {

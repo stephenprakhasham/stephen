@@ -1,0 +1,49 @@
+name: YAGA 3-Day Auto-Trending Tamil Audio Agent
+
+on:
+  schedule:
+    # Runs every 3 days at 23:00 UTC = 04:30 AM IST (1.5h before 6:00 AM Reels drop)
+    - cron: "0 23 */3 * *"
+  workflow_dispatch:
+    inputs:
+      force:
+        description: "Set 'true' to fetch & pin a fresh 30s Tamil song immediately (ignoring 3-day cooldown)"
+        required: false
+        default: "true"
+        type: choice
+        options:
+          - "true"
+          - "false"
+
+jobs:
+  fetch-trending-tamil-song:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - name: Install FFmpeg
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y ffmpeg
+
+      - name: Fetch, Trim 31.5s & Auto-Pin Trending Tamil Audio
+        env:
+          FFMPEG_PATH: /usr/bin/ffmpeg
+          FIREBASE_RTDB_URL: ${{ secrets.FIREBASE_RTDB_URL }}
+          FIREBASE_DB_SECRET: ${{ secrets.FIREBASE_DB_SECRET }}
+          CLOUDINARY_CLOUD_NAME: ${{ secrets.CLOUDINARY_CLOUD_NAME }}
+          CLOUDINARY_API_KEY: ${{ secrets.CLOUDINARY_API_KEY }}
+          CLOUDINARY_API_SECRET: ${{ secrets.CLOUDINARY_API_SECRET }}
+        run: |
+          FLAGS=""
+          if [ "${{ github.event.inputs.force }}" = "true" ]; then
+            FLAGS="--force"
+          fi
+          node reel-studio/fetch-trending-song.mjs $FLAGS

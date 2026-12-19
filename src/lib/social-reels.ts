@@ -79,8 +79,31 @@ export interface ReelSongClip {
   secureUrl: string;
   durationSec?: number;
   moodTag?: string;
+  source?: "manual" | "auto_trending";
+  externalKey?: string;
+  artist?: string;
+  sourceUrl?: string;
+  autoInactivateAt?: number;
+  pinnedUntil?: number;
+  archivedForRotation?: boolean;
+  retiredAt?: number;
   active: boolean;
   createdAt: number;
+}
+
+export interface TrendingAudioStats {
+  totalSongs: number;
+  autoSongs: number;
+  activeSongs: number;
+  archivedSongs: number;
+  targetPool: number;
+  intervalDays: number;
+  autoTrendingAudio: boolean;
+  pinnedSongId?: string;
+  pinnedSongTitle?: string;
+  pinnedUntil?: number;
+  lastTrendingSyncAt?: number;
+  masterRotationActivatedAt?: number;
 }
 
 export interface ReelsSettings {
@@ -98,6 +121,11 @@ export interface ReelsSettings {
   customAudioPublicId?: string;
   songMode?: ReelSongMode;
   pinnedSongId?: string;
+  autoTrendingAudio?: boolean;
+  autoTrendingIntervalDays?: number;
+  autoTrendingMaxPool?: number;
+  lastTrendingSyncAt?: number;
+  masterRotationActivatedAt?: number;
   themePreset?: ReelThemePreset;
   skillPreset?: VideoEditingSkillId;
   logoVariant?: BrandLogoVariant;
@@ -271,6 +299,9 @@ export function defaultReelsSettings(): ReelsSettings {
     durationSec: 31,
     audioPreset: "tamil_kuthu",
     songMode: "auto_rotate",
+    autoTrendingAudio: true,
+    autoTrendingIntervalDays: 3,
+    autoTrendingMaxPool: 100,
     themePreset: "auto_rotate",
     skillPreset: "random",
     logoVariant: "auto",
@@ -340,6 +371,9 @@ export async function getReelsSettings(): Promise<ReelsSettings> {
     skillPreset: merged.skillPreset || "auto",
     logoVariant: merged.logoVariant || "auto",
     songMode: merged.songMode || (merged.audioPreset === "custom" ? "auto_rotate" : "built_in"),
+    autoTrendingAudio: merged.autoTrendingAudio !== false,
+    autoTrendingIntervalDays: Math.max(1, Math.min(30, Number(merged.autoTrendingIntervalDays) || 3)),
+    autoTrendingMaxPool: Math.max(10, Math.min(500, Number(merged.autoTrendingMaxPool) || 100)),
     voiceEnabled: merged.voiceEnabled !== false,
     voiceName: merged.voiceName || "auto_alternate",
     useMotionStudioWorker: merged.useMotionStudioWorker !== false,
@@ -440,9 +474,31 @@ export async function saveReelsSettings(
         ? patch.songMode
         : current.songMode || "built_in",
     pinnedSongId:
-      typeof patch.pinnedSongId === "string"
-        ? patch.pinnedSongId.trim() || undefined
-        : current.pinnedSongId,
+      patch.pinnedSongId === ""
+        ? undefined
+        : typeof patch.pinnedSongId === "string"
+          ? patch.pinnedSongId.trim() || undefined
+          : current.pinnedSongId,
+    autoTrendingAudio:
+      patch.autoTrendingAudio !== undefined
+        ? Boolean(patch.autoTrendingAudio)
+        : current.autoTrendingAudio !== false,
+    autoTrendingIntervalDays:
+      patch.autoTrendingIntervalDays !== undefined
+        ? Math.max(1, Math.min(30, Number(patch.autoTrendingIntervalDays) || 3))
+        : current.autoTrendingIntervalDays || 3,
+    autoTrendingMaxPool:
+      patch.autoTrendingMaxPool !== undefined
+        ? Math.max(10, Math.min(500, Number(patch.autoTrendingMaxPool) || 100))
+        : current.autoTrendingMaxPool || 100,
+    lastTrendingSyncAt:
+      typeof patch.lastTrendingSyncAt === "number"
+        ? patch.lastTrendingSyncAt
+        : current.lastTrendingSyncAt,
+    masterRotationActivatedAt:
+      typeof patch.masterRotationActivatedAt === "number"
+        ? patch.masterRotationActivatedAt
+        : current.masterRotationActivatedAt,
     voiceEnabled:
       patch.voiceEnabled !== undefined
         ? Boolean(patch.voiceEnabled)
@@ -603,6 +659,14 @@ export async function addReelSong(input: {
   secureUrl: string;
   durationSec?: number;
   moodTag?: string;
+  source?: "manual" | "auto_trending";
+  externalKey?: string;
+  artist?: string;
+  sourceUrl?: string;
+  autoInactivateAt?: number;
+  pinnedUntil?: number;
+  archivedForRotation?: boolean;
+  active?: boolean;
 }): Promise<ReelSongClip> {
   const id = `song_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 6)}`;
   const entry: ReelSongClip = {
@@ -612,7 +676,14 @@ export async function addReelSong(input: {
     secureUrl: input.secureUrl.trim(),
     durationSec: input.durationSec ? Math.round(Number(input.durationSec) * 10) / 10 : undefined,
     moodTag: input.moodTag?.trim() || undefined,
-    active: true,
+    source: input.source || "manual",
+    externalKey: input.externalKey?.trim() || undefined,
+    artist: input.artist?.trim().slice(0, 64) || undefined,
+    sourceUrl: input.sourceUrl?.trim() || undefined,
+    autoInactivateAt: input.autoInactivateAt,
+    pinnedUntil: input.pinnedUntil,
+    archivedForRotation: Boolean(input.archivedForRotation),
+    active: input.active !== false,
     createdAt: Date.now(),
   };
   const state = await readLocalReelsState();
@@ -622,6 +693,125 @@ export async function addReelSong(input: {
     rtdbSet(`marketing/reelsSongs/${id}`, entry),
   ]);
   return entry;
+}
+
+/**
+ * Unpins and marks inactive any 3-day spotlight song whose `autoInactivateAt`
+ * timestamp has passed, moving it cleanly into the 100-song archive pool.
+ */
+export async function retireExpiredAutoSongs(
+  now = Date.now()
+): Promise<{ retiredIds: string[]; retiredCount: number }> {
+  const [songs, settings] = await Promise.all([listReelSongs(), getReelsSettings()]);
+  const expired = songs.filter(
+    (s) =>
+      typeof s.autoInactivateAt === "number" &&
+      s.autoInactivateAt > 0 &&
+      s.autoInactivateAt <= now &&
+      (s.active || s.id === settings.pinnedSongId || !s.retiredAt)
+  );
+  if (expired.length === 0) {
+    return { retiredIds: [], retiredCount: 0 };
+  }
+
+  const retiredSet = new Set(expired.map((s) => s.id));
+  const state = await readLocalReelsState();
+  const updatedMap = new Map<string, ReelSongClip>();
+  for (const s of expired) {
+    updatedMap.set(s.id, {
+      ...s,
+      active: false,
+      archivedForRotation: true,
+      retiredAt: s.retiredAt || now,
+    });
+  }
+  state.songs = (state.songs || []).map((s) => updatedMap.get(s.id) || s);
+
+  const ops: Promise<unknown>[] = [writeLocalReelsState(state)];
+  for (const u of updatedMap.values()) {
+    ops.push(rtdbSet(`marketing/reelsSongs/${u.id}`, u));
+  }
+  if (
+    settings.pinnedSongId &&
+    (retiredSet.has(settings.pinnedSongId) ||
+      expired.some((e) => e.publicId === settings.pinnedSongId))
+  ) {
+    ops.push(
+      saveReelsSettings({
+        pinnedSongId: "",
+        songMode: settings.songMode === "pin_song" ? "auto_rotate" : settings.songMode,
+      })
+    );
+  }
+  await Promise.all(ops);
+  return { retiredIds: [...retiredSet], retiredCount: expired.length };
+}
+
+/**
+ * Activates all collected/archived tracks in the playlist and switches
+ * `songMode` to `auto_rotate` so `pickNextReelSong()` cycles through up to 100
+ * unique songs without repeating.
+ */
+export async function activateHundredSongRotation(): Promise<{
+  activatedCount: number;
+  totalSongs: number;
+  settings: ReelsSettings;
+}> {
+  const songs = await listReelSongs();
+  const now = Date.now();
+  const state = await readLocalReelsState();
+  const updatedList: ReelSongClip[] = songs.map((s) => ({
+    ...s,
+    active: true,
+    archivedForRotation: false,
+    autoInactivateAt: undefined,
+    pinnedUntil: undefined,
+  }));
+  state.songs = updatedList;
+
+  const ops: Promise<unknown>[] = [writeLocalReelsState(state)];
+  for (const u of updatedList) {
+    ops.push(rtdbSet(`marketing/reelsSongs/${u.id}`, u));
+  }
+  await Promise.all(ops);
+
+  const settings = await saveReelsSettings({
+    songMode: "auto_rotate",
+    pinnedSongId: "",
+    audioPreset: "custom",
+    masterRotationActivatedAt: now,
+  });
+
+  return {
+    activatedCount: updatedList.length,
+    totalSongs: updatedList.length,
+    settings,
+  };
+}
+
+export function computeTrendingAudioStats(
+  songs: ReelSongClip[],
+  settings: ReelsSettings
+): TrendingAudioStats {
+  const targetPool = Math.max(10, Number(settings.autoTrendingMaxPool) || 100);
+  const intervalDays = Math.max(1, Number(settings.autoTrendingIntervalDays) || 3);
+  const pinned = settings.pinnedSongId
+    ? songs.find((s) => s.id === settings.pinnedSongId || s.publicId === settings.pinnedSongId)
+    : undefined;
+  return {
+    totalSongs: songs.length,
+    autoSongs: songs.filter((s) => s.source === "auto_trending").length,
+    activeSongs: songs.filter((s) => s.active).length,
+    archivedSongs: songs.filter((s) => !s.active || s.archivedForRotation).length,
+    targetPool,
+    intervalDays,
+    autoTrendingAudio: settings.autoTrendingAudio !== false,
+    pinnedSongId: pinned?.id || settings.pinnedSongId,
+    pinnedSongTitle: pinned?.title,
+    pinnedUntil: pinned?.pinnedUntil || pinned?.autoInactivateAt,
+    lastTrendingSyncAt: settings.lastTrendingSyncAt,
+    masterRotationActivatedAt: settings.masterRotationActivatedAt,
+  };
 }
 
 export async function toggleReelSong(id: string, active: boolean): Promise<ReelSongClip | null> {
@@ -1163,6 +1353,9 @@ export async function prepareDailyReel(
 }> {
   const dryRun = Boolean(options.dryRun);
   const renderVideo = Boolean(options.renderVideo);
+  if (!dryRun) {
+    await retireExpiredAutoSongs().catch(() => null);
+  }
   const [settings, history, candidates, songs, existing] = await Promise.all([
     getReelsSettings(),
     listReelHistory(),
@@ -2393,6 +2586,10 @@ export interface StudioRenderJob {
 export async function buildStudioRenderJob(
   options: { dryRun?: boolean; includeVoicePcm?: boolean } = {}
 ): Promise<{ ok: boolean; job?: StudioRenderJob; reason?: string }> {
+  const dryRun = Boolean(options.dryRun);
+  if (!dryRun) {
+    await retireExpiredAutoSongs().catch(() => null);
+  }
   const [settings, history, candidates, songs, customQueue, editOverride] = await Promise.all([
     getReelsSettings(),
     listReelHistory(),
@@ -2401,7 +2598,6 @@ export async function buildStudioRenderJob(
     options.dryRun ? Promise.resolve(null) : getCustomReelQueue(),
     options.dryRun ? Promise.resolve(null) : getReelEditOverride(),
   ]);
-  const dryRun = Boolean(options.dryRun);
   const customImages = (customQueue?.media || []).filter((m) => m.type === "image");
   const customVideos = (customQueue?.media || []).filter((m) => m.type === "video");
   const hasCustomVideo = customVideos.length > 0;
@@ -2666,6 +2862,7 @@ export async function buildStudioRenderJob(
 export async function dispatchGitHubRenderWorkflow(options: {
   mode?: "prepare" | "dry_run" | "publish";
   workflowFile?: string;
+  inputs?: Record<string, string>;
 } = {}): Promise<{ ok: boolean; dispatched?: boolean; reason?: string; actionsUrl?: string }> {
   const repo = process.env.GITHUB_REPO?.trim() || "";
   const token = process.env.GITHUB_ACTIONS_TOKEN?.trim() || "";
@@ -2678,7 +2875,7 @@ export async function dispatchGitHubRenderWorkflow(options: {
   }
   const workflow = options.workflowFile || "daily-reels-render.yml";
   const branch = process.env.GITHUB_BRANCH?.trim() || "master";
-  const mode = options.mode || "prepare";
+  const inputs = options.inputs || { mode: options.mode || "prepare" };
 
   try {
     const res = await fetch(
@@ -2693,7 +2890,7 @@ export async function dispatchGitHubRenderWorkflow(options: {
         },
         body: JSON.stringify({
           ref: branch,
-          inputs: { mode },
+          inputs,
         }),
       }
     );

@@ -974,7 +974,62 @@ export function ReelsAutoPostPanel() {
                 gap: "6px",
               }}
             >
-              <strong>🎵 Multi-Song Cloudinary Playlist ({songs.length})</strong>
+              <strong>🎵 Multi-Song Cloudinary Playlist ({songs.length} / 100)</strong>
+              <div style={{ display: "flex", gap: "6px", flexWrap: "wrap" }}>
+                <button
+                  type="button"
+                  className="btn outline"
+                  disabled={busy}
+                  style={{ fontSize: "11.5px", padding: "4px 9px" }}
+                  onClick={async () => {
+                    setBusy(true);
+                    setNotice("Fetching trending 30s Tamil song & auto-pinning for 3 days…");
+                    try {
+                      const res = await fetch("/api/admin/social/reels", {
+                        method: "POST",
+                        headers: { "Content-Type": "application/json" },
+                        body: JSON.stringify({ action: "fetch_trending_song_now" }),
+                      });
+                      const d = await res.json().catch(() => ({}));
+                      if (res.ok && d.ok) {
+                        setNotice(d.addedSong ? `Pinned for 3 days: ${d.addedSong.title}` : d.reason || "Updated.");
+                        await loadData();
+                      } else {
+                        setNotice(d.reason || d.error || "Could not fetch trending audio.");
+                      }
+                    } finally {
+                      setBusy(false);
+                    }
+                  }}
+                >
+                  ⚡ Fetch Trending 30s Tamil Song
+                </button>
+                <button
+                  type="button"
+                  className="btn outline"
+                  disabled={busy}
+                  style={{ fontSize: "11.5px", padding: "4px 9px" }}
+                  onClick={async () => {
+                    setBusy(true);
+                    try {
+                      const res = await fetch("/api/admin/social/reels", {
+                        method: "POST",
+                        headers: { "Content-Type": "application/json" },
+                        body: JSON.stringify({ action: "activate_song_rotation" }),
+                      });
+                      const d = await res.json().catch(() => ({}));
+                      if (res.ok && d.ok) {
+                        setNotice(`Activated ${d.activatedCount || 0} songs into Auto-Rotation.`);
+                        await loadData();
+                      }
+                    } finally {
+                      setBusy(false);
+                    }
+                  }}
+                >
+                  ♻️ Activate 100-Song Rotation
+                </button>
+              </div>
               <input
                 type="file"
                 accept="audio/*"

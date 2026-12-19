@@ -219,6 +219,64 @@ function installStubFetch() {
       };
     }
 
+    if (target.includes("rss.marketingtools.apple.com")) {
+      return {
+        ok: true,
+        status: 200,
+        json: async () => ({
+          feed: {
+            results: [
+              { id: "1001", name: "Veezha Veera", artistName: "Sai Abhyankkar", genres: [{ name: "Tamil" }] },
+              { id: "1002", name: "Hindi Hit", artistName: "Arijit", genres: [{ name: "Bollywood" }] },
+            ],
+          },
+        }),
+        text: async () => "",
+      };
+    }
+
+    if (/itunes\.apple\.com\/(lookup|search)/.test(target)) {
+      return {
+        ok: true,
+        status: 200,
+        json: async () => ({
+          results: [
+            {
+              trackId: 1001,
+              trackName: "Veezha Veera",
+              artistName: "Sai Abhyankkar",
+              collectionName: "OM Chapter 1",
+              primaryGenreName: "Tamil",
+              releaseDate: "2026-10-19T00:00:00Z",
+              previewUrl: "https://audio-ssl.itunes.apple.com/stub/veezha.m4a",
+            },
+            {
+              trackId: 1003,
+              trackName: "Aeroplane",
+              artistName: "Paal Dabba",
+              collectionName: "Think Indie",
+              primaryGenreName: "Tamil",
+              releaseDate: "2026-11-01T00:00:00Z",
+              previewUrl: "https://audio-ssl.itunes.apple.com/stub/aeroplane.m4a",
+            },
+          ],
+        }),
+        text: async () => "",
+      };
+    }
+
+    if (/api\.cloudinary\.com\/v1_1\/.*\/video\/upload/.test(target)) {
+      return {
+        ok: true,
+        status: 200,
+        json: async () => ({
+          public_id: "yaga-audio/trending_stub_track",
+          secure_url: "https://res.cloudinary.com/stub-cloud/video/upload/yaga-audio/trending_stub_track.m4a",
+        }),
+        text: async () => "",
+      };
+    }
+
     return { ok: false, status: 404, json: async () => null, text: async () => "" };
   };
 }
@@ -245,23 +303,25 @@ async function prepareModules() {
     "audio-mixer.ts",
     "video-skills.ts",
     "social-reels.ts",
+    "trending-audio.ts",
   ];
   for (const file of files) {
     const source = await fs.readFile(path.join(SRC_LIB, file), "utf8");
     const rewritten = source
-      .replace(/from\s+"@\/lib\/(whatsapp-[a-z]+|data|mobiles|rtdb|voice-[a-z]+|audio-mixer|cloudinary|meta-social|meta-capi|youtube-social|video-skills|social-reels)"/g, 'from "./$1.ts"')
-      .replace(/from\s+'@\/lib\/(whatsapp-[a-z]+|data|mobiles|rtdb|voice-[a-z]+|audio-mixer|cloudinary|meta-social|meta-capi|youtube-social|video-skills|social-reels)'/g, "from './$1.ts'");
+      .replace(/from\s+"@\/lib\/(whatsapp-[a-z]+|data|mobiles|rtdb|voice-[a-z]+|audio-mixer|cloudinary|meta-social|meta-capi|youtube-social|video-skills|social-reels|trending-audio)"/g, 'from "./$1.ts"')
+      .replace(/from\s+'@\/lib\/(whatsapp-[a-z]+|data|mobiles|rtdb|voice-[a-z]+|audio-mixer|cloudinary|meta-social|meta-capi|youtube-social|video-skills|social-reels|trending-audio)'/g, "from './$1.ts'");
     await fs.writeFile(path.join(MODULE_DIR, file), rewritten, "utf8");
   }
-  const [audioMixer, reels, youtubeSocial] = await Promise.all([
+  const [audioMixer, reels, youtubeSocial, trendingAudio] = await Promise.all([
     import(pathToFileURL(path.join(MODULE_DIR, "audio-mixer.ts")).href),
     import(pathToFileURL(path.join(MODULE_DIR, "social-reels.ts")).href),
     import(pathToFileURL(path.join(MODULE_DIR, "youtube-social.ts")).href),
+    import(pathToFileURL(path.join(MODULE_DIR, "trending-audio.ts")).href),
   ]);
-  return { audioMixer, reels, youtubeSocial };
+  return { audioMixer, reels, youtubeSocial, trendingAudio };
 }
 
-async function runOfflineMatrix(audioMixer, reels, youtubeSocial) {
+async function runOfflineMatrix(audioMixer, reels, youtubeSocial, trendingAudio) {
   console.log("\n[1] ReelVoiceName Auto-Alternation Resolver");
   const startNoHist = reels.resolveReelVoiceForRun("auto_alternate", []);
   checkEqual("Empty history starts with tamil_female", startNoHist.voiceName, "tamil_female");
@@ -471,6 +531,67 @@ async function runOfflineMatrix(audioMixer, reels, youtubeSocial) {
   checkEqual("publishYouTubeShortAllChannels skipChannelIds only uploads missing channel", ytBackfillRes.accounts?.length, 1);
   checkEqual("publishYouTubeShortAllChannels backfill targets UC_STEPHEN_2", ytBackfillRes.accounts?.[0]?.channelId, "UC_STEPHEN_2");
   stubMultiYt = false;
+
+  console.log("\n[7] 3-Day Auto-Trending Audio Agent & 100-Song Rotation");
+  const reelsStatePath = path.join(PROJECT_ROOT, ".data", "reels-auto-state.json");
+  let savedReelsStateRaw = null;
+  if (existsSync(reelsStatePath)) {
+    savedReelsStateRaw = await fs.readFile(reelsStatePath, "utf8");
+  }
+  const prevCloud = {
+    name: process.env.CLOUDINARY_CLOUD_NAME,
+    key: process.env.CLOUDINARY_API_KEY,
+    sec: process.env.CLOUDINARY_API_SECRET,
+  };
+  process.env.CLOUDINARY_CLOUD_NAME = "stub-cloud";
+  process.env.CLOUDINARY_API_KEY = "stub-key";
+  process.env.CLOUDINARY_API_SECRET = "stub-secret";
+
+  try {
+    await fs.mkdir(path.dirname(reelsStatePath), { recursive: true });
+    await fs.writeFile(reelsStatePath, JSON.stringify({
+      settings: reels.defaultReelsSettings(),
+      songs: [],
+      prepared: null,
+      pendingIg: null,
+      history: [],
+    }), "utf8");
+
+    const cands = await trendingAudio.fetchAppleTamilTrendingCandidates([
+      { id: "old1", title: "Veezha Veera", externalKey: "itunes:1001", publicId: "p1", secureUrl: "u1", active: true, createdAt: 1 },
+    ]);
+    check("fetchAppleTamilTrendingCandidates excludes duplicate song & picks next fresh Tamil track", cands.length > 0 && cands[0].externalKey !== "itunes:1001");
+
+    const day0 = 1_790_000_000_000;
+    const sync1 = await trendingAudio.syncTrendingTamilSong({ now: day0, force: true });
+    check("syncTrendingTamilSong day 0 uploads & pins fresh 30s Tamil track", Boolean(sync1.ok && sync1.addedSong && sync1.stats.pinnedSongId === sync1.addedSong.id));
+    check("syncTrendingTamilSong sets 3-day autoInactivateAt expiry", Boolean(sync1.addedSong?.autoInactivateAt === day0 + 3 * 24 * 60 * 60 * 1000));
+
+    const cooldownSkip = await trendingAudio.syncTrendingTamilSong({ now: day0 + 24 * 60 * 60 * 1000 });
+    check("syncTrendingTamilSong skips duplicate run inside 3-day spotlight window", Boolean(cooldownSkip.ok && cooldownSkip.skipped));
+
+    const day4 = day0 + 4 * 24 * 60 * 60 * 1000;
+    const sync2 = await trendingAudio.syncTrendingTamilSong({ now: day4 });
+    checkEqual("syncTrendingTamilSong day 4 retires expired day-0 song", sync2.retiredCount, 1);
+    check("syncTrendingTamilSong day 4 uploads & pins next unique Tamil track", Boolean(sync2.ok && sync2.addedSong && sync2.addedSong.externalKey !== sync1.addedSong?.externalKey));
+
+    const afterSongs = await reels.listReelSongs();
+    const retiredSong = afterSongs.find((s) => s.id === sync1.addedSong?.id);
+    check("Expired day-0 song becomes inactive & archivedForRotation", Boolean(retiredSong && retiredSong.active === false && retiredSong.archivedForRotation === true));
+
+    const rot = await reels.activateHundredSongRotation();
+    checkEqual("activateHundredSongRotation reactivates all songs into rotation", rot.activatedCount, 2);
+    checkEqual("activateHundredSongRotation sets songMode=auto_rotate", rot.settings.songMode, "auto_rotate");
+  } finally {
+    process.env.CLOUDINARY_CLOUD_NAME = prevCloud.name;
+    process.env.CLOUDINARY_API_KEY = prevCloud.key;
+    process.env.CLOUDINARY_API_SECRET = prevCloud.sec;
+    if (savedReelsStateRaw !== null) {
+      await fs.writeFile(reelsStatePath, savedReelsStateRaw, "utf8");
+    } else {
+      await fs.rm(reelsStatePath, { force: true }).catch(() => null);
+    }
+  }
 }
 
 async function runLiveMatrix(audioMixer, reels) {
@@ -498,11 +619,11 @@ async function runLiveMatrix(audioMixer, reels) {
 
 async function main() {
   try {
-    const { audioMixer, reels, youtubeSocial } = await prepareModules();
+    const { audioMixer, reels, youtubeSocial, trendingAudio } = await prepareModules();
     if (LIVE_MODE) {
       await runLiveMatrix(audioMixer, reels);
     } else {
-      await runOfflineMatrix(audioMixer, reels, youtubeSocial);
+      await runOfflineMatrix(audioMixer, reels, youtubeSocial, trendingAudio);
     }
     console.log(`\nReel Voice Matrix Summary: ${passed} passed, ${failures.length} failed`);
     if (failures.length > 0) process.exitCode = 1;
