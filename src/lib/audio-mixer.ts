@@ -390,6 +390,9 @@ const REEL_VOICE_FILL_LINES = [
   `கேஷ் ஆன் டெலிவரி வசதி இருக்கு!`,
   `இந்த ஆஃபர் நீண்ட நாள் இருக்காது!`,
   `நல்ல குவாலிட்டி, நல்ல விலை!`,
+  `யாகா ஸ்மார்ட் மார்ட்ல எல்லாமே பெஸ்ட் ரேட்!`,
+  `இன்னைக்கே ஆர்டர் பண்ணி சேவ் பண்ணுங்க!`,
+  `லிமிடெட் ஸ்டாக், வேகமா முடிஞ்சிடும்!`,
   `வாட்ஸ்அப் ${STORE_PHONE_SPEECH}-ல உடனே ஆர்டர் பண்ணுங்க!`,
 ];
 
@@ -1365,9 +1368,11 @@ export async function synthesizeReelVoiceoverAudio(options: {
   dryRun?: boolean;
 }): Promise<ReelVoiceoverResult | null> {
   if (options.dryRun) return null;
-  const rawVoice = options.voiceName || "Kore";
+  const rawVoice = options.voiceName || "tamil_male";
+  // Default alternation resolves to Tamil MALE (operator preference: the female
+  // Chirp3 voice read too slowly/softly for the 6AM reel).
   const resolvedVoice: Exclude<ReelVoiceName, "auto_alternate"> =
-    rawVoice === "auto_alternate" ? "tamil_female" : rawVoice;
+    rawVoice === "auto_alternate" ? "tamil_male" : rawVoice;
   const tanglishScript = String(options.script || "").trim();
   const tamilScript = String(options.tamilScript || tanglishScript).trim();
   if (!tanglishScript && !tamilScript) return null;
@@ -1391,7 +1396,9 @@ export async function synthesizeReelVoiceoverAudio(options: {
   // 1. Primary: Google Cloud Chirp 3 HD native Tamil (ultra-crisp energetic commercial pace)
   const chirpMp3 = await synthesizeGoogleChirp3TamilMp3(tamilScript || tanglishScript, {
     voiceName: chirpVoice,
-    speakingRate: 1.24,
+    // 1.32 keeps the commercial reel energy. At 1.24 the extended (longer)
+    // Tamil script audibly dragged; Chirp3 slows further as text grows.
+    speakingRate: 1.32,
     timeoutMs: 12000,
   });
   if (chirpMp3 && chirpMp3.length > 0) {
