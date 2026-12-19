@@ -157,6 +157,7 @@ export function ReelsAutoPostPanel() {
   const [lastVoiceScript, setLastVoiceScript] = useState("");
   const [voicePreviewAudio, setVoicePreviewAudio] = useState("");
   const [songs, setSongs] = useState<ReelSongClip[]>([]);
+  const [songPage, setSongPage] = useState(1);
   const [predictedSkillName, setPredictedSkillName] = useState("");
   const [prepared, setPrepared] = useState<{
     candidate?: { title?: string };
@@ -1093,61 +1094,99 @@ export function ReelsAutoPostPanel() {
                 disabled={busy}
                 onChange={(e) => handleMultiSongUpload(e.target.files)}
               />
-              {songs.map((song) => (
-                <div
-                  key={song.id}
-                  style={{
-                    display: "flex",
-                    justifyContent: "space-between",
-                    alignItems: "center",
-                    gap: "6px",
-                    padding: "6px 8px",
-                    background: "#fff",
-                    borderRadius: "6px",
-                    border: "1px solid #e5e7eb",
-                  }}
-                >
-                  <span style={{ fontWeight: 600 }}>
-                    {song.title}
-                    {song.durationSec ? ` (${song.durationSec}s)` : ""}
-                  </span>
-                  <div style={{ display: "flex", gap: "4px" }}>
-                    <button
-                      type="button"
-                      className="btn outline"
-                      style={{ padding: "3px 8px", fontSize: "11px" }}
-                      onClick={async () => {
-                        await fetch("/api/admin/social/reels", {
-                          method: "POST",
-                          headers: { "Content-Type": "application/json" },
-                          body: JSON.stringify({
-                            action: "save_settings",
-                            settings: { ...settings, songMode: "pin_song", pinnedSongId: song.id },
-                          }),
-                        });
-                        loadData();
-                      }}
-                    >
-                      {settings.pinnedSongId === song.id ? "Pinned" : "Pin"}
-                    </button>
-                    <button
-                      type="button"
-                      className="btn outline"
-                      style={{ padding: "3px 8px", fontSize: "11px", color: "#dc2626" }}
-                      onClick={async () => {
-                        await fetch("/api/admin/social/reels", {
-                          method: "POST",
-                          headers: { "Content-Type": "application/json" },
-                          body: JSON.stringify({ action: "delete_song", song: { id: song.id } }),
-                        });
-                        loadData();
-                      }}
-                    >
-                      Del
-                    </button>
-                  </div>
-                </div>
-              ))}
+              {(() => {
+                const songPageSize = 10;
+                const totalSongPages = Math.max(1, Math.ceil(songs.length / songPageSize));
+                const safeSongPage = Math.min(Math.max(1, songPage), totalSongPages);
+                const startIdx = (safeSongPage - 1) * songPageSize;
+                const pagedSongs = songs.slice(startIdx, startIdx + songPageSize);
+                return (
+                  <>
+                    {pagedSongs.map((song, idx) => (
+                      <div
+                        key={song.id}
+                        style={{
+                          display: "flex",
+                          justifyContent: "space-between",
+                          alignItems: "center",
+                          gap: "6px",
+                          padding: "6px 8px",
+                          background: "#fff",
+                          borderRadius: "6px",
+                          border: "1px solid #e5e7eb",
+                        }}
+                      >
+                        <span style={{ fontWeight: 600 }}>
+                          #{startIdx + idx + 1} {song.title}
+                          {song.durationSec ? ` (${song.durationSec}s)` : ""}
+                        </span>
+                        <div style={{ display: "flex", gap: "4px" }}>
+                          <button
+                            type="button"
+                            className="btn outline"
+                            style={{ padding: "3px 8px", fontSize: "11px" }}
+                            onClick={async () => {
+                              await fetch("/api/admin/social/reels", {
+                                method: "POST",
+                                headers: { "Content-Type": "application/json" },
+                                body: JSON.stringify({
+                                  action: "save_settings",
+                                  settings: { ...settings, songMode: "pin_song", pinnedSongId: song.id },
+                                }),
+                              });
+                              loadData();
+                            }}
+                          >
+                            {settings.pinnedSongId === song.id ? "Pinned" : "Pin"}
+                          </button>
+                          <button
+                            type="button"
+                            className="btn outline"
+                            style={{ padding: "3px 8px", fontSize: "11px", color: "#dc2626" }}
+                            onClick={async () => {
+                              await fetch("/api/admin/social/reels", {
+                                method: "POST",
+                                headers: { "Content-Type": "application/json" },
+                                body: JSON.stringify({ action: "delete_song", song: { id: song.id } }),
+                              });
+                              loadData();
+                            }}
+                          >
+                            Del
+                          </button>
+                        </div>
+                      </div>
+                    ))}
+                    {totalSongPages > 1 && (
+                      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", paddingTop: "4px" }}>
+                        <span style={{ fontSize: "11.5px", color: "#4b5563" }}>
+                          Showing {startIdx + 1}–{startIdx + pagedSongs.length} of {songs.length} (Page {safeSongPage}/{totalSongPages})
+                        </span>
+                        <div style={{ display: "flex", gap: "6px" }}>
+                          <button
+                            type="button"
+                            className="btn outline"
+                            disabled={safeSongPage <= 1}
+                            style={{ padding: "3px 8px", fontSize: "11px" }}
+                            onClick={() => setSongPage(Math.max(1, safeSongPage - 1))}
+                          >
+                            Prev
+                          </button>
+                          <button
+                            type="button"
+                            className="btn outline"
+                            disabled={safeSongPage >= totalSongPages}
+                            style={{ padding: "3px 8px", fontSize: "11px" }}
+                            onClick={() => setSongPage(Math.min(totalSongPages, safeSongPage + 1))}
+                          >
+                            Next
+                          </button>
+                        </div>
+                      </div>
+                    )}
+                  </>
+                );
+              })()}
               {predictedSkillName && (
                 <span style={{ color: "#3730a3", fontWeight: 600 }}>
                   🎬 Next Reel Skill: {predictedSkillName}

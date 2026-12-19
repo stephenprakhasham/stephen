@@ -2055,8 +2055,12 @@ if (window.self === window.top) {
                     <input id="reelAudioFile" type="file" accept="audio/*" multiple style="flex:1;min-width:0;max-width:100%">
                     <button type="button" id="reelAudioUploadBtn" class="btn-secondary" style="padding:7px 12px;font-size:12px;white-space:nowrap">⬆ Upload to Playlist</button>
                   </div>
-                  <span id="reelCustomAudioStatus" style="color:#6f6b70;font-size:12px"></span>
+                  <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap">
+                    <span id="reelCustomAudioStatus" style="color:#6f6b70;font-size:12px"></span>
+                    <div id="reelSongPagerTop" style="font-size:11.5px;color:#475569;font-weight:700"></div>
+                  </div>
                   <div id="reelSongPlaylist" style="display:grid;gap:8px;margin-top:4px;min-width:0"></div>
+                  <div id="reelSongPager" class="ym-pager hidden" style="margin:6px 0 0;padding:8px 12px"></div>
                 </div>
               </div>
             </div>
@@ -5072,16 +5076,30 @@ function renderTrendingAudioBox(stats){
   }
 }
 
-let reelsSongsCache = [];
+let reelsSongsCache = [], reelsSongsPinnedId = "", reelsSongsPage = 1;
+const REELS_SONGS_PAGE_SIZE = 10;
 function renderReelSongPlaylist(songs, pinnedId){
   reelsSongsCache = Array.isArray(songs) ? songs : [];
-  const box = $("reelSongPlaylist"); if(!box) return;
+  if(pinnedId !== undefined) reelsSongsPinnedId = pinnedId || "";
+  const box = $("reelSongPlaylist"), pager = $("reelSongPager"), pagerTop = $("reelSongPagerTop");
+  if(!box) return;
   if(!reelsSongsCache.length){
-    box.innerHTML = '<div style="color:#6f6b70">No uploaded songs yet. Click ⚡ Fetch Fresh 30s Tamil Song Now above or upload .mp3/.wav files.</div>';
+    box.innerHTML = '<div style="color:#6f6b70">No uploaded songs yet. Click ⚡ Fetch 1 (3-Day Pin) or 🚀 Batch Fill 25 Songs above.</div>';
+    if(pager){ pager.classList.add("hidden"); pager.innerHTML = ""; }
+    if(pagerTop) pagerTop.textContent = "";
     return;
   }
-  box.innerHTML = reelsSongsCache.map(s=>{
-    const isPinned = pinnedId && (pinnedId === s.id || pinnedId === s.publicId);
+  const totalPages = Math.max(1, Math.ceil(reelsSongsCache.length / REELS_SONGS_PAGE_SIZE));
+  reelsSongsPage = Math.min(Math.max(1, reelsSongsPage), totalPages);
+  const startIdx = (reelsSongsPage - 1) * REELS_SONGS_PAGE_SIZE;
+  const pageSongs = reelsSongsCache.slice(startIdx, startIdx + REELS_SONGS_PAGE_SIZE);
+  const endIdx = startIdx + pageSongs.length;
+  if(pagerTop){
+    pagerTop.textContent = `Showing ${startIdx + 1}–${endIdx} of ${reelsSongsCache.length} (Page ${reelsSongsPage}/${totalPages})`;
+  }
+  box.innerHTML = pageSongs.map((s, idx)=>{
+    const trackNo = startIdx + idx + 1;
+    const isPinned = reelsSongsPinnedId && (reelsSongsPinnedId === s.id || reelsSongsPinnedId === s.publicId);
     const dur = s.durationSec ? ` · ${s.durationSec}s` : "";
     const autoBadge = s.source === "auto_trending" ? `<span style="font-size:10.5px;padding:1px 6px;border-radius:999px;background:#eef2ff;color:#4338ca;border:1px solid #c7d2fe;margin-left:4px">Auto</span>` : "";
     const lifeBadge = (s.active && s.autoInactivateAt)
@@ -5091,7 +5109,7 @@ function renderReelSongPlaylist(songs, pinnedId){
         : "";
     return `<div style="display:grid;gap:6px;padding:9px 10px;border-radius:9px;background:#fff;border:1px solid ${isPinned?"#f59e0b":(s.active?"#86efac":"#e5e7eb")};min-width:0">` +
       `<div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;min-width:0">` +
-        `<div style="font-weight:700;color:#111827;min-width:0;flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${esc(s.title)}${esc(dur)}${autoBadge} ${isPinned?'<span style="color:#d97706">★ Pinned</span>':''}${lifeBadge}</div>` +
+        `<div style="font-weight:700;color:#111827;min-width:0;flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap"><span style="color:#64748b;font-size:11px;margin-right:4px">#${trackNo}</span>${esc(s.title)}${esc(dur)}${autoBadge} ${isPinned?'<span style="color:#d97706">★ Pinned</span>':''}${lifeBadge}</div>` +
         `<div style="display:flex;gap:5px;flex-shrink:0;flex-wrap:wrap">` +
           `<button type="button" class="btn-secondary" data-pin-song="${esc(s.id)}" style="padding:4px 9px;font-size:11px;min-height:28px;${isPinned?"background:#fef3c7;border-color:#f59e0b;color:#92400e":""}">${isPinned?"★ Pinned":"📌 Pin"}</button>` +
           `<button type="button" class="btn-secondary" data-toggle-song="${esc(s.id)}" data-next-active="${s.active?"0":"1"}" style="padding:4px 9px;font-size:11px;min-height:28px;${s.active?"background:#dcfce7;border-color:#86efac;color:#166534":""}">${s.active?"Active":"Paused"}</button>` +
@@ -5101,6 +5119,30 @@ function renderReelSongPlaylist(songs, pinnedId){
       `<audio src="${esc(s.secureUrl)}" controls preload="none" style="width:100%;max-width:100%;height:32px;display:block"></audio>` +
     `</div>`;
   }).join("");
+  if(pager){
+    if(totalPages > 1){
+      pager.classList.remove("hidden");
+      let pageBtns = "";
+      for(let p = 1; p <= totalPages; p++){
+        pageBtns += `<button type="button" class="btn-secondary" data-song-page="${p}" style="padding:4px 9px;font-size:11.5px;min-height:28px;${p===reelsSongsPage?"background:#0f172a;color:#fff;border-color:#0f172a":""}">${p}</button>`;
+      }
+      pager.innerHTML =
+        `<span class="ym-pager-info">Showing ${startIdx + 1}–${endIdx} of ${reelsSongsCache.length} tracks</span>` +
+        `<div class="ym-pager-controls">` +
+          `<button type="button" class="btn-secondary" id="reelSongsPrevBtn"${reelsSongsPage<=1?" disabled":""} style="padding:4px 10px;font-size:11.5px;min-height:28px">◀ Prev</button>` +
+          pageBtns +
+          `<button type="button" class="btn-secondary" id="reelSongsNextBtn"${reelsSongsPage>=totalPages?" disabled":""} style="padding:4px 10px;font-size:11.5px;min-height:28px">Next ▶</button>` +
+        `</div>`;
+      $("reelSongsPrevBtn").onclick = ()=>{ reelsSongsPage--; renderReelSongPlaylist(reelsSongsCache, reelsSongsPinnedId); };
+      $("reelSongsNextBtn").onclick = ()=>{ reelsSongsPage++; renderReelSongPlaylist(reelsSongsCache, reelsSongsPinnedId); };
+      pager.querySelectorAll("[data-song-page]").forEach(pb=>{
+        pb.onclick = ()=>{ reelsSongsPage = Number(pb.getAttribute("data-song-page")) || 1; renderReelSongPlaylist(reelsSongsCache, reelsSongsPinnedId); };
+      });
+    }else{
+      pager.classList.add("hidden");
+      pager.innerHTML = "";
+    }
+  }
 
   box.querySelectorAll("[data-pin-song]").forEach(btn=>{
     btn.onclick = async ()=>{
