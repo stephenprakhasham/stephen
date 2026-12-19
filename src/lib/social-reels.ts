@@ -70,6 +70,20 @@ export type ReelSourceMode = "all" | "hot_deals" | "banners" | "wholesale";
 export type ReelWhatsAppMode = "owner_forward" | "active_24h" | "none";
 export type ReelsAudioPreset = "tamil_kuthu" | "flash_sfx" | "pop_groove" | "custom";
 export type ReelSongMode = "auto_rotate" | "pin_song" | "built_in";
+export type ReelCaptionStyleId =
+  | "viral_pop"
+  | "glass_karaoke"
+  | "neon_impact"
+  | "editorial_luxe"
+  | "headline_card";
+
+export interface TimedCaptionSegment {
+  startSec: number;
+  endSec: number;
+  text: string;
+  words: string[];
+}
+
 export type { BrandLogoVariant, GeminiVoiceName, ReelThemePreset, ReelVoiceName, VideoEditingSkillId };
 
 export interface ReelSongClip {
@@ -233,6 +247,7 @@ export interface ReelHistoryEntry {
   durationSec?: number;
   themeId?: string;
   skillId?: Exclude<VideoEditingSkillId, "auto">;
+  captionStyle?: ReelCaptionStyleId;
   songPublicId?: string;
   songTitle?: string;
   keyframeSheetUrl?: string;
@@ -2574,9 +2589,107 @@ export interface StudioRenderJob {
   voiceAudioFormat?: "pcm24k" | "mp3";
   voiceEngineUsed?: string;
   captionBeats?: string[];
+  timedCaptions?: TimedCaptionSegment[];
+  captionStyle?: ReelCaptionStyleId;
+  voiceDurationSec?: number;
   customHookLine?: string;
   editOverrideId?: string;
   effectSeed?: number;
+}
+
+const REEL_CAPTION_STYLES: ReelCaptionStyleId[] = [
+  "viral_pop",
+  "glass_karaoke",
+  "neon_impact",
+  "editorial_luxe",
+  "headline_card",
+];
+
+/**
+ * Randomly chooses an eye-catching bottom caption & typography style per Reel
+ * while avoiding repeating the most recently used styles (zero settings needed).
+ */
+export function selectRandomCaptionStyle(
+  history: Array<{ dryRun?: boolean; captionStyle?: ReelCaptionStyleId }> = []
+): ReelCaptionStyleId {
+  const recent = new Set(
+    history
+      .filter((h) => !h.dryRun && h.captionStyle)
+      .slice(0, 2)
+      .map((h) => h.captionStyle as ReelCaptionStyleId)
+  );
+  const pool = REEL_CAPTION_STYLES.filter((id) => !recent.has(id));
+  const candidates = pool.length > 0 ? pool : REEL_CAPTION_STYLES;
+  return candidates[Math.floor(Math.random() * candidates.length)] || "viral_pop";
+}
+
+/**
+ * Splits spoken Tamil/Tanglish voiceover script into snappy 2-4 word subtitle
+ * chunks timed proportionally across the exact voice playback window.
+ */
+export function buildTimedVoiceCaptions(options: {
+  spokenScript?: string;
+  startOffsetSec?: number;
+  speechDurationSec?: number;
+  totalDurationSec?: number;
+  fallbackBeats?: string[];
+}): TimedCaptionSegment[] {
+  const totalDur = Math.max(10, Number(options.totalDurationSec) || 31);
+  const startAt = Math.max(0.45, Number(options.startOffsetSec) || 0.45);
+  const spoken = String(options.spokenScript || "")
+    .replace(/\s+/g, " ")
+    .trim();
+
+  const phrases: string[] = [];
+  if (spoken) {
+    const clauses = spoken
+      .split(/(?<=[.!?।])\s+|(?:\s*[—–|•·]\s*)|\s*,\s*/g)
+      .map((c) => c.trim())
+      .filter(Boolean);
+    for (const clause of clauses) {
+      const words = clause.split(/\s+/).filter(Boolean);
+      let i = 0;
+      while (i < words.length) {
+        const remaining = words.length - i;
+        let take = remaining <= 4 ? remaining : 3;
+        if (take === 3 && words.slice(i, i + 3).join(" ").length > 26 && remaining > 2) {
+          take = 2;
+        }
+        phrases.push(words.slice(i, i + take).join(" "));
+        i += take;
+      }
+    }
+  }
+
+  const lines =
+    phrases.length > 0
+      ? phrases
+      : (options.fallbackBeats || []).map((b) => String(b || "").trim()).filter(Boolean);
+  if (lines.length === 0) return [];
+
+  const effectiveStart = phrases.length > 0 ? startAt : 1.65;
+  const maxSpan = Math.max(4, totalDur - 0.35 - effectiveStart);
+  const speechDur =
+    phrases.length > 0 && Number(options.speechDurationSec) > 3
+      ? Math.min(maxSpan, Number(options.speechDurationSec))
+      : maxSpan;
+
+  const weights = lines.map((line) => Math.max(4, line.replace(/\s+/g, "").length) + (/[.!?]$/.test(line) ? 3 : 0));
+  const totalWeight = weights.reduce((sum, w) => sum + w, 0) || lines.length;
+
+  let cursor = effectiveStart;
+  return lines.map((text, idx) => {
+    const share = (weights[idx] / totalWeight) * speechDur;
+    const end = idx === lines.length - 1 ? effectiveStart + speechDur : cursor + share;
+    const seg: TimedCaptionSegment = {
+      startSec: Number(cursor.toFixed(2)),
+      endSec: Number(Math.max(cursor + 0.35, end).toFixed(2)),
+      text,
+      words: text.split(/\s+/).filter(Boolean),
+    };
+    cursor = end;
+    return seg;
+  });
 }
 
 /**
@@ -2783,6 +2896,8 @@ export async function buildStudioRenderJob(
   let voiceEngineUsed: string | undefined;
   let voiceUsedName: string = resolvedVoice.voiceName;
   let voiceUsedGender: "male" | "female" = resolvedVoice.voiceGender;
+  let voiceSpokenText = tamilScript || voiceScript || "";
+  let voiceMeasuredSec: number | undefined;
   if (voiceEnabled && (tamilScript || voiceScript) && options.includeVoicePcm !== false && !dryRun) {
     const voiceFit = await synthesizeReelVoiceoverFitted({
       script: voiceScript,
@@ -2798,6 +2913,8 @@ export async function buildStudioRenderJob(
       voiceEngineUsed = voiceRes.engine;
       voiceUsedName = voiceRes.voiceUsed || resolvedVoice.voiceName;
       voiceUsedGender = voiceRes.voiceGender || resolvedVoice.voiceGender;
+      if (voiceRes.spokenScript) voiceSpokenText = voiceRes.spokenScript;
+      if (voiceFit?.measuredSec) voiceMeasuredSec = voiceFit.measuredSec;
       if (voiceRes.format === "pcm24k") {
         voicePcmBase64 = voiceAudioBase64;
       }
@@ -2826,6 +2943,16 @@ export async function buildStudioRenderJob(
     "DM 'HI' TO BOOK NOW!",
   ].filter(Boolean);
 
+  const captionStyle = selectRandomCaptionStyle(history);
+  const voiceActuallyActive = voiceEnabled && Boolean(voiceAudioBase64 || dryRun);
+  const timedCaptions = buildTimedVoiceCaptions({
+    spokenScript: voiceActuallyActive ? voiceSpokenText : "",
+    startOffsetSec: 0.45,
+    speechDurationSec: voiceMeasuredSec || durationSec * 0.88,
+    totalDurationSec: durationSec,
+    fallbackBeats: captionBeats,
+  });
+
   return {
     ok: true,
     job: {
@@ -2840,14 +2967,17 @@ export async function buildStudioRenderJob(
       settings,
       durationSec,
       voiceScript,
-      voiceEnabled: voiceEnabled && Boolean(voiceAudioBase64 || dryRun),
+      voiceEnabled: voiceActuallyActive,
       voiceName: voiceUsedName,
       voiceGender: voiceUsedGender,
       voicePcmBase64,
       voiceAudioBase64,
       voiceAudioFormat,
       voiceEngineUsed,
+      voiceDurationSec: voiceMeasuredSec,
       captionBeats,
+      timedCaptions,
+      captionStyle,
       customHookLine: editOverride?.customHookLine?.trim() || undefined,
       editOverrideId: editOverride?.id || undefined,
       effectSeed: Math.floor(Math.random() * 1_000_000),

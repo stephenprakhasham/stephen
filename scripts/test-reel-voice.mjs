@@ -604,6 +604,30 @@ async function runOfflineMatrix(audioMixer, reels, youtubeSocial, trendingAudio)
       await fs.rm(reelsStatePath, { force: true }).catch(() => null);
     }
   }
+
+  console.log("\n[8] Auto Voice-Synced Captions & Random Typography Selection");
+  const timedTamil = reels.buildTimedVoiceCaptions({
+    spokenScript: "வணக்கம்! யாகா மார்ட் சிறப்பு சலுகை — எல்.இ.டி ஸ்டார் வெறும் 299 ரூபாய் மட்டுமே! உடனே வாட்ஸ்அப்பில் ஆர்டர் செய்யுங்கள்.",
+    startOffsetSec: 0.45,
+    speechDurationSec: 26,
+    totalDurationSec: 31,
+  });
+  check("buildTimedVoiceCaptions chunks Tamil voice script into >= 3 timed segments", timedTamil.length >= 3);
+  check("buildTimedVoiceCaptions keeps words array 1-4 words per subtitle", timedTamil.every((s) => s.words.length >= 1 && s.words.length <= 4));
+  check("buildTimedVoiceCaptions timestamps start at 0.45s and monotonically increase", timedTamil[0].startSec === 0.45 && timedTamil.every((s) => s.endSec > s.startSec));
+
+  const timedFallback = reels.buildTimedVoiceCaptions({
+    spokenScript: "",
+    totalDurationSec: 31,
+    fallbackBeats: ["EXCLUSIVE FLASH DROP!", "ONLY ₹299!"],
+  });
+  checkEqual("buildTimedVoiceCaptions falls back cleanly when muted", timedFallback.length, 2);
+
+  const pickedCapStyle = reels.selectRandomCaptionStyle([
+    { dryRun: false, captionStyle: "viral_pop" },
+    { dryRun: false, captionStyle: "glass_karaoke" },
+  ]);
+  check("selectRandomCaptionStyle avoids recent 2 styles", pickedCapStyle !== "viral_pop" && pickedCapStyle !== "glass_karaoke");
 }
 
 async function runLiveMatrix(audioMixer, reels) {

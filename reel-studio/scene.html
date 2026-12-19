@@ -6,7 +6,7 @@
 <title>YAGA Cinema V5 — Google Flow Studio Engine</title>
 <link rel="preconnect" href="https://fonts.googleapis.com" />
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-<link href="https://fonts.googleapis.com/css2?family=Cinzel:wght@700;900&family=Montserrat:wght@600;700;800;900&family=Noto+Sans+Tamil:wght@700;900&family=Playfair+Display:ital,wght@0,700;0,900;1,700&family=Space+Grotesk:wght@600;700&display=swap" rel="stylesheet" />
+<link href="https://fonts.googleapis.com/css2?family=Anek+Tamil:wght@700;800&family=Cinzel:wght@700;900&family=Montserrat:wght@600;700;800;900&family=Noto+Sans+Tamil:wght@700;900&family=Outfit:wght@700;800;900&family=Playfair+Display:ital,wght@0,700;0,900;1,700&family=Space+Grotesk:wght@600;700&family=Syne:wght@700;800&display=swap" rel="stylesheet" />
 <style>
   * { box-sizing: border-box; margin: 0; padding: 0; }
   html, body {
@@ -268,32 +268,147 @@
     background: linear-gradient(90deg, transparent, var(--highlight, #fde047), var(--accent, #ff7900), transparent);
   }
 
-  /* Bottom Safe Zone (1425 -> 1856) */
+  /* Bottom Safe Zone (1425 -> 1856) + 5 Auto-Random Typography Styles */
   #kineticPop {
     position: absolute;
-    left: 56px;
-    right: 56px;
+    left: 48px;
+    right: 48px;
     bottom: 356px;
     text-align: center;
+    z-index: 12;
   }
   #kineticPopSpan {
     display: inline-flex;
     flex-wrap: wrap;
     justify-content: center;
-    gap: 10px;
-    padding: 9px 22px;
+    align-items: center;
+    gap: 8px 11px;
+    padding: 11px 24px;
     border-radius: 999px;
     background: rgba(10, 8, 18, 0.84);
     border: 1px solid rgba(255, 255, 255, 0.18);
-    font-size: 26px;
+    font-family: 'Anek Tamil', 'Noto Sans Tamil', 'Outfit', 'Montserrat', sans-serif;
+    font-size: 30px;
+    line-height: 1.32;
     font-weight: 800;
-    letter-spacing: 0.8px;
-    color: rgba(255, 255, 255, 0.90);
-    text-shadow: 0 2px 12px rgba(0, 0, 0, 0.8);
+    letter-spacing: 0.4px;
+    color: rgba(255, 255, 255, 0.92);
+    text-shadow: 0 3px 14px rgba(0, 0, 0, 0.88);
+    max-width: 960px;
+  }
+  .kWord {
+    display: inline-block;
+    padding: 2px 6px;
+    border-radius: 10px;
+    transform-origin: center bottom;
   }
   .kWord.hot {
     color: var(--highlight, #fde047);
-    text-shadow: 0 0 18px var(--accentGlow, rgba(255,140,0,0.65));
+    text-shadow: 0 0 22px var(--accentGlow, rgba(255,140,0,0.75));
+    transform: scale(1.1) translateY(-2px);
+  }
+
+  /* Style 1: Viral CapCut Word-Pop (Floating bold letters + bright highlight pill) */
+  #stage.cap-viral_pop #mainTitle {
+    font-family: 'Outfit', 'Anek Tamil', 'Noto Sans Tamil', sans-serif;
+    font-size: 50px;
+    letter-spacing: -0.4px;
+  }
+  #stage.cap-viral_pop #kineticPopSpan {
+    background: transparent;
+    border: none;
+    box-shadow: none;
+    padding: 6px 12px;
+    font-size: 36px;
+    gap: 8px 10px;
+    text-shadow: 0 4px 0 #07050c, 0 8px 24px rgba(0, 0, 0, 0.95);
+  }
+  #stage.cap-viral_pop .kWord.hot {
+    background: linear-gradient(125deg, var(--highlight, #fde047), var(--accent, #ff7900));
+    color: #110804;
+    padding: 3px 14px;
+    border-radius: 14px;
+    text-shadow: none;
+    box-shadow: 0 8px 24px var(--accentGlow, rgba(255,140,0,0.6)), 0 0 0 2px rgba(255,255,255,0.45);
+    transform: scale(1.14) translateY(-4px);
+  }
+
+  /* Style 2: Glass Karaoke Capsule */
+  #stage.cap-glass_karaoke #kineticPopSpan {
+    background: linear-gradient(135deg, rgba(12, 10, 26, 0.88), rgba(22, 18, 42, 0.82));
+    backdrop-filter: blur(14px);
+    border: 1.5px solid rgba(255, 255, 255, 0.25);
+    box-shadow: 0 18px 42px rgba(0, 0, 0, 0.65), inset 0 1px 0 rgba(255, 255, 255, 0.2);
+    font-size: 31px;
+  }
+  #stage.cap-glass_karaoke .kWord.hot {
+    color: var(--highlight, #fde047);
+    border-bottom: 3px solid var(--accent, #ff7900);
+    border-radius: 4px;
+    transform: scale(1.09) translateY(-2px);
+  }
+
+  /* Style 3: Neon Dual-Tone Impact */
+  #stage.cap-neon_impact #mainTitle {
+    font-family: 'Syne', 'Anek Tamil', 'Noto Sans Tamil', sans-serif;
+    font-size: 48px;
+    letter-spacing: -0.5px;
+  }
+  #stage.cap-neon_impact #kineticPopSpan {
+    background: rgba(5, 8, 18, 0.84);
+    border: 1.5px solid var(--accent, #06b6d4);
+    box-shadow: 0 0 28px var(--accentGlow, rgba(6,182,212,0.45));
+    font-family: 'Anek Tamil', 'Syne', 'Noto Sans Tamil', sans-serif;
+    font-size: 33px;
+    font-style: italic;
+    transform: skewX(-4deg);
+  }
+  #stage.cap-neon_impact .kWord.hot {
+    background: rgba(255, 255, 255, 0.14);
+    color: #fff;
+    padding: 2px 11px;
+    text-shadow: 0 0 18px var(--highlight, #22d3ee), 0 0 32px var(--accent, #06b6d4);
+    transform: scale(1.13) translateY(-2px);
+  }
+
+  /* Style 4: Royal Editorial Serif + Tamil Luxury */
+  #stage.cap-editorial_luxe #mainTitle {
+    font-family: 'Cinzel', 'Playfair Display', 'Noto Sans Tamil', serif;
+    font-size: 47px;
+    letter-spacing: 0.8px;
+  }
+  #stage.cap-editorial_luxe #kineticPopSpan {
+    background: linear-gradient(135deg, rgba(16, 11, 8, 0.9), rgba(28, 18, 12, 0.88));
+    border: 1.5px solid rgba(253, 224, 71, 0.45);
+    box-shadow: 0 16px 38px rgba(0, 0, 0, 0.72);
+    font-size: 30px;
+  }
+  #stage.cap-editorial_luxe .kWord.hot {
+    color: #fef08a;
+    text-shadow: 0 0 22px rgba(250, 204, 21, 0.8);
+    transform: scale(1.08) translateY(-2px);
+  }
+
+  /* Style 5: Modern Broadcast Ribbon Card */
+  #stage.cap-headline_card #mainTitle {
+    font-family: 'Space Grotesk', 'Anek Tamil', 'Noto Sans Tamil', sans-serif;
+    font-size: 49px;
+  }
+  #stage.cap-headline_card #kineticPopSpan {
+    border-radius: 16px;
+    background: linear-gradient(100deg, rgba(15, 23, 42, 0.92), rgba(30, 27, 75, 0.9));
+    border: 1px solid rgba(255, 255, 255, 0.2);
+    border-left: 6px solid var(--accent, #ff7900);
+    border-right: 6px solid var(--highlight, #fde047);
+    box-shadow: 0 18px 42px rgba(0, 0, 0, 0.7);
+    font-size: 31px;
+  }
+  #stage.cap-headline_card .kWord.hot {
+    background: rgba(253, 224, 71, 0.2);
+    color: var(--highlight, #fde047);
+    padding: 2px 10px;
+    border-radius: 8px;
+    transform: scale(1.09) translateY(-2px);
   }
 
   #bottomPanel {
@@ -1310,6 +1425,15 @@
   window.__INIT_STUDIO__ = function(job) {
     JOB = job;
     window.__CUSTOM_VIDEO_FRAMES__ = Array.isArray(job.customVideoFrameUrls) ? job.customVideoFrameUrls : [];
+    const capStyles = ["viral_pop", "glass_karaoke", "neon_impact", "editorial_luxe", "headline_card"];
+    const capStyle = capStyles.includes(job.captionStyle)
+      ? job.captionStyle
+      : capStyles[Math.floor(Math.random() * capStyles.length)];
+    const stageEl = document.getElementById("stage");
+    if (stageEl) {
+      capStyles.forEach((s) => stageEl.classList.remove("cap-" + s));
+      stageEl.classList.add("cap-" + capStyle);
+    }
     const dur = Number(job.durationSec) || 31.5;
     const sk = job.skill || {};
     const th = job.theme || {};
@@ -1797,14 +1921,46 @@
       "FAST ALL-INDIA DISPATCH",
       "ORDER ON WHATSAPP NOW",
     ];
-    const isCompanionSlide = t >= 12.6 && t < 24.0 && items.length >= 2 && activeItem !== hero;
+    const timedCaps = Array.isArray(JOB.timedCaptions) ? JOB.timedCaptions : [];
     if (t >= 1.65) {
       document.getElementById("kineticPop").style.display = "block";
-      const phrase = isCompanionSlide
-        ? (displayItem.price ? `${displayItem.category ? displayItem.category.toUpperCase() + " · " : ""}ONLY ₹${displayItem.price}` : "TRENDING COLLECTION PICK")
-        : phrases[cutIdx % phrases.length];
-      const wCount = Math.max(1, String(phrase).split(/\s+/).filter(Boolean).length);
-      updateKineticCaption(phrase, Math.min(wCount - 1, Math.floor(u * wCount)));
+      let phrase = "";
+      let activeWordIdx = 0;
+
+      if (timedCaps.length > 0) {
+        let seg = timedCaps.find((c) => t >= c.startSec && t < c.endSec);
+        if (!seg) {
+          for (let i = timedCaps.length - 1; i >= 0; i--) {
+            if (t >= timedCaps[i].startSec) { seg = timedCaps[i]; break; }
+          }
+          if (!seg) seg = timedCaps[0];
+        }
+        phrase = seg.text;
+        const words = (Array.isArray(seg.words) && seg.words.length)
+          ? seg.words
+          : String(phrase).split(/\s+/).filter(Boolean);
+        const spanDur = Math.max(0.25, Number(seg.endSec) - Number(seg.startSec));
+        const localProgress = clamp((t - Number(seg.startSec)) / spanDur);
+        const charWeights = words.map((w) => Math.max(2, String(w).length));
+        const totalChars = charWeights.reduce((a, b) => a + b, 0) || words.length;
+        let acc = 0;
+        for (let wi = 0; wi < charWeights.length; wi++) {
+          acc += charWeights[wi] / totalChars;
+          if (localProgress <= acc) {
+            activeWordIdx = wi;
+            break;
+          }
+          activeWordIdx = wi;
+        }
+      } else {
+        const isCompanionSlide = t >= 12.6 && t < 24.0 && items.length >= 2 && activeItem !== hero;
+        phrase = isCompanionSlide
+          ? (displayItem.price ? `${displayItem.category ? displayItem.category.toUpperCase() + " · " : ""}ONLY ₹${displayItem.price}` : "TRENDING COLLECTION PICK")
+          : phrases[cutIdx % phrases.length];
+        const wCount = Math.max(1, String(phrase).split(/\s+/).filter(Boolean).length);
+        activeWordIdx = Math.min(wCount - 1, Math.floor(u * wCount));
+      }
+      updateKineticCaption(phrase, activeWordIdx);
     } else {
       document.getElementById("kineticPop").style.display = "none";
     }
