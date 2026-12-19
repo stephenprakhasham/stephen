@@ -38,8 +38,8 @@
     position: absolute;
     left: -160px;
     right: -160px;
-    top: 490px;
-    height: 700px;
+    top: 90px;
+    height: 1240px;
     display: flex;
     flex-direction: column;
     justify-content: space-between;
@@ -53,8 +53,8 @@
     letter-spacing: 14px;
     text-transform: uppercase;
     white-space: nowrap;
-    color: rgba(255, 255, 255, 0.038);
-    -webkit-text-stroke: 1px rgba(255, 255, 255, 0.085);
+    color: rgba(255, 255, 255, 0.085);
+    -webkit-text-stroke: 1px rgba(255, 255, 255, 0.16);
     mask-image: radial-gradient(ellipse 68% 72% at 50% 50%, #000 35%, transparent 100%);
     -webkit-mask-image: radial-gradient(ellipse 68% 72% at 50% 50%, #000 35%, transparent 100%);
   }
@@ -96,8 +96,8 @@
     z-index: 6;
     pointer-events: none;
     background:
-      radial-gradient(circle at 50% 47%, transparent 46%, rgba(2, 2, 7, 0.78) 100%),
-      linear-gradient(180deg, rgba(4,3,9,0.78) 0%, transparent 24%, transparent 66%, rgba(4,3,9,0.92) 100%);
+      radial-gradient(circle at 50% 47%, transparent 48%, rgba(2, 2, 7, 0.72) 100%),
+      linear-gradient(180deg, rgba(4,3,9,0.55) 0%, transparent 32%, transparent 68%, rgba(4,3,9,0.85) 100%);
   }
   .cineBar {
     position: absolute;
@@ -502,6 +502,9 @@
   let JOB = null;
   let CUT_TIMES = [];
   let BPM = 118;
+  // Per-skill subject scale. Was declared but never populated, so every skill
+  // framed the hero identically. Set from the skill profile in __INIT_STUDIO__.
+  let SKILL_SCALE_MUL = 1.0;
   let lastPhraseKey = "";
   let DUST_PARTICLES = [];
   let BOKEH_ORBS = [];
@@ -746,19 +749,29 @@
   }
 
   function computeProductRect(imgW, imgH, centerShiftX = 0, yOffset = 0, scaleMul = 1.0, bottomY = 0.95) {
-    const maxW = 820 * scaleMul;
-    const maxH = 880 * scaleMul;
-    const ratio = imgW > 0 && imgH > 0 ? imgW / imgH : 1;
-    let drawW = maxW;
-    let drawH = drawW / ratio;
-    if (drawH > maxH) {
-      drawH = maxH;
-      drawW = drawH * ratio;
-    }
+    // Contain-fit inside the hero box so the subject always fills the most
+    // available area for its aspect ratio. Previously the box was width-first
+    // (820x880) which left ~30% of the frame empty above the product.
+    const maxW = 1000 * scaleMul;
+    const maxH = 1120 * scaleMul;
+    const safeW = imgW > 0 ? imgW : 720;
+    const safeH = imgH > 0 ? imgH : 720;
+    const fit = Math.min(maxW / safeW, maxH / safeH);
+    let drawW = safeW * fit;
+    let drawH = safeH * fit;
     const clampedBottom = Math.max(0.45, Math.min(1.0, Number(bottomY) || 0.95));
     const padBelow = (1.0 - clampedBottom) * drawH;
+    // Keep the hero below the headline block (#headlineWrap ends ~y=355).
+    // top = FLOOR_Y - clampedBottom*drawH + 6 + yOffset, so solve for drawH.
+    const TOP_SAFE_Y = 372;
+    const maxHForTitle = (FLOOR_Y + 6 + yOffset - TOP_SAFE_Y) / clampedBottom;
+    if (drawH > maxHForTitle) {
+      const shrink = maxHForTitle / drawH;
+      drawH = maxHForTitle;
+      drawW *= shrink;
+    }
     const left = (W - drawW) * 0.5 + centerShiftX;
-    const top = (FLOOR_Y - drawH) + padBelow + 6 + yOffset;
+    const top = (FLOOR_Y - drawH) + (1.0 - clampedBottom) * drawH + 6 + yOffset;
     return [left, top, drawW, drawH];
   }
 
@@ -1018,6 +1031,16 @@
     const dur = Number(job.durationSec) || 31.5;
     const sk = job.skill || {};
     const th = job.theme || {};
+    // depth_kinetic_poster benefits from a slightly larger hero so the giant
+    // wordmark reads as a backdrop rather than a gap-filler; macro/steady
+    // skills stay neutral.
+    const skillScaleById = {
+      depth_kinetic_poster: 1.12,
+      velocity_beat_freeze: 1.06,
+      cyber_glitch_trailerslam: 1.08,
+      wholesale_catalogue: 1.04,
+    };
+    SKILL_SCALE_MUL = Number(skillScaleById[sk.id]) || 1.0;
     BPM = (sk.id === "luxury_velvet" || sk.id === "wholesale_catalogue" || sk.id === "analog_luxury_halation") ? 112 : 122;
 
     // Pacing tailored for smooth cinematic shots (~2.8s-3.5s hero shots rather than rushed 1s jumps)
@@ -1234,6 +1257,7 @@
           blur: trP * 0.75,
           shiftX: lerp(0, -dir * 160, trP),
           shiftY: floatY,
+          scaleMul: SKILL_SCALE_MUL,
           accentRgb,
           highlightRgb,
         });
@@ -1251,6 +1275,7 @@
         chromatic,
         shiftX: slideShiftX,
         shiftY: floatY,
+        scaleMul: SKILL_SCALE_MUL,
         accentRgb,
         highlightRgb,
       });
