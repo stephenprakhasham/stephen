@@ -205,7 +205,8 @@ export function buildNativeTamilReelScript(
 export async function generateRichTamilReelScript(
   hero: ScriptProductSummary,
   highlights: ScriptProductSummary[],
-  dryRun = false
+  dryRun = false,
+  durationSec?: number
 ): Promise<string> {
   const apiKey = process.env.GEMINI_API_KEY?.trim();
   if (dryRun || !apiKey) {
@@ -217,8 +218,16 @@ export async function generateRichTamilReelScript(
     .map((h) => `${h.title}${h.price ? ` (Rs.${h.price})` : ""}`)
     .join("; ");
 
+  const budget = reelVoiceWordBudget(durationSec);
+  const reelSec =
+    Number.isFinite(Number(durationSec)) && Number(durationSec) >= 10
+      ? Number(durationSec)
+      : 31;
+
   const prompt = [
-    "Write a lively, energetic 18-second Tamil Instagram Reels voiceover script (38-48 words) WRITTEN IN TAMIL SCRIPT (தமிழ் எழுத்துக்களில், natural spoken Chennai Tamil tone — you may keep English product/brand words cleanly in English or natural Tamil).",
+    `Write a lively, energetic ${reelSec}-second Tamil Instagram Reels voiceover script of about ${budget} words (±10%) WRITTEN IN TAMIL SCRIPT (தமிழ் எழுத்துக்களில், natural spoken Chennai Tamil tone — you may keep English product/brand words cleanly in English or natural Tamil).`,
+    `HARD LENGTH RULE: the spoken audio MUST fill ${reelSec} seconds and must never run under ${Math.round(reelSec * REEL_VOICE_MIN_FILL_RATIO)}s of speech. Do not write a short 18-second script — expand the copy instead.`,
+    buildReelVoiceBeatScaffold(durationSec),
     "STRICT RULE 1: Talk ONLY about the exact product and offer rate provided below. Never invent a different product or price.",
     "STRICT RULE 2: Do NOT mention MRP or crossed-out price, and NEVER mention Sendurai / செந்துறை.",
     "STRICT RULE 3: Use the Visual Image Observation below to accurately describe what is actually visible in the video/photo.",
@@ -243,7 +252,7 @@ export async function generateRichTamilReelScript(
         signal: AbortSignal.timeout(9000),
         body: JSON.stringify({
           contents: [{ role: "user", parts: [{ text: prompt }] }],
-          generationConfig: { temperature: 0.4, maxOutputTokens: 190 },
+          generationConfig: { temperature: 0.4, maxOutputTokens: 700 },
         }),
       }
     );
@@ -263,14 +272,105 @@ export async function generateRichTamilReelScript(
   }
 }
 
+/** Measured conversational Tamil pace for Chirp 3 HD commercial delivery. */
+const REEL_WORDS_PER_SEC = 3.1;
 /**
- * Generates an energetic 20-24 second Tamil-English commercial voiceover script
- * tailored to today's featured products and direct offer prices (omitting MRP).
+ * Fill ratio the script must reach. Below this the reel has dead air; the
+ * hard-coded 18-20s prompts previously left ~17s of silence in a 31s reel.
+ */
+export const REEL_VOICE_MIN_FILL_RATIO = 0.9;
+
+/**
+ * Resolves the spoken word budget for a reel of the given length. Previously
+ * the target was hard-coded ("18-second", "20-second") while the reel itself
+ * was 30-31s, so the voiceover never filled the timeline.
+ */
+export function reelVoiceWordBudget(durationSec?: number): number {
+  const dur = Number(durationSec);
+  const safe = Number.isFinite(dur) && dur >= 10 && dur <= 60 ? dur : 31;
+  return Math.round(safe * REEL_WORDS_PER_SEC);
+}
+
+/**
+ * Locks the voiceover to a 5-beat structure mapped onto the actual reel
+ * duration so the copy is punchy and every second is accounted for.
+ */
+export function buildReelVoiceBeatScaffold(durationSec?: number): string {
+  const dur = Number(durationSec);
+  const total = Number.isFinite(dur) && dur >= 10 && dur <= 60 ? dur : 31;
+  const at = (fraction: number) => `${(total * fraction).toFixed(1)}s`;
+  return [
+    `STRUCTURE (must hit every beat, total ${total}s):`,
+    `1. HOOK ${at(0)}-${at(0.1)} — pattern-interrupt question or "miss pannidathinga" urgency.`,
+    `2. REVEAL ${at(0.1)}-${at(0.3)} — exact product name + what is visibly in the image.`,
+    `3. PRICE SHOCK ${at(0.3)}-${at(0.5)} — the single direct offer rate only.`,
+    `4. PROOF ${at(0.5)}-${at(0.72)} — 2 extras at best rate + ready stock / limited quantity.`,
+    `5. CTA ${at(0.72)}-${at(1)} — Cash on Delivery + WhatsApp number, repeat the urgency.`,
+  ].join("\n");
+}
+
+/** Counts spoken words, ignoring stray punctuation-only tokens. */
+export function countSpokenWords(script: string): number {
+  return String(script || "")
+    .replace(/[।,.!?;:—–]/g, " ")
+    .split(/\s+/)
+    .filter((w) => w.replace(/[^\w\u0B80-\u0BFF]/g, "").length > 0).length;
+}
+
+/**
+ * True when the script is long enough to fill the reel without dead air.
+ * Guards against the original defect where a 20s script was voiced over a 31s
+ * reel, leaving ~11s of silence at the tail.
+ */
+export function isReelVoiceScriptLongEnough(
+  script: string,
+  durationSec?: number
+): boolean {
+  const budget = reelVoiceWordBudget(durationSec);
+  const words = countSpokenWords(script);
+  const needed = Math.round(budget * REEL_VOICE_MIN_FILL_RATIO);
+  return words >= needed;
+}
+
+/**
+ * Pads a too-short script with the CTA urgency tail so the voice fills the
+ * reel. Used only as a fallback when Gemini returns copy below the budget.
+ */
+export function padReelVoiceScript(script: string, durationSec?: number): string {
+  const base = String(script || "").trim();
+  if (!base) return base;
+  if (isReelVoiceScriptLongEnough(base, durationSec)) return base;
+  const budget = reelVoiceWordBudget(durationSec);
+  const tails = [
+    `ஸ்டாக் முடியறதுக்குள்ள ரெடி ஸ்டாக்கில் இருக்கு!`,
+    `கேஷ் ஆன் டெலிவரி வசதி இருக்கு!`,
+    `வாட்ஸ்அப் ${STORE_PHONE_SPEECH}-ல உடனே ஆர்டர் பண்ணுங்க!`,
+  ];
+  let out = base;
+  // Cycle the CTA tails until the word budget is met. One pass through the
+  // three tails only adds ~16 words, so a loop is required to actually fill a
+  // 31s reel; capped to avoid pathological repeats.
+  const maxPasses = 12;
+  for (let pass = 0; pass < maxPasses; pass++) {
+    if (countSpokenWords(out) >= budget) break;
+    for (const tail of tails) {
+      if (countSpokenWords(out) >= budget) break;
+      out = `${out} ${tail}`;
+    }
+  }
+  return out;
+}
+
+/**
+ * Generates an energetic Tamil-English commercial voiceover script scaled to
+ * the reel's real duration, tailored to today's featured products and direct
+ * offer prices (omitting MRP).
  */
 export async function generatePromoVoiceScript(
   hero: ScriptProductSummary,
   highlights: ScriptProductSummary[],
-  dryRun = false
+  dryRun = false,
+  durationSec?: number
 ): Promise<string> {
   const apiKey = process.env.GEMINI_API_KEY?.trim();
   if (dryRun || !apiKey) {
@@ -282,10 +382,18 @@ export async function generatePromoVoiceScript(
     .map((item) => `${item.title}${item.price ? ` (Offer Rate Rs.${item.price})` : ""}`)
     .join("; ");
 
+  const budget = reelVoiceWordBudget(durationSec);
+  const reelSec = Number.isFinite(Number(durationSec)) && Number(durationSec) >= 10
+    ? Number(durationSec)
+    : 31;
+
   const prompt = [
-    "Write a high-energy, punchy 20-second Instagram Reels voiceover script (42-50 words) in natural spoken Tamil-English (Tanglish) for YAGA'S MART.",
+    `Write a high-energy, punchy ${reelSec}-second Instagram Reels voiceover script of about ${budget} words (±10%) in natural spoken Tamil-English (Tanglish) for YAGA'S MART.`,
+    `HARD LENGTH RULE: the spoken audio MUST fill ${reelSec} seconds and must never run under ${Math.round(reelSec * REEL_VOICE_MIN_FILL_RATIO)}s of speech. Do not write a short 20-second script — expand the copy instead.`,
+    buildReelVoiceBeatScaffold(durationSec),
     "STRICT RULE 1: Do NOT mention 'MRP', 'original price', or any crossed-out price — state ONLY our direct selling/offer rate.",
     "STRICT RULE 2: Do NOT mention Sendurai or any town name. Start directly with an exciting hook like 'Inraiya viral offer miss pannidathinga!'",
+    "STRICT RULE 3: Never invent a product or a price that is not given below.",
     "Tone: charismatic Tamil Reels host selling directly — describe what is visible in the product image accurately + limited stock urgency & Cash on Delivery.",
     `Hero: ${hero.title}${hero.price ? ` at Rs.${hero.price}` : ""}.`,
     hero.visualDetails ? `Visible Image Details: ${hero.visualDetails}.` : "",
@@ -306,7 +414,7 @@ export async function generatePromoVoiceScript(
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           contents: [{ role: "user", parts: [{ text: prompt }] }],
-          generationConfig: { temperature: 0.5, maxOutputTokens: 160 },
+          generationConfig: { temperature: 0.5, maxOutputTokens: 700 },
         }),
       }
     );

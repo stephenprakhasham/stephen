@@ -8,6 +8,9 @@ import {
   generateRichTamilReelScript,
   isMaleReelVoice,
   mixMasterReelAudioWav,
+  padReelVoiceScript,
+  countSpokenWords,
+  reelVoiceWordBudget,
   synthesizeGeminiVoicePcm,
   synthesizeReelVoiceoverAudio,
   type GeminiVoiceName,
@@ -1179,7 +1182,8 @@ export async function prepareDailyReel(
             mrp: item.mrp,
             shop: item.shop,
           })),
-          skipAiAudio
+          skipAiAudio,
+          totalSec
         )
       : Promise.resolve(""),
     Promise.all(
@@ -1254,14 +1258,17 @@ export async function prepareDailyReel(
   const voiceAudio =
     voiceEnabled && voiceScript && !skipCloudinary && !skipAiAudio
       ? await synthesizeReelVoiceoverAudio({
-          script: voiceScript,
-          tamilScript: tamilVoiceScript,
+          script: padReelVoiceScript(voiceScript, totalSec),
+          tamilScript: padReelVoiceScript(tamilVoiceScript, totalSec),
           voiceName,
           dryRun: false,
         })
       : null;
   const voicePcm = voiceAudio?.format === "pcm24k" ? voiceAudio.buffer : null;
   const voiceMp3DataUri = voiceAudio?.format === "mp3" ? voiceAudio.dataUri : null;
+  console.log(
+    `[voice] ${countSpokenWords(tamilVoiceScript)} words (budget ${reelVoiceWordBudget(totalSec)}) · reel ${totalSec}s · voice ${voiceAudio ? (voiceAudio.format === "mp3" ? "mp3" : "pcm24k") : "NONE"}`
+  );
 
   const customSongId =
     pickedSong?.publicId ||
@@ -2315,10 +2322,10 @@ export async function buildStudioRenderJob(
   const [caption, voiceScript, tamilScript] = await Promise.all([
     generateReelCaption(candidate, dryRun),
     voiceEnabled
-      ? generatePromoVoiceScript(heroScriptSummary, extraHighlights, dryRun)
+      ? generatePromoVoiceScript(heroScriptSummary, extraHighlights, dryRun, durationSec)
       : Promise.resolve(""),
     voiceEnabled
-      ? generateRichTamilReelScript(heroScriptSummary, extraHighlights, dryRun)
+      ? generateRichTamilReelScript(heroScriptSummary, extraHighlights, dryRun, durationSec)
       : Promise.resolve(""),
   ]);
 
