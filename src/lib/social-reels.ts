@@ -406,6 +406,11 @@ export async function saveReelsSettings(
         : current.voiceEnabled !== false,
     voiceName:
       patch.voiceName === "auto_alternate" ||
+      patch.voiceName === "attractive_mix" ||
+      patch.voiceName === "Zephyr" ||
+      patch.voiceName === "Leda" ||
+      patch.voiceName === "Orus" ||
+      patch.voiceName === "Sadachbia" ||
       patch.voiceName === "Kore" ||
       patch.voiceName === "Puck" ||
       patch.voiceName === "Aoede" ||
@@ -1032,15 +1037,36 @@ function buildActHudSvg(
   });
 }
 
+const ATTRACTIVE_CHIRP3_ROTATION: Array<Exclude<ReelVoiceName, "auto_alternate" | "attractive_mix">> = [
+  "Zephyr",
+  "Puck",
+  "Leda",
+  "Orus",
+  "Kore",
+  "Sadachbia",
+];
+
 /**
  * Alternates Male and Female Tamil voiceovers across Reels when configured
- * as `auto_alternate` (default), checking the most recent live Reel history.
+ * as `auto_alternate`, or rotates across 6 expressive Chirp 3 HD hosts for `attractive_mix`.
  */
 export function resolveReelVoiceForRun(
   configured: ReelVoiceName | undefined,
   history: ReelHistoryEntry[]
-): { voiceName: Exclude<ReelVoiceName, "auto_alternate">; voiceGender: "male" | "female" } {
+): { voiceName: Exclude<ReelVoiceName, "auto_alternate" | "attractive_mix">; voiceGender: "male" | "female" } {
   const mode = configured || "auto_alternate";
+  if (mode === "attractive_mix") {
+    const live = history.filter((h) => !h.dryRun);
+    const lastUsed = String(live[0]?.voiceName || "").replace(/^ta-IN-Chirp3-HD-/i, "");
+    const lastIdx = ATTRACTIVE_CHIRP3_ROTATION.findIndex(
+      (v) => v.toLowerCase() === lastUsed.toLowerCase()
+    );
+    const chosen =
+      lastIdx >= 0
+        ? ATTRACTIVE_CHIRP3_ROTATION[(lastIdx + 1) % ATTRACTIVE_CHIRP3_ROTATION.length]
+        : ATTRACTIVE_CHIRP3_ROTATION[live.length % ATTRACTIVE_CHIRP3_ROTATION.length];
+    return { voiceName: chosen, voiceGender: isMaleReelVoice(chosen) ? "male" : "female" };
+  }
   if (mode !== "auto_alternate") {
     const male = isMaleReelVoice(mode);
     return { voiceName: mode, voiceGender: male ? "male" : "female" };

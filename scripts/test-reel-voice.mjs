@@ -281,9 +281,46 @@ async function runOfflineMatrix(audioMixer, reels) {
     "https://res.cloudinary.com/demo/image/upload/custom_vision_poster.jpg",
     {}
   );
-  checkEqual("Vision extracts exact product name from image", visionRes?.visualProductName, "Royal Pearl Jhumka Combo");
+  check("Vision extracts exact product name from image", visionRes?.visualProductName === "Royal Pearl Jhumka Combo");
   checkEqual("Vision extracts printed offer price from image", visionRes?.printedOfferPrice, 299);
   check("Vision extracts visual details for script", Boolean(visionRes?.visualDetails?.includes("pearl drops")));
+
+  console.log("\n[5] Expressive Chirp 3 HD Host Voices & Zero-Repetition Script Checks");
+  process.env.GOOGLE_CLOUD_TTS_ACCESS_TOKEN = "stub-chirp-bearer";
+  stubScenario = "chirp_ok";
+  const expressiveCases = [
+    ["Zephyr", "female", "ta-IN-Chirp3-HD-Zephyr"],
+    ["Puck", "male", "ta-IN-Chirp3-HD-Puck"],
+    ["Leda", "female", "ta-IN-Chirp3-HD-Leda"],
+    ["Orus", "male", "ta-IN-Chirp3-HD-Orus"],
+    ["Kore", "female", "ta-IN-Chirp3-HD-Kore"],
+    ["Sadachbia", "male", "ta-IN-Chirp3-HD-Sadachbia"],
+  ];
+  for (const [vName, expGender, expChirp] of expressiveCases) {
+    const resolved = reels.resolveReelVoiceForRun(vName, []);
+    checkEqual(`${vName} gender`, resolved.voiceGender, expGender);
+    const synth = await audioMixer.synthesizeReelVoiceoverAudio({
+      script: "Unique hook!",
+      tamilScript: "ஒரு நிமிஷம் ஸ்க்ரோல் பண்ணாதீங்க!",
+      voiceName: resolved.voiceName,
+    });
+    checkEqual(`${vName} uses Chirp 3 HD voice ${expChirp}`, synth?.voiceUsed, expChirp);
+  }
+
+  const mixFirst = reels.resolveReelVoiceForRun("attractive_mix", []);
+  checkEqual("attractive_mix starts with Zephyr", mixFirst.voiceName, "Zephyr");
+  const mixSecond = reels.resolveReelVoiceForRun("attractive_mix", [
+    { dryRun: false, voiceName: "ta-IN-Chirp3-HD-Zephyr" },
+  ]);
+  checkEqual("attractive_mix rotates after Zephyr to Puck", mixSecond.voiceName, "Puck");
+
+  const dupedInput =
+    "ஒரு நிமிஷம் ஸ்க்ரோல் பண்ணாதீங்க! கேஷ் ஆன் டெலிவரி வசதி உண்டு. கேஷ் ஆன் டெலிவரி வசதி உண்டு! வாட்ஸ்அப் 97876 08569-ல ஆர்டர் பண்ணுங்க!";
+  const extendedNoDup = audioMixer.extendReelVoiceScriptToWords(dupedInput, 80);
+  const codOccurrences = (extendedNoDup.match(/கேஷ் ஆன் டெலிவரி/g) || []).length;
+  const phoneOccurrences = (extendedNoDup.match(/97876/g) || []).length;
+  checkEqual("extendReelVoiceScriptToWords never duplicates COD phrase", codOccurrences, 1);
+  checkEqual("extendReelVoiceScriptToWords never duplicates WhatsApp number", phoneOccurrences, 1);
 }
 
 async function runLiveMatrix(audioMixer, reels) {

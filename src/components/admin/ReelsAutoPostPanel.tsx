@@ -61,7 +61,19 @@ interface ReelsSettings {
     | "hollywood_golden_slowmo";
   logoVariant?: "auto" | "royal_crest" | "neon_crest" | "minimal_luxe";
   voiceEnabled?: boolean;
-  voiceName?: "Kore" | "Puck" | "Aoede" | "Fenrir";
+  voiceName?:
+    | "attractive_mix"
+    | "Zephyr"
+    | "Leda"
+    | "Orus"
+    | "Sadachbia"
+    | "Kore"
+    | "Puck"
+    | "Aoede"
+    | "Fenrir"
+    | "tamil_female"
+    | "tamil_male"
+    | "auto_alternate";
   updatedAt: number;
 }
 
@@ -666,10 +678,16 @@ export function ReelsAutoPostPanel() {
                     }
                     style={{ flex: 1, padding: "8px", borderRadius: "8px", border: "1px solid #d1d5db" }}
                   >
-                    <option value="Kore">Kore (Warm Studio Female)</option>
-                    <option value="Puck">Puck (Energetic Male)</option>
-                    <option value="Aoede">Aoede (Melodic Bright)</option>
-                    <option value="Fenrir">Fenrir (Deep Bold)</option>
+                    <option value="attractive_mix">✨ Smart Attractive Mix (6 Expressive Chirp 3 HD Voices)</option>
+                    <option value="Zephyr">Zephyr (Bright Energetic Female · Chirp 3 HD)</option>
+                    <option value="Puck">Puck (Youthful Upbeat Male · Chirp 3 HD)</option>
+                    <option value="Leda">Leda (Charming Expressive Female · Chirp 3 HD)</option>
+                    <option value="Orus">Orus (Crisp Commercial Male · Chirp 3 HD)</option>
+                    <option value="Sadachbia">Sadachbia (Lively Storyteller Male · Chirp 3 HD)</option>
+                    <option value="Kore">Kore (Confident Studio Female · Chirp 3 HD)</option>
+                    <option value="auto_alternate">Auto Alternate (Aoede ↔ Fenrir Chirp 3 HD)</option>
+                    <option value="Aoede">Aoede (Warm Melodic Female · Chirp 3 HD)</option>
+                    <option value="Fenrir">Fenrir (Deep Bold Male · Chirp 3 HD)</option>
                   </select>
                   <button
                     type="button"

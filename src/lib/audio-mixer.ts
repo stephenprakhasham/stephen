@@ -1,13 +1,26 @@
 import crypto from "node:crypto";
 
 export type ReelAudioStyle = "tamil_kuthu" | "flash_sfx" | "pop_groove" | "custom";
-export type GeminiVoiceName = "Kore" | "Puck" | "Aoede" | "Fenrir";
-export type ReelVoiceName = GeminiVoiceName | "tamil_female" | "tamil_male" | "auto_alternate";
+export type GeminiVoiceName = "Kore" | "Puck" | "Aoede" | "Fenrir" | "Zephyr" | "Leda" | "Orus" | "Sadachbia";
+export type ReelVoiceName =
+  | GeminiVoiceName
+  | "tamil_female"
+  | "tamil_male"
+  | "auto_alternate"
+  | "attractive_mix";
 export type TamilNeuralVoiceName = "ta-IN-PallaviNeural" | "ta-IN-ValluvarNeural";
 
 export function isMaleReelVoice(voiceName?: string): boolean {
   const v = String(voiceName || "").toLowerCase();
-  return v === "tamil_male" || v === "puck" || v === "fenrir" || v.includes("valluvar") || v.includes("male") && !v.includes("female");
+  return (
+    v === "tamil_male" ||
+    v === "puck" ||
+    v === "fenrir" ||
+    v === "orus" ||
+    v === "sadachbia" ||
+    v.includes("valluvar") ||
+    (v.includes("male") && !v.includes("female"))
+  );
 }
 
 export interface ScriptProductSummary {
@@ -163,6 +176,76 @@ export function buildFallbackVoiceScript(
     .join(" ");
 }
 
+function pickAttractiveHookAngle(hero: ScriptProductSummary): { ta: string; en: string } {
+  const priceTag = hero.price ? `வெறும் ${hero.price} ரூபாய்க்கு` : "சிறப்பு ஆஃபர் விலையில்";
+  const priceTagEn = hero.price ? `just ${hero.price} rupees` : "this special direct rate";
+  const cleanTitle = hero.title.replace(/[^\w\s&+.,'-]/g, " ").replace(/\s+/g, " ").trim();
+  const seed = Math.abs(
+    Array.from(`${hero.title}|${Date.now() % 5}`).reduce((acc, ch) => acc * 31 + ch.charCodeAt(0), 7)
+  );
+  const angles = [
+    {
+      ta: `ஒரு நிமிஷம் ஸ்க்ரோல் பண்ணாதீங்க — ${priceTag} இப்படி ஒரு ${cleanTitle} கிடைக்கும்னு நினைச்சீங்களா?!`,
+      en: `Stop scrolling for one second — did you know you can grab ${cleanTitle} for ${priceTagEn}?!`,
+    },
+    {
+      ta: `நம்பவே முடியாத டீல்! ${priceTag} இவ்வளவு அழகான ${cleanTitle} இப்போ டிரெண்டிங் ஹிட்டா போயிட்டு இருக்கு!`,
+      en: `Unbelievable value drop — this ${cleanTitle} at ${priceTagEn} is going viral right now!`,
+    },
+    {
+      ta: `கிஃப்ட் கொடுக்க யோசிக்கிறீங்களா, இல்ல உங்க வீட்டுக்கே ஒரு புது லுக் வேணுமா? அப்போ இதைப் பாருங்க!`,
+      en: `Need an instant wow gift or a fresh upgrade for yourself? Watch closely!`,
+    },
+    {
+      ta: `எல்லாரும் தேடிக்கிட்டு இருந்த சூப்பர் ${cleanTitle}, மீண்டும் ரெடி ஸ்டாக்ல வந்திருக்கு — கவனமா கேளுங்க!`,
+      en: `The viral ${cleanTitle} everyone asked for is back with an exclusive price drop!`,
+    },
+    {
+      ta: `ஆன்லைன் முழுக்க தேடினாலும் ${priceTag} இப்படி ஒரு ஃபினிஷிங் கிடைக்காது — நேரடியா பாருங்க!`,
+      en: `You won't spot this kind of finish anywhere online at ${priceTagEn} — take a closer look!`,
+    },
+  ];
+  return angles[seed % angles.length];
+}
+
+/** Deduplicates identical or near-identical sentences so the voiceover never repeats the same pitch twice. */
+export function dedupeRepeatedSentences(script: string): string {
+  const clean = String(script || "").replace(/\s+/g, " ").trim();
+  if (!clean) return "";
+  const sentences = clean.split(/(?<=[.!?।])\s+/).filter(Boolean);
+  const seenNormalized = new Set<string>();
+  const kept: string[] = [];
+  for (const s of sentences) {
+    const norm = s
+      .toLowerCase()
+      .replace(/[^\p{L}\p{N}\s]/gu, "")
+      .replace(/\s+/g, " ")
+      .trim();
+    if (!norm) continue;
+    if (seenNormalized.has(norm)) continue;
+    // Also skip near-duplicates where >= 75% of tokens match an already kept sentence
+    const tokens = new Set(norm.split(" ").filter((w) => w.length >= 3));
+    const isNearDup =
+      tokens.size >= 3 &&
+      kept.some((prev) => {
+        const prevTokens = new Set(
+          prev
+            .toLowerCase()
+            .replace(/[^\p{L}\p{N}\s]/gu, "")
+            .split(/\s+/)
+            .filter((w) => w.length >= 3)
+        );
+        let overlap = 0;
+        for (const t of tokens) if (prevTokens.has(t)) overlap++;
+        return overlap / Math.min(tokens.size, prevTokens.size) >= 0.78;
+      });
+    if (isNearDup) continue;
+    seenNormalized.add(norm);
+    kept.push(s.trim());
+  }
+  return kept.join(" ");
+}
+
 /**
  * Generates an authentic, punchy Chennai/Tamil Nadu commercial voiceover script
  * focused ONLY on our direct offer rate (no MRP clutter) for Google Chirp 3 HD.
@@ -185,14 +268,15 @@ export function buildNativeTamilReelScript(
   const shopLabel = hero.shop === "wholesale" ? "யாகா ஹோல்சேல்" : "யாகாஸ் மார்ட்";
   const detailLine = hero.visualDetails
     ? `${hero.visualDetails.replace(/[^\w\s\u0B80-\u0BFF&+.,'-]/g, " ").trim()}.`
-    : `சூப்பர் குவாலிட்டி! ஸ்டாக் முடியறதுக்குள்ள`;
+    : `நேரடியான ஃபினிஷிங், அருமையான டிசைன் மற்றும் நீண்ட நாள் உழைக்கும் தரம்!`;
 
+  const hook = pickAttractiveHookAngle(hero).ta;
   return [
-    `ஹலோ ஃப்ரெண்ட்ஸ்! இன்னைக்கு டிரெண்டிங் ஆஃபர் மிஸ் பண்ணிடாதீங்க!`,
+    hook,
     `நம்ம ${shopLabel}-ல இப்போ ${cleanTitle}, ${pricePart}`,
     detailLine,
-    extraNames ? `அதோட ${extraNames} எல்லாம் சூப்பர் ரேட்ல ரெடி ஸ்டாக்கில் இருக்கு!` : "",
-    `கேஷ் ஆன் டெலிவரி வசதியோட உடனே நம்ம வாட்ஸ்அப் நம்பர் ${STORE_PHONE_SPEECH}-ல ஆர்டர் பண்ணுங்க!`,
+    extraNames ? `அதோட ${extraNames} கூட ஸ்பெஷல் ரேட்ல சேர்த்துப் பார்க்கலாம்!` : "",
+    `கேஷ் ஆன் டெலிவரி வசதியோட ஸ்டாக் முடியறதுக்குள்ள வாட்ஸ்அப் ${STORE_PHONE_SPEECH}-ல உடனே ஆர்டர் பண்ணுங்க!`,
   ]
     .filter(Boolean)
     .join(" ");
@@ -228,20 +312,23 @@ export async function generateRichTamilReelScript(
     Number.isFinite(Number(durationSec)) && Number(durationSec) >= 10
       ? Number(durationSec)
       : 31;
+  const hookSuggestion = pickAttractiveHookAngle(hero).ta;
 
   const prompt = [
-    `Write a lively, energetic ${reelSec}-second Tamil Instagram Reels voiceover script of about ${budget} words (±10%) WRITTEN IN TAMIL SCRIPT (தமிழ் எழுத்துக்களில், natural spoken Chennai Tamil tone — you may keep English product/brand words cleanly in English or natural Tamil).`,
-    `HARD LENGTH RULE: the spoken audio MUST fill ${reelSec} seconds and must never run under ${Math.round(reelSec * REEL_VOICE_MIN_FILL_RATIO)}s of speech. Do not write a short 18-second script — expand the copy instead.`,
+    `Write a high-converting, charismatic ${reelSec}-second Tamil Instagram Reels voiceover script of ${budget}–${Math.round(budget * 1.12)} words WRITTEN IN CLEAN TAMIL SCRIPT (தமிழ் எழுத்துக்களில், natural energetic Chennai Reels creator tone — keep English product/brand words clean).`,
+    `SCROLL-STOPPING HOOK RULE: Open the FIRST sentence with an irresistible curiosity, surprise, or visual contrast hook inspired by: "${hookSuggestion}". NEVER start with boring greetings like "ஹலோ ஃப்ரெண்ட்ஸ்", "ஹேய் மச்சான்ஸ்", or "வணக்கம் நண்பர்களே".`,
+    `ZERO REPETITION RULE: NEVER repeat the same sentence, idea, price, 'ஸ்டாக்', 'கேஷ் ஆன் டெலிவரி', or WhatsApp number twice. State the offer price ONCE, describe visual look/gifting/everyday use-cases in the rich middle beats, and give the single COD + WhatsApp ${STORE_PHONE_SPEECH} CTA ONLY AT THE VERY END.`,
+    `HARD LENGTH RULE: the spoken audio MUST fill ${reelSec} seconds naturally (no filler loops, write rich distinct lines across the middle beats!).`,
     buildReelVoiceBeatScaffold(durationSec),
     "STRICT RULE 1: Talk ONLY about the exact product and offer rate provided below. Never invent a different product or price.",
     "STRICT RULE 2: Do NOT mention MRP or crossed-out price, and NEVER mention Sendurai / செந்துறை.",
-    "STRICT RULE 3: Use the Visual Image Observation below to accurately describe what is actually visible in the video/photo.",
+    "STRICT RULE 3: Use the Visual Image Observation below to vividly describe what viewers see on screen.",
     `Exact Product: ${hero.title}`,
     hero.price ? `Verified Offer Price: Rs.${hero.price} (வெறும் ${hero.price} ரூபாய்)` : "Price: Special Offer Rate (சிறப்பு ஆஃபர் விலை — do NOT invent any ₹ number)",
     hero.visualDetails ? `Visual Image Observation: ${hero.visualDetails}` : "",
     extraLines ? `Additional items shown: ${extraLines}` : "Single-product spotlight: mention NO other products.",
-    `End CTA cleanly with Cash on Delivery and WhatsApp ${STORE_PHONE_SPEECH}.`,
-    "Output ONLY the spoken words. No emojis, no bullets, no notes.",
+    `End CTA (ONCE ONLY): Cash on Delivery and WhatsApp ${STORE_PHONE_SPEECH}.`,
+    "Output ONLY the spoken Tamil sentences. No emojis, no bullets, no notes.",
   ]
     .filter(Boolean)
     .join("\n");
@@ -258,7 +345,7 @@ export async function generateRichTamilReelScript(
         body: JSON.stringify({
           contents: [{ role: "user", parts: [{ text: prompt }] }],
           generationConfig: {
-            temperature: 0.4,
+            temperature: 0.55,
             maxOutputTokens: 1600,
           },
         }),
@@ -268,11 +355,12 @@ export async function generateRichTamilReelScript(
     const data = (await res.json()) as {
       candidates?: Array<{ content?: { parts?: Array<{ text?: string; thought?: boolean }> } }>;
     };
-    const text = (data.candidates?.[0]?.content?.parts || [])
+    const raw = (data.candidates?.[0]?.content?.parts || [])
       .filter((p) => !p.thought && typeof p.text === "string")
       .map((p) => p.text!)
       .join("")
       .trim();
+    const text = dedupeRepeatedSentences(raw);
     if (!text || text.length < 20) return buildNativeTamilReelScript(hero, highlights);
     if (/MRP|செந்துறை|sendurai/i.test(text)) return buildNativeTamilReelScript(hero, highlights);
     if (!hero.price && /\b\d{2,5}\s*(?:ரூபாய்|rs|rupees)/i.test(text)) {
@@ -394,34 +482,56 @@ export function voiceBufferDurationSec(
 }
 
 /**
- * Lines appended when measured speech falls short of the reel length. Distinct
- * copy rather than a repeated CTA, so the fill does not sound like a glitch.
+ * Distinct non-repetitive benefit/value lines used only if speech still falls
+ * slightly short of reel length; each line has a topic tag so concepts already
+ * present in the main script are never duplicated.
  */
-const REEL_VOICE_FILL_LINES = [
-  `ஸ்டாக் முடியறதுக்குள்ள ரெடி ஸ்டாக்கில் இருக்கு!`,
-  `கேஷ் ஆன் டெலிவரி வசதி இருக்கு!`,
-  `இந்த ஆஃபர் நீண்ட நாள் இருக்காது!`,
-  `நல்ல குவாலிட்டி, நல்ல விலை!`,
-  `யாகா ஸ்மார்ட் மார்ட்ல எல்லாமே பெஸ்ட் ரேட்!`,
-  `இன்னைக்கே ஆர்டர் பண்ணி சேவ் பண்ணுங்க!`,
-  `லிமிடெட் ஸ்டாக், வேகமா முடிஞ்சிடும்!`,
-  `வாட்ஸ்அப் ${STORE_PHONE_SPEECH}-ல உடனே ஆர்டர் பண்ணுங்க!`,
+const REEL_VOICE_UNIQUE_BENEFIT_LINES: Array<{ topicRe: RegExp; line: string }> = [
+  {
+    topicRe: /(?:பரிசு|கிஃப்ட்|gift|சர்ப்ரைஸ்)/i,
+    line: `பிறந்தநாள், பண்டிகை அல்லது சர்ப்ரைஸ் பரிசாகக் கொடுக்கவும் செம சாய்ஸ்!`,
+  },
+  {
+    topicRe: /(?:பேக்கிங்|பாக்ஸ்|டேமேஜ்|பாதுகாப்ப)/i,
+    line: `இந்தியா முழுவதும் பாதுகாப்பான பேக்கிங்கோடு உங்கள் வீட்டு வாசலுக்கே அனுப்பி வைக்கிறோம்.`,
+  },
+  {
+    topicRe: /(?:வாடிக்கையாளர்|கஸ்டமர்|ரிவியூ|பிடிச்ச)/i,
+    line: `ஏற்கனவே வாங்கிய பல வாடிக்கையாளர்கள் திரும்பத் திரும்ப ஆர்டர் செய்யும் ஃபேவரைட் ஐட்டம் இது!`,
+  },
+  {
+    topicRe: /(?:டெஸ்டிங்|செக்\s*பண்ணி|தரம்|குவாலிட்டி)/i,
+    line: `ஒவ்வொரு பீஸையும் தரப் பரிசோதனை செய்த பிறகே அனுப்புகிறோம், நம்பி வாங்கலாம்.`,
+  },
+  {
+    topicRe: /(?:ஆன்லைன்|ஷோரூம்|மார்க்கெட்|நேரடி)/i,
+    line: `யாகாஸ் மார்ட்ல நேரடி சப்ளை என்பதால் வெளியிடங்களை விட மிகக் குறைந்த விலையில் கிடைக்குது!`,
+  },
+  {
+    topicRe: /(?:அன்-பாக்ஸிங்|ரிட்டர்ன்|மாற்று|ரீப்ளேஸ்)/i,
+    line: `டெலிவரியில் ஏதேனும் சேதம் இருந்தால் மூன்று நாள் எளிதான ரீப்ளேஸ்மென்ட் சப்போர்ட்டும் உண்டு.`,
+  },
+  {
+    topicRe: /(?:தினசரி|பயன்படுத்த|உபயோகம்|ஸ்டைல்)/i,
+    line: `தினசரி பயன்பாட்டிற்கும் சரி, விசேஷ நேரத்திற்கும் சரி உடனே அழகான தோற்றம் தரும்!`,
+  },
+  {
+    topicRe: /(?:கேஷ்\s*ஆன்\s*டெலிவரி|COD)/i,
+    line: `கைக்குப் பொருள் வந்த பிறகே பணம் செலுத்தும் கேஷ் ஆன் டெலிவரி வசதியும் உள்ளது.`,
+  },
+  {
+    topicRe: /(?:லிமிடெட்|ஸ்டாக்|சீக்கிரம்)/i,
+    line: `இப்போது கையிருப்பில் உள்ள ஸ்டாக் வேகமாக புக் ஆகிக்கொண்டிருக்கிறது.`,
+  },
+  {
+    topicRe: /(?:97876|வாட்ஸ்அப்)/i,
+    line: `உங்கள் ஆர்டரை உறுதி செய்ய வாட்ஸ்அப் ${STORE_PHONE_SPEECH} எண்ணுக்கு மெசேஜ் அனுப்புங்க!`,
+  },
 ];
 
-/** Cycles distinct fill lines until the word budget is reached. */
+/** Cycles distinct non-overlapping fill lines until the word budget is reached (never repeating sentences). */
 export function extendReelVoiceScript(script: string, durationSec?: number): string {
-  const base = String(script || "").trim();
-  if (!base) return base;
-  const budget = reelVoiceWordBudget(durationSec);
-  if (countSpokenWords(base) >= budget) return base;
-  let out = base;
-  for (let pass = 0; pass < 10 && countSpokenWords(out) < budget; pass++) {
-    for (const line of REEL_VOICE_FILL_LINES) {
-      if (countSpokenWords(out) >= budget) break;
-      out = `${out} ${line}`;
-    }
-  }
-  return out;
+  return extendReelVoiceScriptToWords(script, reelVoiceWordBudget(durationSec));
 }
 
 
@@ -504,18 +614,21 @@ export async function generatePromoVoiceScript(
     ? Number(durationSec)
     : 31;
 
+  const hookSuggestion = pickAttractiveHookAngle(hero).en;
   const prompt = [
-    `Write a high-energy, punchy ${reelSec}-second Instagram Reels voiceover script of about ${budget} words (±10%) in natural spoken Tamil-English (Tanglish) for YAGA'S MART.`,
-    `HARD LENGTH RULE: the spoken audio MUST fill ${reelSec} seconds and must never run under ${Math.round(reelSec * REEL_VOICE_MIN_FILL_RATIO)}s of speech. Do not write a short 20-second script — expand the copy instead.`,
+    `Write a high-energy, scroll-stopping ${reelSec}-second Instagram Reels voiceover script of ${budget}–${Math.round(budget * 1.1)} words in natural spoken Tamil-English (Tanglish) for YAGA'S MART.`,
+    `ATTRACTIVE HOOK RULE: Open immediately with an arresting curiosity/value hook inspired by "${hookSuggestion}" — NEVER use generic openings like "Hello friends".`,
+    `ZERO REPETITION RULE: NEVER repeat any phrase, product line, price, COD, stock warning, or phone number twice. Put COD + WhatsApp ${STORE_PHONE_SPEECH} ONLY ONCE in the final CTA sentence.`,
+    `HARD LENGTH RULE: the spoken audio MUST fill ${reelSec} seconds naturally with rich middle beats (look, gifting/everyday benefit, durability) and zero duplicate lines.`,
     buildReelVoiceBeatScaffold(durationSec),
     "STRICT RULE 1: Do NOT mention 'MRP', 'original price', or any crossed-out price — state ONLY our direct selling/offer rate.",
-    "STRICT RULE 2: Do NOT mention Sendurai or any town name. Start directly with an exciting hook like 'Inraiya viral offer miss pannidathinga!'",
+    "STRICT RULE 2: Do NOT mention Sendurai or any town name.",
     "STRICT RULE 3: Never invent a product or a price that is not given below.",
-    "Tone: charismatic Tamil Reels host selling directly — describe what is visible in the product image accurately + limited stock urgency & Cash on Delivery.",
+    "Tone: charismatic Tamil Reels host selling directly — describe what is visible in the product image accurately.",
     `Hero: ${hero.title}${hero.price ? ` at Rs.${hero.price}` : ""}.`,
     hero.visualDetails ? `Visible Image Details: ${hero.visualDetails}.` : "",
     productLines ? `Extras: ${productLines}.` : "Single-product spotlight: mention NO other products.",
-    `Call to action: WhatsApp ${STORE_PHONE_SPEECH}, website yagagroup.vercel.app.`,
+    `End CTA (ONCE ONLY): WhatsApp ${STORE_PHONE_SPEECH}, website yagagroup.vercel.app.`,
     "Output ONLY the spoken lines, no emojis, no quotes, no stage directions.",
   ]
     .filter(Boolean)
@@ -532,7 +645,7 @@ export async function generatePromoVoiceScript(
         body: JSON.stringify({
           contents: [{ role: "user", parts: [{ text: prompt }] }],
           generationConfig: {
-            temperature: 0.5,
+            temperature: 0.55,
             maxOutputTokens: 1600,
           },
         }),
@@ -542,11 +655,12 @@ export async function generatePromoVoiceScript(
     const data = (await res.json()) as {
       candidates?: Array<{ content?: { parts?: Array<{ text?: string; thought?: boolean }> } }>;
     };
-    const text = (data.candidates?.[0]?.content?.parts || [])
+    const raw = (data.candidates?.[0]?.content?.parts || [])
       .filter((p) => !p.thought && typeof p.text === "string")
       .map((p) => p.text!)
       .join("")
       .trim();
+    const text = dedupeRepeatedSentences(raw);
     return text && text.length > 20 ? text : buildFallbackVoiceScript(hero, highlights);
   } catch {
     return buildFallbackVoiceScript(hero, highlights);
@@ -1390,17 +1504,32 @@ export async function synthesizeReelVoiceoverAudio(options: {
 }): Promise<ReelVoiceoverResult | null> {
   if (options.dryRun) return null;
   const rawVoice = options.voiceName || "tamil_male";
-  // Default alternation resolves to Tamil MALE (operator preference: the female
-  // Chirp3 voice read too slowly/softly for the 6AM reel).
-  const resolvedVoice: Exclude<ReelVoiceName, "auto_alternate"> =
-    rawVoice === "auto_alternate" ? "tamil_male" : rawVoice;
+  const resolvedVoice: Exclude<ReelVoiceName, "auto_alternate" | "attractive_mix"> =
+    rawVoice === "auto_alternate"
+      ? "tamil_male"
+      : rawVoice === "attractive_mix"
+        ? "Zephyr"
+        : rawVoice;
   const tanglishScript = String(options.script || "").trim();
   const tamilScript = String(options.tamilScript || tanglishScript).trim();
   if (!tanglishScript && !tamilScript) return null;
 
   const male = isMaleReelVoice(resolvedVoice);
   const voiceGender: "male" | "female" = male ? "male" : "female";
-  const chirpVoice = male ? "ta-IN-Chirp3-HD-Fenrir" : "ta-IN-Chirp3-HD-Aoede";
+  const CHIRP3_VOICE_MAP: Record<Exclude<ReelVoiceName, "auto_alternate" | "attractive_mix">, string> = {
+    tamil_female: "ta-IN-Chirp3-HD-Aoede",
+    tamil_male: "ta-IN-Chirp3-HD-Fenrir",
+    Aoede: "ta-IN-Chirp3-HD-Aoede",
+    Fenrir: "ta-IN-Chirp3-HD-Fenrir",
+    Kore: "ta-IN-Chirp3-HD-Kore",
+    Puck: "ta-IN-Chirp3-HD-Puck",
+    Zephyr: "ta-IN-Chirp3-HD-Zephyr",
+    Leda: "ta-IN-Chirp3-HD-Leda",
+    Orus: "ta-IN-Chirp3-HD-Orus",
+    Sadachbia: "ta-IN-Chirp3-HD-Sadachbia",
+  };
+  const chirpVoice =
+    CHIRP3_VOICE_MAP[resolvedVoice] || (male ? "ta-IN-Chirp3-HD-Fenrir" : "ta-IN-Chirp3-HD-Aoede");
   const geminiVoice: GeminiVoiceName =
     resolvedVoice === "Kore" ||
     resolvedVoice === "Puck" ||
@@ -1408,19 +1537,16 @@ export async function synthesizeReelVoiceoverAudio(options: {
     resolvedVoice === "Fenrir"
       ? resolvedVoice
       : male
-      ? "Fenrir"
+      ? "Puck"
       : "Aoede";
   const neuralVoice: TamilNeuralVoiceName = male
     ? "ta-IN-ValluvarNeural"
     : "ta-IN-PallaviNeural";
 
-  // 1. Primary: Google Cloud Chirp 3 HD native Tamil (ultra-crisp energetic commercial pace)
+  // 1. Primary: Google Cloud Chirp 3 HD native Tamil (crisp expressive commercial host pace)
   const chirpMp3 = await synthesizeGoogleChirp3TamilMp3(tamilScript || tanglishScript, {
     voiceName: chirpVoice,
-    // Tuned against measured output: a real 86-97 word Gemini ad script lands
-    // at 27.6-29.1s here, so the reel fills WITHOUT filler padding. At 1.24 the
-    // same script stretched long and the padded fallback sounded like a drone.
-    speakingRate: 1.40,
+    speakingRate: 1.32,
     timeoutMs: 12000,
   });
   if (chirpMp3 && chirpMp3.length > 0) {
@@ -1502,22 +1628,22 @@ export interface ReelVoiceoverFitResult {
   extended: boolean;
 }
 
-/** Cycles distinct fill lines until the script reaches a target word count. */
+/** Appends distinct, non-repetitive benefit lines only up to the target word budget (never duplicates already-covered concepts). */
 export function extendReelVoiceScriptToWords(
   script: string,
   targetWords: number
 ): string {
-  const base = String(script || "").trim();
+  const base = dedupeRepeatedSentences(String(script || "").trim());
   if (!base) return base;
   const target = Math.max(countSpokenWords(base), Math.round(targetWords));
+  if (countSpokenWords(base) >= target) return base;
   let out = base;
-  for (let pass = 0; pass < 12 && countSpokenWords(out) < target; pass++) {
-    for (const line of REEL_VOICE_FILL_LINES) {
-      if (countSpokenWords(out) >= target) break;
-      out = `${out} ${line}`;
-    }
+  for (const item of REEL_VOICE_UNIQUE_BENEFIT_LINES) {
+    if (countSpokenWords(out) >= target) break;
+    if (item.topicRe.test(out)) continue;
+    out = `${out} ${item.line}`;
   }
-  return out;
+  return dedupeRepeatedSentences(out);
 }
 
 /**

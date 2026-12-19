@@ -241,6 +241,11 @@ export async function POST(req: Request) {
     ]);
     const requestedVoice: ReelVoiceName =
       body.voiceName === "auto_alternate" ||
+      body.voiceName === "attractive_mix" ||
+      body.voiceName === "Zephyr" ||
+      body.voiceName === "Leda" ||
+      body.voiceName === "Orus" ||
+      body.voiceName === "Sadachbia" ||
       body.voiceName === "Puck" ||
       body.voiceName === "Aoede" ||
       body.voiceName === "Fenrir" ||
