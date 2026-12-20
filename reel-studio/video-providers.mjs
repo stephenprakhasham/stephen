@@ -163,94 +163,163 @@ async function generateWithGeminiVeo({ refImageUrl, prompt, durationSec, workDir
 }
 
 /**
- * Adapter 3: Free Hugging Face Spaces ZeroGPU Gradio I2V Client (Wan 2.1 / LTX-Video).
- * Gracefully aborts on busy ZeroGPU queues so scheduled 6AM/4PM renders never block.
+ * Adapter 3: Free Hugging Face Spaces ZeroGPU Gradio I2V Client (LTX-Video Distilled + Wan 2.1 Fast).
+ * Uses exact Gradio /gradio_api/info schemas and aborts cleanly if ZeroGPU queue is busy.
  */
+async function callHfGradioSpace({
+  spaceBase,
+  endpoint,
+  buildData,
+  resizedBuf,
+  hfToken,
+  workDir,
+  shotIdx,
+  tag,
+}) {
+  const authHeaders = hfToken ? { Authorization: `Bearer ${hfToken}` } : {};
+  const uploadForm = new FormData();
+  uploadForm.append("files", new Blob([resizedBuf], { type: "image/jpeg" }), "ref.jpg");
+  const upRes = await fetch(`${spaceBase}/gradio_api/upload`, {
+    method: "POST",
+    headers: authHeaders,
+    body: uploadForm,
+    signal: AbortSignal.timeout(12000),
+  });
+  if (!upRes.ok) {
+    return { ok: false, reason: `${tag} upload HTTP ${upRes.status}` };
+  }
+  const uploadedPaths = await upRes.json();
+  const remotePath = Array.isArray(uploadedPaths) ? uploadedPaths[0] : null;
+  if (!remotePath) {
+    return { ok: false, reason: `${tag} upload empty path` };
+  }
+  const fileData = {
+    path: remotePath,
+    url: `${spaceBase}/gradio_api/file=${remotePath}`,
+    orig_name: "ref.jpg",
+    mime_type: "image/jpeg",
+    meta: { _type: "gradio.FileData" },
+  };
+
+  const callRes = await fetch(`${spaceBase}/gradio_api/call/${endpoint}`, {
+    method: "POST",
+    headers: { ...authHeaders, "Content-Type": "application/json" },
+    body: JSON.stringify({ data: buildData(fileData) }),
+    signal: AbortSignal.timeout(12000),
+  });
+  if (!callRes.ok) {
+    const errTxt = await callRes.text().catch(() => "");
+    return { ok: false, reason: `${tag} call HTTP ${callRes.status} ${errTxt.slice(0, 80)}` };
+  }
+  const { event_id: eventId } = await callRes.json();
+  if (!eventId) {
+    return { ok: false, reason: `${tag} missing event_id` };
+  }
+
+  const sseRes = await fetch(`${spaceBase}/gradio_api/call/${endpoint}/${encodeURIComponent(eventId)}`, {
+    headers: authHeaders,
+    signal: AbortSignal.timeout(70000),
+  });
+  if (!sseRes.ok) {
+    return { ok: false, reason: `${tag} SSE HTTP ${sseRes.status}` };
+  }
+  const sseText = await sseRes.text();
+  if (/event:\s*error\b/i.test(sseText) && !/event:\s*complete\b/i.test(sseText)) {
+    const errData = sseText.match(/event:\s*error\s*\r?\ndata:\s*(.+)/i)?.[1] || "ZeroGPU runtime/quota error";
+    return { ok: false, reason: `${tag} ${errData.slice(0, 120)}` };
+  }
+  const completeMatch = sseText.match(/event:\s*complete\s*\r?\ndata:\s*(.+)/);
+  if (!completeMatch) {
+    return { ok: false, reason: `${tag} queue did not complete within 70s` };
+  }
+  const payload = JSON.parse(completeMatch[1]);
+  const fileObj = Array.isArray(payload) ? payload.find((x) => x && (x.url || x.video?.url)) : null;
+  const rawVidUrl = fileObj?.video?.url || fileObj?.url;
+  if (!rawVidUrl) {
+    return { ok: false, reason: `${tag} complete event had no video URL` };
+  }
+  const vidUrl = /^https?:\/\//i.test(rawVidUrl) ? rawVidUrl : `${spaceBase}/gradio_api/file=${rawVidUrl}`;
+  const vidDl = await fetch(vidUrl, { headers: authHeaders, signal: AbortSignal.timeout(25000) });
+  if (!vidDl.ok) {
+    return { ok: false, reason: `${tag} video download ${vidDl.status}` };
+  }
+  const outPath = path.join(workDir, `ai_shot_${shotIdx}_${tag}.mp4`);
+  await fs.writeFile(outPath, Buffer.from(await vidDl.arrayBuffer()));
+  return { ok: true, localMp4Path: outPath };
+}
+
 async function generateWithHfZeroGpu({ refImageUrl, prompt, negativePrompt, workDir, shotIdx }) {
   if (process.env.AI_VIDEO_ENABLE_FREE_HF === "0") {
     return { ok: false, skipped: true, reason: "Free HF I2V disabled by AI_VIDEO_ENABLE_FREE_HF=0" };
   }
-  const spaceBase = (
-    process.env.HF_I2V_SPACE_URL?.trim() || "https://lightricks-ltx-video-distilled.hf.space"
-  ).replace(/\/$/, "");
   const hfToken = process.env.HF_TOKEN?.trim();
-  const authHeaders = hfToken ? { Authorization: `Bearer ${hfToken}` } : {};
+  const customSpace = process.env.HF_I2V_SPACE_URL?.trim()?.replace(/\/$/, "");
 
   try {
-    // Prepare resized portrait JPEG (512x896) for quick ZeroGPU upload
+    // 512x896 portrait input (multiples of 32 for LTX-Video & Wan 2.1)
     const srcBuf = await fetchImageBytes(refImageUrl);
     const resizedBuf = await sharp(srcBuf)
       .resize(512, 896, { fit: "cover" })
-      .jpeg({ quality: 88 })
+      .jpeg({ quality: 90 })
       .toBuffer();
 
-    const uploadForm = new FormData();
-    uploadForm.append("files", new Blob([resizedBuf], { type: "image/jpeg" }), "ref.jpg");
-    const upRes = await fetch(`${spaceBase}/gradio_api/upload`, {
-      method: "POST",
-      headers: authHeaders,
-      body: uploadForm,
-      signal: AbortSignal.timeout(12000),
-    });
-    if (!upRes.ok) {
-      return { ok: false, providerId: "hf_zero_gpu_i2v", reason: `HF space upload HTTP ${upRes.status}` };
-    }
-    const uploadedPaths = await upRes.json();
-    const remotePath = Array.isArray(uploadedPaths) ? uploadedPaths[0] : null;
-    if (!remotePath) {
-      return { ok: false, providerId: "hf_zero_gpu_i2v", reason: "HF upload returned empty file path" };
-    }
-
-    const callRes = await fetch(`${spaceBase}/gradio_api/call/image_to_video`, {
-      method: "POST",
-      headers: { ...authHeaders, "Content-Type": "application/json" },
-      body: JSON.stringify({
-        data: [
+    const spacesToTry = [
+      {
+        spaceBase: customSpace || "https://lightricks-ltx-video-distilled.hf.space",
+        endpoint: "image_to_video",
+        tag: "hf_ltx",
+        // Exact 13-parameter schema from lightricks-ltx-video-distilled /gradio_api/info
+        buildData: (fileData) => [
           prompt,
           negativePrompt,
-          { path: remotePath, meta: { _type: "gradio.FileData" } },
-          512,
+          fileData,
+          null,
           896,
-          65,
-          3.0,
+          512,
+          "image-to-video",
+          3,
+          9,
           42,
+          true,
+          1,
+          true,
         ],
-      }),
-      signal: AbortSignal.timeout(12000),
-    });
-    if (!callRes.ok) {
-      return { ok: false, providerId: "hf_zero_gpu_i2v", reason: `HF call HTTP ${callRes.status}` };
-    }
-    const { event_id: eventId } = await callRes.json();
-    if (!eventId) {
-      return { ok: false, providerId: "hf_zero_gpu_i2v", reason: "HF call missing event_id" };
-    }
+      },
+      {
+        spaceBase: "https://multimodalart-wan2-1-fast.hf.space",
+        endpoint: "generate_video",
+        tag: "hf_wan",
+        // Exact 10-parameter schema from multimodalart-wan2-1-fast /gradio_api/info
+        buildData: (fileData) => [
+          fileData,
+          prompt,
+          896,
+          512,
+          negativePrompt,
+          2.5,
+          1,
+          4,
+          42,
+          true,
+        ],
+      },
+    ];
 
-    const sseRes = await fetch(`${spaceBase}/gradio_api/call/image_to_video/${encodeURIComponent(eventId)}`, {
-      headers: authHeaders,
-      signal: AbortSignal.timeout(65000),
-    });
-    if (!sseRes.ok) {
-      return { ok: false, providerId: "hf_zero_gpu_i2v", reason: `HF SSE HTTP ${sseRes.status}` };
+    const reasons = [];
+    for (const sp of spacesToTry) {
+      const res = await callHfGradioSpace({
+        ...sp,
+        resizedBuf,
+        hfToken,
+        workDir,
+        shotIdx,
+      }).catch((e) => ({ ok: false, reason: `${sp.tag} ${e?.message || "error"}` }));
+      if (res.ok && res.localMp4Path) {
+        return { ok: true, providerId: "hf_zero_gpu_i2v", localMp4Path: res.localMp4Path };
+      }
+      if (res.reason) reasons.push(res.reason);
     }
-    const sseText = await sseRes.text();
-    const completeMatch = sseText.match(/event:\s*complete\s*\r?\ndata:\s*(.+)/);
-    if (!completeMatch) {
-      return { ok: false, providerId: "hf_zero_gpu_i2v", reason: "HF ZeroGPU queue did not complete within 65s" };
-    }
-    const payload = JSON.parse(completeMatch[1]);
-    const fileObj = Array.isArray(payload) ? payload.find((x) => x && (x.url || x.video?.url)) : null;
-    const vidUrl = fileObj?.video?.url || fileObj?.url;
-    if (!vidUrl) {
-      return { ok: false, providerId: "hf_zero_gpu_i2v", reason: "HF complete event had no video URL" };
-    }
-    const vidDl = await fetch(vidUrl, { headers: authHeaders, signal: AbortSignal.timeout(20000) });
-    if (!vidDl.ok) {
-      return { ok: false, providerId: "hf_zero_gpu_i2v", reason: `HF video download ${vidDl.status}` };
-    }
-    const outPath = path.join(workDir, `ai_shot_${shotIdx}_hf.mp4`);
-    await fs.writeFile(outPath, Buffer.from(await vidDl.arrayBuffer()));
-    return { ok: true, providerId: "hf_zero_gpu_i2v", localMp4Path: outPath };
+    return { ok: false, providerId: "hf_zero_gpu_i2v", reason: reasons.join(" | ") };
   } catch (err) {
     return { ok: false, providerId: "hf_zero_gpu_i2v", reason: err?.message || "HF I2V timeout/error" };
   }

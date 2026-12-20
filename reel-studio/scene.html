@@ -34,7 +34,7 @@
     pointer-events: none;
   }
   #studioStageCanvas { z-index: 1; }
-  #threeStageCanvas { z-index: 2; mix-blend-mode: screen; opacity: 0.92; }
+  #threeStageCanvas { z-index: 5; mix-blend-mode: screen; opacity: 0.95; }
   #depthBgText {
     position: absolute;
     left: -160px;
@@ -628,12 +628,9 @@
     opacity: 0;
     pointer-events: none;
   }
-  .titleGold {
-    background: linear-gradient(135deg, #fffbe6 0%, #fde047 36%, #f59e0b 68%, #fff6c5 100%);
-    -webkit-background-clip: text;
-    background-clip: text;
-    color: transparent !important;
-    filter: drop-shadow(0 6px 22px rgba(245, 158, 11, 0.35));
+  .titleGold, .titleGold > * {
+    color: #fef08a !important;
+    text-shadow: 0 2px 14px rgba(245, 158, 11, 0.55), 0 8px 32px rgba(0, 0, 0, 0.92) !important;
   }
   #flashOverlay {
     position: absolute;
@@ -655,6 +652,7 @@
   <canvas id="heroFallbackCanvas" class="fullLayer" width="1080" height="1920" style="display:none"></canvas>
   <div id="videoStageWrap"><img id="videoStageImg" alt="" /></div>
   <canvas id="fgBokehCanvas" class="fullLayer" width="1080" height="1920"></canvas>
+  <canvas id="fgArchCanvas" class="fullLayer" width="1080" height="1920" style="z-index:6"></canvas>
   <div id="filmVignette"></div>
   <div id="anamorphicFlare"></div>
   <div id="darkPulseOverlay"></div>
@@ -825,26 +823,26 @@
       pedestalGroup.position.set(0, -2.18, 0);
 
       const outerRing = new THREE.Mesh(
-        new THREE.TorusGeometry(2.15, 0.042, 16, 96),
+        new THREE.TorusGeometry(2.25, 0.055, 16, 96),
         new THREE.MeshStandardMaterial({
           color: highlightColor,
           emissive: accentColor,
-          emissiveIntensity: 0.72,
+          emissiveIntensity: 1.45,
           metalness: 0.85,
-          roughness: 0.18,
+          roughness: 0.14,
         })
       );
       outerRing.rotation.x = Math.PI * 0.44;
       pedestalGroup.add(outerRing);
 
       const innerRing = new THREE.Mesh(
-        new THREE.TorusGeometry(1.58, 0.024, 12, 80),
+        new THREE.TorusGeometry(1.72, 0.032, 12, 80),
         new THREE.MeshStandardMaterial({
           color: 0xffffff,
           emissive: highlightColor,
-          emissiveIntensity: 0.9,
+          emissiveIntensity: 1.65,
           metalness: 0.92,
-          roughness: 0.12,
+          roughness: 0.10,
         })
       );
       innerRing.rotation.x = Math.PI * 0.44;
@@ -854,38 +852,38 @@
 
       // Volumetric orbital wireframe ring framing hero product depth
       const orbitalHalo = new THREE.Mesh(
-        new THREE.TorusGeometry(2.55, 0.015, 10, 96),
+        new THREE.TorusGeometry(2.82, 0.022, 10, 96),
         new THREE.MeshBasicMaterial({
           color: highlightColor,
           transparent: true,
-          opacity: 0.28,
+          opacity: 0.42,
         })
       );
-      orbitalHalo.position.set(0, 0.18, -1.2);
+      orbitalHalo.position.set(0, 0.12, -0.4);
       scene.add(orbitalHalo);
 
-      // 8 Floating Metallic/Glass Prisms orbiting smoothly in 3D space
-      const prismGeom = new THREE.OctahedronGeometry(0.18, 0);
+      // 8 Floating Metallic/Glass Prisms orbiting smoothly in 3D space (kept clear of center subject)
+      const prismGeom = new THREE.OctahedronGeometry(0.16, 0);
       const prisms = Array.from({ length: 8 }, (_, idx) => {
         const mesh = new THREE.Mesh(
           prismGeom,
           new THREE.MeshStandardMaterial({
             color: idx % 2 === 0 ? highlightColor : accentColor,
             emissive: idx % 2 === 0 ? accentColor : highlightColor,
-            emissiveIntensity: 0.55,
-            metalness: 0.8,
-            roughness: 0.2,
+            emissiveIntensity: 1.35,
+            metalness: 0.85,
+            roughness: 0.15,
             transparent: true,
-            opacity: 0.55,
+            opacity: 0.78,
           })
         );
         scene.add(mesh);
         return {
           mesh,
           angle0: (idx / 8) * Math.PI * 2,
-          radius: 2.35 + (idx % 3) * 0.45,
-          yBase: -1.2 + (idx % 4) * 0.88,
-          speed: (idx % 2 === 0 ? 1 : -1) * (0.28 + (idx % 3) * 0.09),
+          radius: 2.58 + (idx % 3) * 0.36,
+          yBase: idx % 2 === 0 ? -1.45 + (idx % 3) * 0.35 : 1.05 + (idx % 2) * 0.38,
+          speed: (idx % 2 === 0 ? 1 : -1) * (0.34 + (idx % 3) * 0.09),
         };
       });
 
@@ -1149,10 +1147,10 @@
         rgb += vec3(1.0, 0.97, 0.90) * (spec + sweep * 0.65);
         rgb += mix(uAccentColor, uHighlightColor, 0.55) * rimBand * 0.72 * uHasCutout;
 
-        // Protect true cutout product hues while applying subtle cinema color curves to shadows/highlights
+        // Protect true cutout product hues & keep typography razor-sharp while blooming bright highlights
         float luma = dot(rgb, vec3(0.299, 0.587, 0.114));
-        float hal = smoothstep(0.72, 1.0, luma) * uHalation;
-        rgb += vec3(1.0, 0.62, 0.28) * hal * 0.28;
+        float hal = smoothstep(0.84, 1.0, luma) * uHalation;
+        rgb += mix(vec3(1.0, 0.72, 0.34), uHighlightColor, 0.4) * hal * 0.18;
         if (uColorGrade > 0.5 && uColorGrade < 1.5) {
           // Warm Kodak gold highlights while protecting product mids
           rgb += vec3(0.03, 0.015, -0.02) * (1.0 - uHasCutout * 0.6);
@@ -1240,9 +1238,9 @@
     // Non-cutout full-scene photos & wide banners fill the vertical showcase stage cleanly (880px..1020px tall)
     // using aspect-true proportional cover + cinematic horizontal/vertical pan so nothing looks tiny!
     if (!hasCutout) {
-      const boxW = Math.min(W - 24, 1044 * scaleMul);
-      const boxH = imgAspect > 1.25 ? 920 * scaleMul : 1020 * scaleMul;
-      const clampedH = Math.min(1040, boxH);
+      const boxW = Math.min(W - 14, 1066 * scaleMul);
+      const boxH = imgAspect > 1.25 ? 980 * scaleMul : 1080 * scaleMul;
+      const clampedH = Math.min(1100, boxH);
       const boxAspect = boxW / clampedH;
       let uvScaleX = 1.0;
       let uvScaleY = 1.0;
@@ -1261,9 +1259,9 @@
         offsetY = (1.0 - uvScaleY) * panPhase;
       }
 
-      const stageMidY = 885;
+      const stageMidY = 900;
       const left = (W - boxW) * 0.5 + centerShiftX;
-      const top = Math.max(352, stageMidY - clampedH * 0.5 + yOffset);
+      const top = Math.max(336, stageMidY - clampedH * 0.5 + yOffset);
       return {
         rect: [left, top, boxW, clampedH],
         panTransform: [uvScaleX, uvScaleY, offsetX, offsetY],
@@ -1463,17 +1461,17 @@
 
     // 4. Illuminated Studio Turntable Halo + Inverted Product Mirror Reflection + Contact Shadow
     const cx = rect ? rect[0] + rect[2] * 0.5 : 540;
-    const rx = rect ? Math.max(240, rect[2] * 0.48) : 340;
+    const rx = rect ? Math.max(260, rect[2] * 0.50) : 360;
     ctx.save();
-    ctx.translate(cx, FLOOR_Y + 16);
-    ctx.scale(1, 0.17);
-    const ringGrad = ctx.createRadialGradient(0, 0, rx * 0.25, 0, 0, rx * 1.15);
-    ringGrad.addColorStop(0, accent + "48");
-    ringGrad.addColorStop(0.65, highlight + "2e");
+    ctx.translate(cx, FLOOR_Y + 12);
+    ctx.scale(1, 0.18);
+    const ringGrad = ctx.createRadialGradient(0, 0, rx * 0.22, 0, 0, rx * 1.18);
+    ringGrad.addColorStop(0, accent + "6a");
+    ringGrad.addColorStop(0.58, highlight + "4a");
     ringGrad.addColorStop(1, "transparent");
     ctx.fillStyle = ringGrad;
     ctx.beginPath();
-    ctx.arc(0, 0, rx * 1.15, 0, Math.PI * 2);
+    ctx.arc(0, 0, rx * 1.18, 0, Math.PI * 2);
     ctx.fill();
     ctx.restore();
 
@@ -1486,7 +1484,7 @@
         refCanvas.width = 256;
         refCanvas.height = 256;
         const rctx = refCanvas.getContext("2d");
-        rctx.filter = "blur(4px) brightness(0.85)";
+        rctx.filter = "blur(3px) brightness(0.95) saturate(1.15)";
         rctx.drawImage(item.img, 0, 0, 256, 256);
         REFLECTION_CACHE.set(refKey, refCanvas);
       }
@@ -1494,16 +1492,17 @@
       ctx.beginPath();
       ctx.rect(0, FLOOR_Y, W, 380);
       ctx.clip();
-      ctx.globalAlpha = 0.22;
-      ctx.translate(0, FLOOR_Y * 2 + 12);
+      ctx.globalAlpha = 0.34;
+      ctx.translate(0, FLOOR_Y * 2 + 8);
       ctx.scale(1, -0.44);
       ctx.drawImage(refCanvas, rect[0], rect[1], rect[2], rect[3]);
       ctx.restore();
 
-      // Fade bottom of floor reflection smoothly into obsidian floor
+      // Fade bottom of floor reflection cleanly into obsidian floor without hiding top reflection
       const fadeFloor = ctx.createLinearGradient(0, FLOOR_Y, 0, FLOOR_Y + 340);
-      fadeFloor.addColorStop(0, "rgba(6,5,12,0.18)");
-      fadeFloor.addColorStop(0.65, "rgba(4,3,8,0.88)");
+      fadeFloor.addColorStop(0, "rgba(6,5,12,0.0)");
+      fadeFloor.addColorStop(0.45, "rgba(5,4,10,0.48)");
+      fadeFloor.addColorStop(0.85, "rgba(4,3,8,0.92)");
       fadeFloor.addColorStop(1, "rgba(2,2,5,1)");
       ctx.fillStyle = fadeFloor;
       ctx.fillRect(0, FLOOR_Y, W, 360);
@@ -1539,8 +1538,8 @@
       for (const orb of BOKEH_ORBS) {
         const px = ((orb.x + orb.vx * t) % (W + 240) + (W + 240)) % (W + 240) - 120;
         const py = ((orb.y + orb.vy * t) % (H + 240) + (H + 240)) % (H + 240) - 120;
-        const pulse = 0.72 + 0.28 * Math.sin(t * 1.4 + orb.phase);
-        ctx.globalAlpha = orb.alpha * pulse;
+        const pulse = 0.78 + 0.32 * Math.sin(t * 1.4 + orb.phase);
+        ctx.globalAlpha = Math.min(0.62, orb.alpha * 1.45 * pulse);
         ctx.drawImage(BOKEH_SPRITE, px - orb.size * 0.5, py - orb.size * 0.5, orb.size, orb.size);
       }
     }
@@ -1551,13 +1550,13 @@
         const px = ((d.x + Math.sin(t * 0.7 + d.phase) * (wantSnow ? 48 : 32) + d.vx * t) % W + W) % W;
         const vyScale = wantSnow ? 1.85 : 1.0;
         const py = ((d.y + (wantSnow ? Math.abs(d.vy) + 38 : d.vy) * vyScale * t) % H + H) % H;
-        const twinkle = 0.55 + 0.45 * Math.sin(t * (wantSparkles ? 4.4 : 2.2) + d.phase);
-        ctx.globalAlpha = d.alpha * twinkle * (wantSnow || wantSparkles ? 1.35 : 1.0);
-        if (wantSparkles && i % 3 === 0) {
-          // 4-point twinkling star flare for luxury jewellery
-          const arm = (d.r + 3.2) * (1.2 + 0.5 * Math.sin(t * 5.2 + d.phase));
-          ctx.strokeStyle = "#fde047";
-          ctx.lineWidth = 1.8;
+        const twinkle = 0.62 + 0.38 * Math.sin(t * (wantSparkles ? 4.4 : 2.2) + d.phase);
+        ctx.globalAlpha = Math.min(0.95, d.alpha * twinkle * (wantSnow || wantSparkles ? 1.75 : 1.35));
+        if ((wantSparkles || i % 5 === 0) && i % 3 === 0) {
+          // 4-point twinkling star flare for luxury sparkle glints
+          const arm = (d.r + 4.4) * (1.2 + 0.55 * Math.sin(t * 5.2 + d.phase));
+          ctx.strokeStyle = wantSparkles ? "#fde047" : highlight;
+          ctx.lineWidth = 2.0;
           ctx.beginPath();
           ctx.moveTo(px - arm, py); ctx.lineTo(px + arm, py);
           ctx.moveTo(px, py - arm); ctx.lineTo(px, py + arm);
@@ -1565,7 +1564,7 @@
         } else {
           ctx.fillStyle = wantSnow ? "#f8fafc" : "#fff8dc";
           ctx.beginPath();
-          ctx.arc(px, py, wantSnow ? d.r * 1.45 : d.r, 0, Math.PI * 2);
+          ctx.arc(px, py, wantSnow ? d.r * 1.6 : d.r * 1.2, 0, Math.PI * 2);
           ctx.fill();
         }
       }
@@ -1610,14 +1609,16 @@
   }
 
   function drawArchOverlaysOnFg(t, activeItem, secondaryItem, rect, arch, cutIdx, inFinale, accent, highlight) {
-    const ctx = document.getElementById("fgBokehCanvas").getContext("2d");
+    const canvas = document.getElementById("fgArchCanvas") || document.getElementById("fgBokehCanvas");
+    const ctx = canvas.getContext("2d");
+    ctx.clearRect(0, 0, W, H);
     if (!activeItem || !activeItem.img || t < 1.65 || inFinale) return;
     const img = activeItem.img;
     const iw = img.naturalWidth || img.width || 720;
     const ih = img.naturalHeight || img.height || 720;
 
-    // Arch: Circular Optical Macro Magnifier Lens (2.25x focal detail tracking)
-    if (arch === "macro_hud_loupe") {
+    // Arch: Circular Optical Macro Magnifier Lens (2.25x focal detail tracking — disabled on pre-printed banners so text never collides)
+    if (arch === "macro_hud_loupe" && JOB?.candidate?.kind !== "banner" && activeItem.kind !== "banner") {
       const fp = (JOB && JOB.focalPoint) ? JOB.focalPoint : { x: 0.5, y: 0.44 };
       const fx = clamp(fp.x + Math.sin(t * 0.85) * 0.08, 0.2, 0.8);
       const fy = clamp(fp.y + Math.cos(t * 0.72) * 0.07, 0.2, 0.8);
@@ -2094,7 +2095,7 @@
     const rackBlur = inTr
       ? (1.0 - trP) * 0.78 * apertureFactor
       : (t < 2.2 ? (1.0 - clamp((t - 1.65) / 0.55)) * 0.85 : (isMacroShot ? 0.0 : 0.0));
-    const chromatic = (inTr ? (1.0 - trP) * 0.65 : 0.0) + (optLook.chromaticAberration || 0) * 0.14;
+    const chromatic = inTr ? (1.0 - trP) * 0.65 : 0.0;
     const radialBlur = inTr && trId === "radial_zoom_blur" ? (1.0 - trP) * (trSpec.intensity || 0.85) : 0.0;
     const whipDir = cutIdx % 2 === 0 ? 1 : -1;
     const whipBlur = inTr && trId === "whip_pan_blur" ? (1.0 - trP) * whipDir * (trSpec.intensity || 0.9) : 0.0;
@@ -2115,8 +2116,16 @@
       }
     }
 
+    const aiHookMotionEligible = Boolean(
+      activeAiClip &&
+      activeAiClip.frameUrls?.length > 0 &&
+      !activeItem.hasCutout &&
+      activeTlScene?.purpose === "hero_establish" &&
+      (activeAiClip.similarityScore ?? 0) >= 0.45
+    );
     const useFullVideo = (vidClips.length > 0 && t >= 1.65 && t < 23.5) ||
-      (activeAiClip && activeAiClip.modeDecision === "ai_reference_video" && activeAiClip.frameUrls?.length > 0);
+      (activeAiClip && activeAiClip.modeDecision === "ai_reference_video" && activeAiClip.frameUrls?.length > 0) ||
+      aiHookMotionEligible;
     const useHybridBgVideo = !useFullVideo && activeAiClip && activeAiClip.frameUrls?.length > 0;
 
     if (useFullVideo || useHybridBgVideo) {
@@ -2375,9 +2384,9 @@
           )
           .fromTo(
             TITLE_SPLIT?.words?.length ? TITLE_SPLIT.words : titleEl,
-            { y: 34, opacity: 0, scale: 0.90 },
-            { y: 0, opacity: 1, scale: 1, duration: 0.40, stagger: 0.045, ease: "back.out(1.65)" },
-            0.04
+            { y: 20, opacity: 0.25, scale: 0.94 },
+            { y: 0, opacity: 1, scale: 1, duration: 0.24, stagger: 0.025, ease: "back.out(1.6)" },
+            0.02
           )
           .fromTo(
             "#subTitle",

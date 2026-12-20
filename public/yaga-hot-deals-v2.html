@@ -1817,6 +1817,7 @@ if (window.self === window.top) {
           </div>
 
           <div id="reelsNotice" class="hidden" role="status" style="padding:11px 15px;border-radius:12px;background:#fff7ed;border:1px solid #fdba74;color:#9a3412;font-size:13px;font-weight:700;box-shadow:0 4px 12px rgba(251,146,60,.12)"></div>
+          <div id="reelsWaHealthAlert" class="hidden" role="alert" style="padding:11px 15px;border-radius:12px;background:#fef2f2;border:1px solid #fca5a5;color:#991b1b;font-size:12.5px;font-weight:600;line-height:1.5"></div>
 
           <!-- Studio Workspace Pill Navigation -->
           <div id="reelsStudioNav" class="studio-nav" role="tablist" aria-label="Reels Studio Sections">
@@ -1975,6 +1976,15 @@ if (window.self === window.top) {
                     </select>
                   </label>
                 </div>
+
+                <label class="studio-field">
+                  <span>AI Production Engine Mode (V7.1 Cinema Studio)</span>
+                  <select id="reelProductionMode">
+                    <option value="hybrid_cinematic_pro">Hybrid Cinematic Pro (Free AI Shot + Original Product Showcase)</option>
+                    <option value="generative_film_studio">Generative Film Studio (2 AI Motion Shots + Optical Finish)</option>
+                    <option value="cinematic_standard">Cinematic Standard (Fast Deterministic WebGL2 + 3D Stage)</option>
+                  </select>
+                </label>
 
                 <div class="studio-voice-card">
                   <label style="display:flex;align-items:center;gap:8px;font-size:13px;font-weight:700;cursor:pointer;color:#111827">
@@ -5250,6 +5260,9 @@ function renderReelsHistory(list){
       ? liveYtAccs.map(a=>`<a href="${esc(a.permalink || ("https://www.youtube.com/shorts/" + a.id))}" target="_blank" rel="noopener" style="color:#dc2626">▶ YT (${esc(a.channelHandle || a.channelTitle || "Short")})</a>`).join("")
       : (item.youtube && item.youtube.permalink ? `<a href="${esc(item.youtube.permalink)}" target="_blank" rel="noopener" style="color:#dc2626">▶ YT Short</a>` : "");
     const waCount = (item.whatsapp && typeof item.whatsapp.sentCount === "number") ? item.whatsapp.sentCount : 0;
+    const waText = (item.whatsapp && item.whatsapp.deliveryStatus === "failed")
+      ? `✕ Failed${item.whatsapp.deliveryErrorCode ? " (#" + item.whatsapp.deliveryErrorCode + ")" : ""}`
+      : (waCount > 0 ? `✓ Accepted (${waCount})` : "0");
     const styleBadges = [item.layoutArch, item.captionStyle, item.skillId]
       .filter(Boolean)
       .map(t=>`<span style="display:inline-block;padding:1px 7px;border-radius:999px;background:#eef2ff;color:#4338ca;border:1px solid #c7d2fe;font-size:10.5px;font-weight:700">${esc(String(t).replace(/_/g," "))}</span>`)
@@ -5257,7 +5270,7 @@ function renderReelsHistory(list){
     return `<div class="reel-history-row">` +
       `<div><b>${esc(item.title||"")}</b> <span style="color:#6f6b70">(${esc(item.category||"")}) · ${esc(waTime(item.createdAt))}</span>` +
       (styleBadges ? `<div style="margin-top:4px;display:flex;gap:5px;flex-wrap:wrap">${styleBadges}</div>` : "") +
-      `<div style="margin-top:4px;font-size:12px;color:#374151">IG: ${esc(igText)} · FB: ${esc(fbText)} · YT: ${esc(ytText)} · WA Sent: ${waCount}</div></div>` +
+      `<div style="margin-top:4px;font-size:12px;color:#374151">IG: ${esc(igText)} · FB: ${esc(fbText)} · YT: ${esc(ytText)} · WA: ${esc(waText)}</div></div>` +
       `<div style="display:flex;gap:10px;align-items:center;font-size:12.5px;font-weight:700;flex-wrap:wrap">` +
         (item.videoUrl ? `<a href="${esc(item.videoUrl)}" target="_blank" rel="noopener" style="color:#2563eb">▶ MP4</a>` : "") +
         (item.keyframeSheetUrl ? `<a href="${esc(item.keyframeSheetUrl)}" target="_blank" rel="noopener" style="color:#7c3aed">🎞️ Frames</a>` : "") +
@@ -5339,6 +5352,20 @@ async function refreshReelsAdmin(){
     lastReelsAdminData = data;
     showReelsNotice("");
     renderReelsConfigBar(data.status, data.eligibleCount);
+    const waAlert = $("reelsWaHealthAlert");
+    if(waAlert){
+      const wh = data.waDeliveryHealth;
+      if(wh && wh.status === "failed"){
+        const code = wh.errorCode ? `#${wh.errorCode}` : "Failed";
+        const isBilling = Number(wh.errorCode) === 131042;
+        waAlert.innerHTML = isBilling
+          ? `<b>⚠️ WhatsApp Reel Delivery Blocked by Meta (${esc(code)}):</b> Your WhatsApp Business currency/billing is not configured in Meta Business Suite, so automated template reels are rejected by Meta after sending. <b>Quick ₹0 workaround:</b> Send <code>Hi</code> from your phone to your YAGA WhatsApp bot once every 24h (keeps the free 24h window open), OR <a href="https://business.facebook.com/billing_hub/accounts/details/?business_id=292228967300734&asset_id=1756802511654870&wizard_name=CHANGE_COUNTRY_CURRENCY&account_type=whatsapp-business-account" target="_blank" rel="noopener" style="color:#991b1b;text-decoration:underline;font-weight:800">Configure WABA Currency/Billing →</a>`
+          : `<b>⚠️ Last WhatsApp Delivery Issue (${esc(code)}):</b> ${esc(wh.errorMessage || "Meta delivery failed.")}`;
+        waAlert.classList.remove("hidden");
+      }else{
+        waAlert.classList.add("hidden");
+      }
+    }
     renderYouTubeConnectBox(data.youtubeStatus || null);
     if(typeof populateCustomReelProducts === "function") populateCustomReelProducts(data.candidates || []);
     if(typeof hydrateCustomReelQueue === "function") hydrateCustomReelQueue(data.customQueue || null);
@@ -5360,6 +5387,7 @@ async function refreshReelsAdmin(){
       if($("reelSongMode")) $("reelSongMode").value = data.settings.songMode || (data.settings.audioPreset === "custom" ? "auto_rotate" : "built_in");
       if($("reelAudioPreset")) $("reelAudioPreset").value = data.settings.audioPreset || "tamil_kuthu";
       if($("reelUseMotionWorker")) $("reelUseMotionWorker").checked = data.settings.useMotionStudioWorker !== false;
+      if($("reelProductionMode")) $("reelProductionMode").value = data.settings.productionMode || "hybrid_cinematic_pro";
       if($("reelAutoTrendingAudio")) $("reelAutoTrendingAudio").checked = data.settings.autoTrendingAudio !== false;
       if($("reelCustomAudioStatus")) $("reelCustomAudioStatus").textContent = (data.songs && data.songs.length) ? (`${data.songs.filter(x=>x.active).length} active song(s) in playlist`) : "Using built-in studio beat.";
     }
@@ -5407,6 +5435,7 @@ function collectReelsFormSettings(){
     voiceEnabled: !($("reelVoiceEnabled") && !$("reelVoiceEnabled").checked),
     voiceName: ($("reelVoiceName") && $("reelVoiceName").value) || "auto_alternate",
     useMotionStudioWorker: !($("reelUseMotionWorker") && !$("reelUseMotionWorker").checked),
+    productionMode: ($("reelProductionMode") && $("reelProductionMode").value) || "hybrid_cinematic_pro",
     autoTrendingAudio: !($("reelAutoTrendingAudio") && !$("reelAutoTrendingAudio").checked),
     songMode: ($("reelSongMode") && $("reelSongMode").value) || "built_in",
     audioPreset: ($("reelAudioPreset") && $("reelAudioPreset").value) || "tamil_kuthu"
@@ -5475,8 +5504,44 @@ async function runReelsAdminNow(dryRun){
       showReelsNotice(sd.error || "Could not sync settings before generating.");
       return;
     }
+    const saveData = await saveRes.json().catch(()=>({}));
+    const workerReady = Boolean(formSettings.useMotionStudioWorker && lastReelsAdminData && lastReelsAdminData.status && lastReelsAdminData.status.githubWorkerConfigured);
 
     if(dryRun){
+      if(workerReady){
+        const startedAt = Date.now();
+        showReelsNotice("🧪 Dispatching V7.1 Pro Cinema Studio Dry-Run (no social posting)… (~2–3 min)");
+        const disRes = await fetch("/api/admin/social/reels", {
+          method:"POST", credentials:"include", headers: await waAuthHeaders({"Content-Type":"application/json"}),
+          body: JSON.stringify({ action: "dispatch_worker", workerMode: "prepare" })
+        });
+        const disData = await disRes.json().catch(()=>({}));
+        if(disRes.ok && disData.ok){
+          for(let tick = 1; tick <= 60; tick++){
+            const elapsed = Math.round((Date.now() - startedAt) / 1000);
+            showReelsNotice(`🧪 Rendering real V7.1 Cinema Studio Pro Dry-Run (${elapsed}s / ~3 min · safe preview only, no social post)…`);
+            await new Promise(r=>setTimeout(r, 5000));
+            const pollRes = await fetch("/api/admin/social/reels", { credentials:"include", cache:"no-store", headers: await waAuthHeaders() });
+            const pollData = await pollRes.json().catch(()=>null);
+            if(pollRes.ok && pollData && pollData.ok){
+              lastReelsAdminData = pollData;
+              if(pollData.prepared && pollData.prepared.studioVersion === "v7.1" && Number(pollData.prepared.preparedAt || 0) >= startedAt - 10000){
+                const p = pollData.prepared;
+                showReelsNotice(`✅ V7.1 Cinema Studio Pro Dry-Run Ready ("${p.candidate?.title || "Deal"}")! Watch below — nothing posted yet.`);
+                renderReelsPreview(p.candidate, p.caption, p.videoUrl, p.voiceScript, pollData.predictedSkill, pollData.nextSong, p);
+                return;
+              }
+              const wr = pollData.latestWorkerRun;
+              if(wr && wr.createdAtMs >= startedAt - 20000 && wr.status === "completed" && wr.conclusion && wr.conclusion !== "success"){
+                showReelsNotice("⚠️ GitHub Studio Worker dry-run failed (" + wr.conclusion + ") — check GitHub Actions logs.");
+                return;
+              }
+            }
+          }
+          showReelsNotice("🧪 V7.1 Pro Dry-Run still finishing in GitHub Actions — click ↻ Refresh in ~1 minute.");
+          return;
+        }
+      }
       showReelsNotice("Step 1/2: Generating AI Voiceover (" + (formSettings.voiceEnabled ? formSettings.voiceName : "Off") + ") + 3×10.5s segments…");
       const prepRes = await fetch("/api/admin/social/reels", {
         method:"POST",
@@ -5510,13 +5575,13 @@ async function runReelsAdminNow(dryRun){
       return;
     }
 
-    // Default Path-A Pro Cinema Motion Studio Worker flow
-    const workerReady = Boolean(formSettings.useMotionStudioWorker && lastReelsAdminData && lastReelsAdminData.status && lastReelsAdminData.status.githubWorkerConfigured);
+    // Default Path-A Pro Cinema Motion Studio Worker flow (requires matching V7.1 prepared MP4)
     const activeCustomQ = lastReelsAdminData && lastReelsAdminData.customQueue;
-    const readyPro = lastReelsAdminData && lastReelsAdminData.prepared && lastReelsAdminData.prepared.renderEngine === "path_a_worker" && lastReelsAdminData.prepared.stitched && (!activeCustomQ || lastReelsAdminData.prepared.customQueueId === activeCustomQ.id);
+    const latestPrep = saveData.prepared !== undefined ? saveData.prepared : (lastReelsAdminData && lastReelsAdminData.prepared);
+    const readyPro = latestPrep && latestPrep.renderEngine === "path_a_worker" && latestPrep.studioVersion === "v7.1" && latestPrep.stitched && (!activeCustomQ || latestPrep.customQueueId === activeCustomQ.id);
     const recentHistKeys = new Set((lastReelsAdminData && Array.isArray(lastReelsAdminData.history) ? lastReelsAdminData.history : []).filter(h=>!h.dryRun).slice(0,25).map(h=>h.candidateKey));
-    if(workerReady && readyPro && lastReelsAdminData.prepared.candidate && !recentHistKeys.has(lastReelsAdminData.prepared.candidate.candidateKey)){
-      showReelsNotice(`⚡ Publishing pre-rendered Motion Studio Pro Reel ("${lastReelsAdminData.prepared.candidate.title}") to IG, FB & WhatsApp…`);
+    if(workerReady && readyPro && latestPrep.candidate && !recentHistKeys.has(latestPrep.candidate.candidateKey)){
+      showReelsNotice(`⚡ Publishing pre-rendered V7.1 Motion Studio Pro Reel ("${latestPrep.candidate.title}") to IG, FB, YT & WhatsApp…`);
       const pubRes = await fetch("/api/admin/social/reels", {
         method:"POST",
         credentials:"include",
@@ -5525,7 +5590,7 @@ async function runReelsAdminNow(dryRun){
       });
       const pubData = await pubRes.json().catch(()=>({}));
       if(pubRes.ok && pubData.ok && pubData.entry){
-        applyReelPublishResult(pubData.entry, pubData.history, pubData.pendingIg, "⚡ Motion Studio Pro Reel");
+        applyReelPublishResult(pubData.entry, pubData.history, pubData.pendingIg, "⚡ Motion Studio V7.1 Pro Reel");
         await refreshReelsAdmin();
         return;
       }

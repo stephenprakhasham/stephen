@@ -180,6 +180,21 @@ export interface ReelCandidate {
   linkUrl: string;
 }
 
+export const CURRENT_STUDIO_VERSION = "v7.1";
+
+export interface WhatsAppReelDeliveryHealth {
+  status: string;
+  errorCode?: number;
+  errorMessage?: string;
+  wamid?: string;
+  recipient?: string;
+  updatedAt: number;
+}
+
+export async function getWhatsAppReelDeliveryHealth(): Promise<WhatsAppReelDeliveryHealth | null> {
+  return rtdbGet<WhatsAppReelDeliveryHealth>("marketing/reelsWaHealth").catch(() => null);
+}
+
 export interface PreparedReel {
   candidate: ReelCandidate;
   caption: string;
@@ -199,6 +214,8 @@ export interface PreparedReel {
   captionStyle?: ReelCaptionStyleId;
   logoVariant?: Exclude<BrandLogoVariant, "auto">;
   renderEngine?: "path_a_worker" | "cloudinary";
+  studioVersion?: string;
+  settingsUpdatedAt?: number;
   voiceScript?: string;
   voiceEnabled?: boolean;
   voiceName?: string;
@@ -573,11 +590,31 @@ export async function saveReelsSettings(
     updatedAt: Date.now(),
   };
 
+  const creativeChanged =
+    next.sourceMode !== current.sourceMode ||
+    (next.categoryFilter || "") !== (current.categoryFilter || "") ||
+    next.durationSec !== current.durationSec ||
+    next.themePreset !== current.themePreset ||
+    next.skillPreset !== current.skillPreset ||
+    next.logoVariant !== current.logoVariant ||
+    next.voiceEnabled !== current.voiceEnabled ||
+    next.voiceName !== current.voiceName ||
+    next.songMode !== current.songMode ||
+    (next.pinnedSongId || "") !== (current.pinnedSongId || "") ||
+    next.audioPreset !== current.audioPreset ||
+    (next.customAudioPublicId || "") !== (current.customAudioPublicId || "") ||
+    next.productionMode !== current.productionMode ||
+    next.useMotionStudioWorker !== current.useMotionStudioWorker;
+
   const state = await readLocalReelsState();
   state.settings = next;
+  if (creativeChanged) {
+    state.prepared = null;
+  }
   await Promise.all([
     writeLocalReelsState(state),
     rtdbSet("marketing/reelsConfig", next),
+    ...(creativeChanged ? [rtdbSet("marketing/reelsPrepared", null)] : []),
   ]);
   return next;
 }
@@ -625,6 +662,9 @@ export async function getPreparedReel(): Promise<PreparedReel | null> {
     : local.prepared;
   if (!candidate) return null;
   if (Date.now() - candidate.preparedAt > 12 * 60 * 60 * 1000) return null;
+  if (candidate.renderEngine === "path_a_worker" && candidate.studioVersion !== CURRENT_STUDIO_VERSION) {
+    return null;
+  }
   return candidate;
 }
 
@@ -2147,7 +2187,7 @@ async function resolveApprovedVideoReelTemplate(): Promise<{
     return { name: envName, language: envLang };
   }
   const token = (process.env.WHATSAPP_TOKEN || "").trim();
-  const wabaId = (process.env.WHATSAPP_BUSINESS_ACCOUNT_ID || "1550592989439160").trim();
+  const wabaId = (process.env.WHATSAPP_BUSINESS_ACCOUNT_ID || "1756802511654870").trim();
   if (!token || !wabaId) return null;
   try {
     const graphVer = process.env.WHATSAPP_GRAPH_VERSION || "v21.0";
@@ -2589,6 +2629,27 @@ export async function runDailyReelsPipeline(
     };
   }
 
+  // Prevent accidental 90s double-click / double-dispatch duplicate posting of the same Reel
+  if (!dryRun && (stage === "publish" || stage === "all")) {
+    const recentHist = await listReelHistory();
+    const justPostedSame = recentHist.find(
+      (h) =>
+        !h.dryRun &&
+        Date.now() - Number(h.createdAt || 0) < 90_000 &&
+        (h.videoUrl === prep.prepared?.videoUrl ||
+          h.candidateKey === prep.prepared?.candidate.candidateKey)
+    );
+    if (justPostedSame) {
+      return {
+        ok: true,
+        skipped: true,
+        stage,
+        reason: `Skipped duplicate publish within 90s for "${justPostedSame.title}".`,
+        entry: justPostedSame,
+      };
+    }
+  }
+
   if (stage === "prepare") {
     return {
       ok: true,
@@ -2955,6 +3016,7 @@ export interface StudioRenderJob {
   theme: ReelThemePalette;
   song: ReelSongClip | null;
   settings: ReelsSettings;
+  studioVersion?: string;
   durationSec: number;
   voiceScript: string;
   voiceEnabled: boolean;
@@ -2998,7 +3060,8 @@ const REEL_LAYOUT_ARCHITECTURES: ReelLayoutArchitecture[] = [
  * so every Reel breaks away from the static single-template look automatically.
  */
 export function selectRandomLayoutArchitecture(
-  history: Array<{ dryRun?: boolean; layoutArch?: ReelLayoutArchitecture }> = []
+  history: Array<{ dryRun?: boolean; layoutArch?: ReelLayoutArchitecture }> = [],
+  candidateKind: "product" | "banner" = "product"
 ): ReelLayoutArchitecture {
   const recent = new Set(
     history
@@ -3006,8 +3069,13 @@ export function selectRandomLayoutArchitecture(
       .slice(0, 2)
       .map((h) => h.layoutArch as ReelLayoutArchitecture)
   );
-  const pool = REEL_LAYOUT_ARCHITECTURES.filter((id) => !recent.has(id));
-  const candidates = pool.length > 0 ? pool : REEL_LAYOUT_ARCHITECTURES;
+  // Pre-printed promotional banners contain embedded typography; avoid macro loupe magnifier on banners
+  const allowed =
+    candidateKind === "banner"
+      ? REEL_LAYOUT_ARCHITECTURES.filter((id) => id !== "macro_hud_loupe")
+      : REEL_LAYOUT_ARCHITECTURES;
+  const pool = allowed.filter((id) => !recent.has(id));
+  const candidates = pool.length > 0 ? pool : allowed;
   return candidates[Math.floor(Math.random() * candidates.length)] || "apple_takeover";
 }
 
@@ -3367,7 +3435,7 @@ export async function buildStudioRenderJob(
   ].filter(Boolean);
 
   const captionStyle = selectRandomCaptionStyle(history);
-  const layoutArch = selectRandomLayoutArchitecture(history);
+  const layoutArch = selectRandomLayoutArchitecture(history, candidate.kind);
   const featureCallouts = extractSmartFeatureCallouts(candidate, vision);
   const focalPoint = vision?.focalPoint || { x: 0.5, y: 0.44 };
   const voiceActuallyActive = voiceEnabled && Boolean(voiceAudioBase64 || dryRun);
@@ -3430,6 +3498,7 @@ export async function buildStudioRenderJob(
       editOverrideId: editOverride?.id || undefined,
       effectSeed: Math.floor(Math.random() * 1_000_000),
       productionMode,
+      studioVersion: CURRENT_STUDIO_VERSION,
       timeline: validatedTimeline.timeline,
     },
   };

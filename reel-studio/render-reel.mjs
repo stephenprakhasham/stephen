@@ -28,6 +28,7 @@ function parseArgs(argv) {
     ifDue: false,
     musicOnly: false,
     saveFrames: false,
+    withAi: false,
     skill: "",
     outPath: "",
   };
@@ -37,6 +38,7 @@ function parseArgs(argv) {
     else if (arg === "--if-due") out.ifDue = true;
     else if (arg === "--music-only") out.musicOnly = true;
     else if (arg === "--save-frames") out.saveFrames = true;
+    else if (arg === "--with-ai") out.withAi = true;
     else if (arg.startsWith("--skill=")) out.skill = arg.slice(8).trim();
     else if (arg.startsWith("--out=")) out.outPath = arg.slice(6).trim();
   }
@@ -301,6 +303,7 @@ async function main() {
       prepared &&
       prepared.stitched &&
       prepared.videoUrl &&
+      prepared.studioVersion === reels.CURRENT_STUDIO_VERSION &&
       Date.now() - Number(prepared.preparedAt || 0) < 4 * 60 * 60 * 1000;
     if (recentPreparedOk) {
       if (!args.publish) {
@@ -442,7 +445,7 @@ async function main() {
   if (
     job.productionMode !== "cinematic_standard" &&
     customVideoFrameUrls.length === 0 &&
-    !args.dryRun &&
+    (!args.dryRun || args.withAi || process.env.AI_VIDEO_ENABLE_REMOTE === "1") &&
     process.env.AI_VIDEO_ENABLE_REMOTE !== "0"
   ) {
     const maxAiShots = job.productionMode === "generative_film_studio" ? 2 : 1;
@@ -870,6 +873,8 @@ async function main() {
       captionStyle: job.captionStyle,
       logoVariant: job.skill.logoVariantResolved,
       renderEngine: "path_a_worker",
+      studioVersion: job.studioVersion || reels.CURRENT_STUDIO_VERSION,
+      settingsUpdatedAt: job.settings?.updatedAt,
       voiceScript: job.voiceScript || undefined,
       voiceEnabled: audioInfo.hasVoice,
       voiceName: job.voiceName || undefined,

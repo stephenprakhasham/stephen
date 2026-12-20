@@ -1183,6 +1183,39 @@ export async function handleWhatsAppStatusUpdate(update: {
       ...(typeof update.errorCode === "number" ? { errorCode: update.errorCode } : {}),
       ...(update.errorMessage ? { errorMessage: update.errorMessage } : {}),
     });
+
+    // Surface Reel & template delivery webhook outcomes directly to Marketing Admin Health
+    if (update.status === "failed" || update.status === "delivered" || update.status === "read") {
+      const historyMap = await rtdbGet<Record<string, { id?: string; createdAt?: number; whatsapp?: { results?: Array<{ data?: { messages?: Array<{ id?: string }> } }> } }>>("marketing/reelsHistory").catch(() => null);
+      const matchingReel = historyMap && typeof historyMap === "object"
+        ? Object.entries(historyMap).find(([, entry]) =>
+            (entry?.whatsapp?.results || []).some((r) =>
+              (r?.data?.messages || []).some((m) => m?.id === update.messageId)
+            )
+          )
+        : undefined;
+
+      if (matchingReel || update.status === "failed") {
+        const healthPatch = {
+          status: update.status,
+          wamid: update.messageId,
+          recipient: waId,
+          updatedAt: Date.now(),
+          ...(typeof update.errorCode === "number" ? { errorCode: update.errorCode } : { errorCode: null }),
+          ...(update.errorMessage ? { errorMessage: update.errorMessage } : { errorMessage: null }),
+        };
+        await Promise.all([
+          rtdbSet("marketing/reelsWaHealth", healthPatch).catch(() => null),
+          matchingReel
+            ? rtdbPatch(`marketing/reelsHistory/${matchingReel[0]}/whatsapp`, {
+                deliveryStatus: update.status,
+                ...(typeof update.errorCode === "number" ? { deliveryErrorCode: update.errorCode } : {}),
+                ...(update.errorMessage ? { deliveryError: update.errorMessage } : {}),
+              }).catch(() => null)
+            : Promise.resolve(),
+        ]);
+      }
+    }
   }
 
   return { ok: true, recorded: localRecorded };

@@ -32,6 +32,7 @@ import {
   getPreparedReel,
   getReelEditOverride,
   getReelsSettings,
+  getWhatsAppReelDeliveryHealth,
   listReelCandidates,
   listReelHistory,
   listReelSongs,
@@ -78,7 +79,7 @@ export async function GET(req: Request) {
   }
 
   const origin = new URL(req.url).origin;
-  const [settings, history, candidates, pendingIg, songs, prepared, customQueue, editOverride, latestWorkerRun, youtubeStatus] = await Promise.all([
+  const [settings, history, candidates, pendingIg, songs, prepared, customQueue, editOverride, latestWorkerRun, youtubeStatus, waDeliveryHealth] = await Promise.all([
     getReelsSettings(),
     listReelHistory(),
     listReelCandidates(),
@@ -89,6 +90,7 @@ export async function GET(req: Request) {
     getReelEditOverride(),
     getLatestGitHubRenderRun().catch(() => null),
     getYouTubeStatus(origin).catch(() => null),
+    getWhatsAppReelDeliveryHealth(),
   ]);
   const nextCandidate = pickNextReelCandidate(
     candidates,
@@ -154,6 +156,7 @@ export async function GET(req: Request) {
     pendingIg,
     history,
     latestWorkerRun,
+    waDeliveryHealth,
   });
 }
 
@@ -243,10 +246,11 @@ export async function POST(req: Request) {
 
   if (body.action === "save_settings") {
     const saved = await saveReelsSettings(body.settings || {});
-    const [candidates, history, pendingIg] = await Promise.all([
+    const [candidates, history, pendingIg, prepared] = await Promise.all([
       listReelCandidates(),
       listReelHistory(),
       getPendingInstagramReel(),
+      getPreparedReel(),
     ]);
     const nextCandidate = pickNextReelCandidate(
       candidates,
@@ -261,6 +265,7 @@ export async function POST(req: Request) {
       nextCandidate,
       nextCaptionPreview: nextCandidate ? buildFallbackReelCaption(nextCandidate) : "",
       pendingIg,
+      prepared,
     });
   }
 
