@@ -818,25 +818,25 @@
       rimLight.position.set(-2.8, -1.2, 3.2);
       scene.add(rimLight);
 
-      // 3D Turntable Halo Rings near obsidian floor (FLOOR_Y ~ y = -2.28 in cam space)
+      // 3D Turntable Halo Rings near obsidian floor (hug cleanly under showcase without touching caption bar)
       const pedestalGroup = new THREE.Group();
-      pedestalGroup.position.set(0, -2.18, 0);
+      pedestalGroup.position.set(0, -1.92, 0);
 
       const outerRing = new THREE.Mesh(
-        new THREE.TorusGeometry(2.25, 0.055, 16, 96),
+        new THREE.TorusGeometry(1.88, 0.036, 16, 96),
         new THREE.MeshStandardMaterial({
           color: highlightColor,
           emissive: accentColor,
-          emissiveIntensity: 1.45,
+          emissiveIntensity: 1.5,
           metalness: 0.85,
           roughness: 0.14,
         })
       );
-      outerRing.rotation.x = Math.PI * 0.44;
+      outerRing.rotation.x = Math.PI * 0.45;
       pedestalGroup.add(outerRing);
 
       const innerRing = new THREE.Mesh(
-        new THREE.TorusGeometry(1.72, 0.032, 12, 80),
+        new THREE.TorusGeometry(1.42, 0.022, 12, 80),
         new THREE.MeshStandardMaterial({
           color: 0xffffff,
           emissive: highlightColor,
@@ -845,8 +845,8 @@
           roughness: 0.10,
         })
       );
-      innerRing.rotation.x = Math.PI * 0.44;
-      innerRing.position.y = 0.08;
+      innerRing.rotation.x = Math.PI * 0.45;
+      innerRing.position.y = 0.06;
       pedestalGroup.add(innerRing);
       scene.add(pedestalGroup);
 
@@ -1230,17 +1230,17 @@
     return true;
   }
 
-  function computeProductRect(imgW, imgH, centerShiftX = 0, yOffset = 0, scaleMul = 1.0, bottomY = 0.95, hasCutout = false, tSec = 0) {
+  function computeProductRect(imgW, imgH, centerShiftX = 0, yOffset = 0, scaleMul = 1.0, bottomY = 0.95, hasCutout = false, tSec = 0, sceneCutIdx = 0, sceneCutU = 0) {
     const safeW = imgW > 0 ? imgW : 720;
     const safeH = imgH > 0 ? imgH : 720;
     const imgAspect = safeW / safeH;
 
-    // Non-cutout full-scene photos & wide banners fill the vertical showcase stage cleanly (880px..1020px tall)
-    // using aspect-true proportional cover + cinematic horizontal/vertical pan so nothing looks tiny!
+    // Non-cutout full-scene photos & wide banners fill the showcase stage cleanly and jump cleanly between
+    // distinct focal product zones across cuts (Left Box -> Center Hero -> Right Box -> Full Reveal)
     if (!hasCutout) {
-      const boxW = Math.min(W - 14, 1066 * scaleMul);
-      const boxH = imgAspect > 1.25 ? 980 * scaleMul : 1080 * scaleMul;
-      const clampedH = Math.min(1100, boxH);
+      const boxW = Math.min(W, 1080 * scaleMul);
+      const boxH = imgAspect > 1.25 ? 1020 * scaleMul : 1120 * scaleMul;
+      const clampedH = Math.min(1140, boxH);
       const boxAspect = boxW / clampedH;
       let uvScaleX = 1.0;
       let uvScaleY = 1.0;
@@ -1248,20 +1248,27 @@
       let offsetY = 0.0;
 
       if (imgAspect > boxAspect * 1.06) {
-        // Wide landscape banner -> match vertical stage height cleanly & pan horizontally across products
-        uvScaleX = Math.max(0.28, Math.min(1.0, boxAspect / imgAspect));
-        const panPhase = 0.5 - 0.48 * Math.cos(Math.max(0, tSec - 1.65) * 0.52);
-        offsetX = (1.0 - uvScaleX) * panPhase;
+        // Jump distinctly between left / center / right focal zones per cut with slow drift inside each zone
+        const baseScale = Math.max(0.30, Math.min(1.0, boxAspect / imgAspect));
+        const tightZoom = (sceneCutIdx >= 2 && sceneCutIdx <= 4) ? 0.82 : 1.0;
+        uvScaleX = Math.max(0.26, baseScale * tightZoom);
+        uvScaleY = tightZoom;
+        offsetY = (1.0 - uvScaleY) * 0.48;
+        const zoneAnchors = [0.50, 0.14, 0.44, 0.78, 0.28, 0.50];
+        const zTarget = zoneAnchors[sceneCutIdx % zoneAnchors.length] ?? 0.5;
+        const dir = sceneCutIdx % 2 === 0 ? 1 : -1;
+        const zonePos = clamp(zTarget + dir * (sceneCutU - 0.5) * 0.16);
+        offsetX = (1.0 - uvScaleX) * zonePos;
       } else if (boxAspect > imgAspect * 1.06) {
-        // Very tall poster -> match width cleanly & pan gently top-to-bottom
         uvScaleY = Math.max(0.45, Math.min(1.0, imgAspect / boxAspect));
-        const panPhase = 0.5 - 0.45 * Math.cos(Math.max(0, tSec - 1.65) * 0.48);
-        offsetY = (1.0 - uvScaleY) * panPhase;
+        const zoneAnchorsY = [0.50, 0.22, 0.56, 0.78, 0.42];
+        const zy = zoneAnchorsY[sceneCutIdx % zoneAnchorsY.length] ?? 0.5;
+        offsetY = (1.0 - uvScaleY) * clamp(zy + (sceneCutU - 0.5) * 0.14);
       }
 
-      const stageMidY = 900;
+      const stageMidY = 910;
       const left = (W - boxW) * 0.5 + centerShiftX;
-      const top = Math.max(336, stageMidY - clampedH * 0.5 + yOffset);
+      const top = Math.max(326, stageMidY - clampedH * 0.5 + yOffset);
       return {
         rect: [left, top, boxW, clampedH],
         panTransform: [uvScaleX, uvScaleY, offsetX, offsetY],
@@ -1297,6 +1304,7 @@
       macroX = 0.5, macroY = 0.48, blur = 0, chromatic = 0,
       radialBlur = 0, whipBlur = 0, maskIris = 1.0, halation = 0.2, filmGrain = 0.05, colorGrade = 0,
       shiftX = 0, shiftY = 0, scaleMul = 1.0, drawMirror = true,
+      cutIdx: sceneCutIdx = 0, cutU: sceneCutU = 0,
       accentRgb, highlightRgb,
     } = opts;
 
@@ -1314,7 +1322,9 @@
       scaleMul * subjectBoost,
       texObj.hasCutout ? texObj.bottomY : 0.98,
       Boolean(texObj.hasCutout),
-      t
+      t,
+      sceneCutIdx,
+      sceneCutU
     );
 
     if (GL && texObj.glColorTex) {
@@ -1384,11 +1394,12 @@
     const accent = item?.dominantHex || th.accent || "#ff7900";
     const highlight = th.highlight || "#fde047";
 
-    // 1. Deep Cyclorama Backdrop Gradient + Ambient Subject Glow Fill (eliminates empty stage gaps)
+    // 1. Rich Luminous Cyclorama Backdrop + Full-Bleed Animated Color Wash (zero flat dark empty framing)
     const bgGrad = ctx.createRadialGradient(540, 740, 80, 540, 840, 1280);
-    bgGrad.addColorStop(0, accent + "36");
-    bgGrad.addColorStop(0.42, "#100c1c");
-    bgGrad.addColorStop(1, "#040308");
+    bgGrad.addColorStop(0, accent + "62");
+    bgGrad.addColorStop(0.45, accent + "28");
+    bgGrad.addColorStop(0.82, "#120c22");
+    bgGrad.addColorStop(1, "#06040c");
     ctx.fillStyle = bgGrad;
     ctx.fillRect(0, 0, W, H);
 
@@ -1398,47 +1409,50 @@
       if (!ambCanvas) {
         ambCanvas = document.createElement("canvas");
         ambCanvas.width = 270;
-        ambCanvas.height = 320;
+        ambCanvas.height = 480;
         const actx = ambCanvas.getContext("2d");
-        actx.filter = "blur(18px) saturate(1.35) brightness(0.48)";
-        actx.drawImage(item.img, -20, -20, 310, 360);
+        actx.filter = "blur(22px) saturate(1.55) brightness(0.62)";
+        actx.drawImage(item.img, -24, -24, 318, 528);
         REFLECTION_CACHE.set(ambKey, ambCanvas);
       }
       ctx.save();
-      ctx.globalAlpha = 0.52;
-      ctx.drawImage(ambCanvas, 0, 280, W, FLOOR_Y - 260);
+      const breathe = 1.08 + 0.05 * Math.sin(t * 0.65);
+      ctx.globalAlpha = 0.68;
+      ctx.translate(W * 0.5, H * 0.5);
+      ctx.scale(breathe, breathe);
+      ctx.drawImage(ambCanvas, -W * 0.5, -H * 0.5, W, H);
       ctx.restore();
     }
 
-    // 2. Soft Volumetric Studio Spotlight Haze (feathered radial beams — zero hard triangle lines)
+    // 2. Visible Volumetric Studio Spotlights & Moving Atmospheric Halo Beams
     ctx.save();
     ctx.globalCompositeOperation = "lighter";
-    const sweep1 = 540 + Math.sin(t * 0.48) * 165;
+    const sweep1 = 540 + Math.sin(t * 0.62) * 210;
     ctx.save();
-    ctx.translate(sweep1, 520);
-    ctx.scale(0.68, 1.45);
-    const beam1 = ctx.createRadialGradient(0, -180, 20, 0, 120, 720);
-    beam1.addColorStop(0, "rgba(255,255,255,0.20)");
-    beam1.addColorStop(0.38, accent + "28");
-    beam1.addColorStop(0.75, accent + "0c");
+    ctx.translate(sweep1, 460);
+    ctx.scale(0.75, 1.55);
+    const beam1 = ctx.createRadialGradient(0, -180, 20, 0, 120, 760);
+    beam1.addColorStop(0, "rgba(255,255,255,0.28)");
+    beam1.addColorStop(0.38, accent + "42");
+    beam1.addColorStop(0.75, highlight + "1c");
     beam1.addColorStop(1, "transparent");
     ctx.fillStyle = beam1;
     ctx.beginPath();
-    ctx.arc(0, 120, 720, 0, Math.PI * 2);
+    ctx.arc(0, 120, 760, 0, Math.PI * 2);
     ctx.fill();
     ctx.restore();
 
-    const sweep2 = 540 - Math.cos(t * 0.37) * 210;
+    const sweep2 = 540 - Math.cos(t * 0.45) * 240;
     ctx.save();
-    ctx.translate(sweep2, 680);
-    ctx.scale(0.85, 1.25);
-    const beam2 = ctx.createRadialGradient(0, -100, 10, 0, 80, 620);
-    beam2.addColorStop(0, highlight + "1c");
-    beam2.addColorStop(0.55, accent + "10");
+    ctx.translate(sweep2, 740);
+    ctx.scale(0.92, 1.35);
+    const beam2 = ctx.createRadialGradient(0, -100, 10, 0, 80, 680);
+    beam2.addColorStop(0, highlight + "32");
+    beam2.addColorStop(0.55, accent + "1e");
     beam2.addColorStop(1, "transparent");
     ctx.fillStyle = beam2;
     ctx.beginPath();
-    ctx.arc(0, 80, 620, 0, Math.PI * 2);
+    ctx.arc(0, 80, 680, 0, Math.PI * 2);
     ctx.fill();
     ctx.restore();
     ctx.restore();
@@ -1690,9 +1704,9 @@
       ctx.restore();
     }
 
-    // Arch: Split-Screen Editorial Detail Inset Panel (acts on mid-cuts >= 2)
-    if (arch === "split_magazine" && cutIdx >= 2) {
-      const insetItem = (secondaryItem && secondaryItem.img) ? secondaryItem : activeItem;
+    // Arch: Split-Screen Editorial Detail Inset Panel (only when a genuinely different 2nd product photo exists)
+    if (arch === "split_magazine" && cutIdx >= 2 && secondaryItem && secondaryItem !== activeItem && secondaryItem.img) {
+      const insetItem = secondaryItem;
       const iImg = insetItem.img;
       const iiw = iImg.naturalWidth || iImg.width || 720;
       const iih = iImg.naturalHeight || iImg.height || 720;
@@ -2104,7 +2118,7 @@
 
     const darkPulseEl = document.getElementById("darkPulseOverlay");
     if (darkPulseEl) {
-      darkPulseEl.style.opacity = inTr && trId === "dark_pulse" ? (Math.sin(trP * Math.PI) * 0.68).toFixed(3) : "0";
+      darkPulseEl.style.opacity = inTr && trId === "dark_pulse" ? (Math.sin(trP * Math.PI) * 0.42).toFixed(3) : "0";
     }
     const sweepEl = document.getElementById("lightSweepOverlay");
     if (sweepEl) {
@@ -2208,7 +2222,7 @@
       const truckSpan =
         camMotion === "truck_left" ? lerp(110, -110, easedU) :
         camMotion === "truck_right" ? lerp(-110, 110, easedU) : 0;
-      const archShiftX = (layoutArch === "split_magazine" && cutIdx >= 2 && !inFinale) ? -145 : 0;
+      const archShiftX = (layoutArch === "split_magazine" && cutIdx >= 2 && !inFinale && items.length >= 2) ? -145 : 0;
       const slideShiftX =
         (inTr && cutIdx > 1 && trId === "whip_pan_blur" ? lerp(dir * 320, 0, trP) :
          inTr && cutIdx > 1 ? lerp(dir * 160, 0, trP) : 0) +
@@ -2232,6 +2246,8 @@
           colorGrade: colorGradeCode,
           shiftX: lerp(0, -dir * 160, trP),
           shiftY: floatY,
+          cutIdx,
+          cutU: u,
           accentRgb,
           highlightRgb,
         });
@@ -2258,6 +2274,8 @@
         shiftX: slideShiftX,
         shiftY: floatY,
         scaleMul: archScaleMul,
+        cutIdx,
+        cutU: u,
         accentRgb,
         highlightRgb,
       });

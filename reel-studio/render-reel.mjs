@@ -1,6 +1,7 @@
 import { spawn } from "node:child_process";
 import fs from "node:fs/promises";
 import { existsSync } from "node:fs";
+import http from "node:http";
 import os from "node:os";
 import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
@@ -442,8 +443,13 @@ async function main() {
   // Hybrid / Generative AI Shot Generation (V7.0): run provider adapter on eligible timeline scenes
   const aiShotClips = [];
   const timelineScenes = Array.isArray(job.timeline?.scenes) ? job.timeline.scenes : [];
+  // Skip full-frame I2V on multi-brand pre-printed promotional banners (kind === "banner") unless generative_film_studio
+  // is explicitly selected, so embedded brand typography (realme/boAt/Marshall) never mutates into garbled AI text.
+  const aiAllowedForCandidate =
+    job.candidate.kind !== "banner" || job.productionMode === "generative_film_studio";
   if (
     job.productionMode !== "cinematic_standard" &&
+    aiAllowedForCandidate &&
     customVideoFrameUrls.length === 0 &&
     (!args.dryRun || args.withAi || process.env.AI_VIDEO_ENABLE_REMOTE === "1") &&
     process.env.AI_VIDEO_ENABLE_REMOTE !== "0"
@@ -514,6 +520,65 @@ async function main() {
   const durationSec = Number(job.durationSec) || 31.5;
   const totalFrames = Math.round(durationSec * fps);
 
+  // Serve reel-studio (/studio/*) and workDir (/work/*) over loopback HTTP so ES modules (Three.js) never hit file:// CORS blocks
+  const mimeTypes = {
+    ".html": "text/html; charset=utf-8",
+    ".js": "application/javascript; charset=utf-8",
+    ".mjs": "application/javascript; charset=utf-8",
+    ".css": "text/css; charset=utf-8",
+    ".jpg": "image/jpeg",
+    ".jpeg": "image/jpeg",
+    ".png": "image/png",
+    ".json": "application/json; charset=utf-8",
+  };
+  const assetServer = http.createServer(async (req, res) => {
+    try {
+      const reqPath = decodeURIComponent((req.url || "/").split("?")[0]);
+      let baseDir = "";
+      let rel = "";
+      if (reqPath.startsWith("/studio/")) {
+        baseDir = __dirname;
+        rel = reqPath.slice("/studio/".length);
+      } else if (reqPath.startsWith("/work/")) {
+        baseDir = workDir;
+        rel = reqPath.slice("/work/".length);
+      } else {
+        res.statusCode = 404;
+        res.end("Not found");
+        return;
+      }
+      const targetPath = path.resolve(baseDir, rel);
+      if (!targetPath.startsWith(path.resolve(baseDir))) {
+        res.statusCode = 403;
+        res.end("Forbidden");
+        return;
+      }
+      const buf = await fs.readFile(targetPath);
+      const ext = path.extname(targetPath).toLowerCase();
+      res.setHeader("Content-Type", mimeTypes[ext] || "application/octet-stream");
+      res.end(buf);
+    } catch {
+      res.statusCode = 404;
+      res.end("Missing");
+    }
+  });
+  await new Promise((resolve) => assetServer.listen(0, "127.0.0.1", resolve));
+  const serverPort = assetServer.address().port;
+  const studioBaseUrl = `http://127.0.0.1:${serverPort}`;
+
+  const toWorkHttpUrl = (fileHrefOrPath) => {
+    const abs = fileHrefOrPath.startsWith("file://")
+      ? new URL(fileHrefOrPath).pathname.replace(/^\/([A-Za-z]:)/, "$1")
+      : fileHrefOrPath;
+    const rel = path.relative(workDir, abs).replace(/\\/g, "/");
+    return `${studioBaseUrl}/work/${rel.split("/").map(encodeURIComponent).join("/")}`;
+  };
+  const httpCustomVideoFrameUrls = customVideoFrameUrls.map((arr) => arr.map(toWorkHttpUrl));
+  const httpAiShotClips = aiShotClips.map((c) => ({
+    ...c,
+    frameUrls: (c.frameUrls || []).map(toWorkHttpUrl),
+  }));
+
   const browser = await puppeteer.launch({
     executablePath: chromeBin,
     headless: true,
@@ -528,7 +593,7 @@ async function main() {
   try {
     const page = await browser.newPage();
     await page.setViewport({ width: 1080, height: 1920, deviceScaleFactor: 1 });
-    await page.goto(pathToFileURL(path.join(__dirname, "scene.html")).href, {
+    await page.goto(`${studioBaseUrl}/studio/scene.html`, {
       waitUntil: "networkidle0",
       timeout: 30000,
     });
@@ -536,27 +601,29 @@ async function main() {
     for (const scriptName of ["gsap.min.js", "SplitText.min.js", "CustomEase.min.js"]) {
       const scriptPath = path.join(gsapDist, scriptName);
       if (existsSync(scriptPath)) {
-        await page.addScriptTag({ path: scriptPath });
+        await page.addScriptTag({ url: `${studioBaseUrl}/studio/node_modules/gsap/dist/${scriptName}` });
       }
     }
     const threeModulePath = path.join(__dirname, "node_modules", "three", "build", "three.module.js");
     if (existsSync(threeModulePath)) {
       await page.addScriptTag({
         type: "module",
-        content: `import * as THREE from "${pathToFileURL(threeModulePath).href}"; window.THREE = THREE;`,
+        content: `import * as THREE from "${studioBaseUrl}/studio/node_modules/three/build/three.module.js"; window.THREE = THREE;`,
       });
       await page.waitForFunction(() => Boolean(window.THREE), { timeout: 5000 }).catch(() => null);
     }
-    await page.evaluate(async () => {
+    const loadedLibs = await page.evaluate(async () => {
       if (document.fonts && document.fonts.ready) await document.fonts.ready;
+      return { hasThree: Boolean(window.THREE), hasGsap: Boolean(window.gsap) };
     });
+    console.log(`[studio] Browser engines loaded: Three.js=${loadedLibs.hasThree} · GSAP=${loadedLibs.hasGsap}`);
 
     const clientJob = {
       ...job,
       voicePcmBase64: undefined,
       voiceAudioBase64: undefined,
-      customVideoFrameUrls,
-      aiShotClips,
+      customVideoFrameUrls: httpCustomVideoFrameUrls,
+      aiShotClips: httpAiShotClips,
     };
     const cutTimesSec = await page.evaluate(async (payload) => {
       const cuts = window.__INIT_STUDIO__(payload);
@@ -917,6 +984,7 @@ async function main() {
     }
   } finally {
     await browser.close();
+    assetServer.close();
     await fs.rm(workDir, { recursive: true, force: true }).catch(() => null);
   }
 }

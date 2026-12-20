@@ -180,7 +180,7 @@ export interface ReelCandidate {
   linkUrl: string;
 }
 
-export const CURRENT_STUDIO_VERSION = "v7.1";
+export const CURRENT_STUDIO_VERSION = "v7.2";
 
 export interface WhatsAppReelDeliveryHealth {
   status: string;
