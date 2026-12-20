@@ -335,17 +335,20 @@
 
   /* Style 2: Glass Karaoke Capsule */
   #stage.cap-glass_karaoke #kineticPopSpan {
-    background: linear-gradient(135deg, rgba(12, 10, 26, 0.88), rgba(22, 18, 42, 0.82));
+    background: linear-gradient(135deg, rgba(10, 12, 28, 0.92), rgba(20, 24, 52, 0.88));
     backdrop-filter: blur(14px);
-    border: 1.5px solid rgba(255, 255, 255, 0.25);
-    box-shadow: 0 18px 42px rgba(0, 0, 0, 0.65), inset 0 1px 0 rgba(255, 255, 255, 0.2);
-    font-size: 31px;
+    border: 2px solid rgba(255, 255, 255, 0.34);
+    box-shadow: 0 20px 46px rgba(0, 0, 0, 0.72), 0 0 28px var(--accentGlow, rgba(16,185,129,0.35)), inset 0 1px 0 rgba(255, 255, 255, 0.25);
+    padding: 14px 28px;
+    font-size: 38px;
+    letter-spacing: 0.2px;
   }
   #stage.cap-glass_karaoke .kWord.hot {
     color: var(--highlight, #fde047);
-    border-bottom: 3px solid var(--accent, #ff7900);
-    border-radius: 4px;
-    transform: scale(1.09) translateY(-2px);
+    border-bottom: 4px solid var(--accent, #10b981);
+    text-shadow: 0 0 22px var(--accentGlow, rgba(16,185,129,0.8));
+    border-radius: 6px;
+    transform: scale(1.13) translateY(-3px);
   }
 
   /* Style 3: Neon Dual-Tone Impact */
@@ -1238,9 +1241,9 @@
     // Non-cutout full-scene photos & wide banners fill the showcase stage cleanly and jump cleanly between
     // distinct focal product zones across cuts (Left Box -> Center Hero -> Right Box -> Full Reveal)
     if (!hasCutout) {
-      const boxW = Math.min(W, 1080 * scaleMul);
-      const boxH = imgAspect > 1.25 ? 1020 * scaleMul : 1120 * scaleMul;
-      const clampedH = Math.min(1140, boxH);
+      const boxW = Math.min(960, 940 * scaleMul);
+      const boxH = imgAspect > 1.25 ? 920 * scaleMul : 1020 * scaleMul;
+      const clampedH = Math.min(1040, boxH);
       const boxAspect = boxW / clampedH;
       let uvScaleX = 1.0;
       let uvScaleY = 1.0;
@@ -1473,20 +1476,90 @@
     ctx.fillStyle = horGrad;
     ctx.fillRect(0, FLOOR_Y - 1, W, 2);
 
-    // 4. Illuminated Studio Turntable Halo + Inverted Product Mirror Reflection + Contact Shadow
+    // 4. Perspective Cyber-Studio Floor Grid + Illuminated 3D Turntable Rings + Beat Spectrum + Mirror Reflection
     const cx = rect ? rect[0] + rect[2] * 0.5 : 540;
-    const rx = rect ? Math.max(260, rect[2] * 0.50) : 360;
+    const rx = rect ? Math.max(290, rect[2] * 0.44) : 390;
+
+    // Perspective converging studio floor grid (gives unmistakable 3D spatial depth on every device)
     ctx.save();
-    ctx.translate(cx, FLOOR_Y + 12);
-    ctx.scale(1, 0.18);
-    const ringGrad = ctx.createRadialGradient(0, 0, rx * 0.22, 0, 0, rx * 1.18);
-    ringGrad.addColorStop(0, accent + "6a");
-    ringGrad.addColorStop(0.58, highlight + "4a");
+    ctx.beginPath();
+    ctx.rect(0, FLOOR_Y, W, H - FLOOR_Y);
+    ctx.clip();
+    ctx.strokeStyle = accent + "45";
+    ctx.lineWidth = 1.6;
+    for (let gx = -5; gx <= 5; gx++) {
+      const topX = 540 + gx * 95;
+      const botX = 540 + gx * 330;
+      ctx.beginPath();
+      ctx.moveTo(topX, FLOOR_Y);
+      ctx.lineTo(botX, H);
+      ctx.stroke();
+    }
+    for (let row = 0; row < 6; row++) {
+      const py = FLOOR_Y + Math.pow((row + 1) / 6, 1.65) * (H - FLOOR_Y);
+      ctx.globalAlpha = 0.45 * (1 - row / 7);
+      ctx.beginPath();
+      ctx.moveTo(0, py);
+      ctx.lineTo(W, py);
+      ctx.stroke();
+    }
+    ctx.restore();
+
+    // Glowing double 3D elliptical turntable rings + orbiting laser highlight dots
+    ctx.save();
+    ctx.translate(cx, FLOOR_Y + 18);
+    ctx.scale(1, 0.22);
+    const ringGrad = ctx.createRadialGradient(0, 0, rx * 0.2, 0, 0, rx * 1.25);
+    ringGrad.addColorStop(0, accent + "78");
+    ringGrad.addColorStop(0.55, highlight + "55");
     ringGrad.addColorStop(1, "transparent");
     ctx.fillStyle = ringGrad;
     ctx.beginPath();
-    ctx.arc(0, 0, rx * 1.18, 0, Math.PI * 2);
+    ctx.arc(0, 0, rx * 1.25, 0, Math.PI * 2);
     ctx.fill();
+
+    // Crisp outer neon halo ellipse + inner white core ring
+    ctx.strokeStyle = highlight;
+    ctx.lineWidth = 5 + beatPulse * 4;
+    ctx.globalAlpha = 0.85;
+    ctx.beginPath();
+    ctx.arc(0, 0, rx * (0.94 + beatPulse * 0.03), 0, Math.PI * 2);
+    ctx.stroke();
+
+    ctx.strokeStyle = accent;
+    ctx.lineWidth = 9;
+    ctx.globalAlpha = 0.55;
+    ctx.beginPath();
+    ctx.arc(0, 0, rx * 1.10, 0, Math.PI * 2);
+    ctx.stroke();
+
+    // 4 orbiting diamond nodes along the turntable ring
+    for (let n = 0; n < 4; n++) {
+      const ang = t * 1.15 + (n * Math.PI) / 2;
+      const nx = Math.cos(ang) * rx * 1.02;
+      const ny = Math.sin(ang) * rx * 1.02;
+      ctx.fillStyle = "#ffffff";
+      ctx.globalAlpha = 0.92;
+      ctx.beginPath();
+      ctx.arc(nx, ny, 10, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    ctx.restore();
+
+    // Beat-synced Audio Spectrum Bars along top of horizon rim (visual rhythm indicator)
+    ctx.save();
+    ctx.globalCompositeOperation = "lighter";
+    const barCount = 28;
+    const barSpan = 880;
+    const startX = (W - barSpan) * 0.5;
+    for (let b = 0; b < barCount; b++) {
+      const wave = Math.abs(Math.sin(t * 7.2 + b * 0.55)) * 0.65 + beatPulse * 0.55;
+      const bh = 8 + wave * 34;
+      const bx = startX + (b / (barCount - 1)) * barSpan;
+      ctx.fillStyle = b % 2 === 0 ? highlight : accent;
+      ctx.globalAlpha = 0.55;
+      ctx.fillRect(bx - 4, FLOOR_Y - bh, 8, bh);
+    }
     ctx.restore();
 
     // Soft inverted floor mirror reflection (pre-baked blurred sprite for fast per-frame rendering)
@@ -1701,6 +1774,41 @@
       ctx.fillStyle = highlight;
       ctx.textAlign = "center";
       ctx.fillText("2.3X OPTICAL MACRO", lensX, lensY + lensR + 24);
+      ctx.restore();
+    }
+
+    // Arch: Glossy Traveling Neon Rim & Glass Light Sweep + Orbiting Corner Diamond Flares (renders cleanly on Canvas 2D)
+    if (rect) {
+      const [rx, ry, rw, rh] = rect;
+      ctx.save();
+      ctx.beginPath();
+      ctx.roundRect(rx + 6, ry + 6, Math.max(40, rw - 12), Math.max(40, rh - 12), 26);
+      ctx.clip();
+      // Traveling glossy diagonal glass reflection streak across every scene
+      const sweepPos = ((t * 0.55) % 1.45) - 0.22;
+      const sx = rx - rw * 0.3 + sweepPos * (rw * 1.6);
+      const sheenGrad = ctx.createLinearGradient(sx, ry, sx + 220, ry + rh * 0.7);
+      sheenGrad.addColorStop(0, "transparent");
+      sheenGrad.addColorStop(0.5, "rgba(255, 255, 255, 0.24)");
+      sheenGrad.addColorStop(1, "transparent");
+      ctx.fillStyle = sheenGrad;
+      ctx.fillRect(rx, ry, rw, rh);
+      ctx.restore();
+
+      // Luminous animated neon edge frame around showcase
+      ctx.save();
+      const rimGrad = ctx.createLinearGradient(rx, ry, rx + rw, ry + rh);
+      rimGrad.addColorStop(0, highlight);
+      rimGrad.addColorStop(0.5, accent);
+      rimGrad.addColorStop(1, highlight);
+      ctx.strokeStyle = rimGrad;
+      ctx.lineWidth = 4;
+      ctx.globalAlpha = 0.72;
+      ctx.shadowColor = accent;
+      ctx.shadowBlur = 22;
+      ctx.beginPath();
+      ctx.roundRect(rx + 4, ry + 4, Math.max(40, rw - 8), Math.max(40, rh - 8), 26);
+      ctx.stroke();
       ctx.restore();
     }
 
@@ -2190,6 +2298,21 @@
 
       const dir = cutIdx % 2 === 0 ? 1 : -1;
       const easedU = easeInOut(u);
+      // True 3D CSS perspective tilt & punch per cut so viewer sees genuine 3D camera motion (Zero black edge offsets)
+      const tiltPatternY = [lerp(-7, 5, easedU), lerp(9, -4, easedU), lerp(-8, 6, easedU), lerp(7, -6, easedU), 0];
+      const tiltY = inFinale ? lerp(4, 0, finP) : (tiltPatternY[cutIdx % tiltPatternY.length] || 0);
+      const tiltX = inFinale ? 0 : Math.sin(t * 0.9) * 3.2;
+      const rollZ = inFinale ? 0 : dir * Math.sin(easedU * Math.PI) * 1.35;
+      const cutPunchScale = inTr ? lerp(1.13, 1.0, trP) : 1.0;
+      const targetCss = `perspective(1350px) scale(${cutPunchScale.toFixed(3)}) rotateY(${tiltY.toFixed(2)}deg) rotateX(${tiltX.toFixed(2)}deg) rotateZ(${rollZ.toFixed(2)}deg)`;
+      glCanvas.style.transformOrigin = "540px 880px";
+      glCanvas.style.transform = targetCss;
+      const archFg = document.getElementById("fgArchCanvas");
+      if (archFg) {
+        archFg.style.transformOrigin = "540px 880px";
+        archFg.style.transform = targetCss;
+      }
+
       const orbitX =
         camMotion === "orbit_arc" || camMotion === "drone_orbital_glide"
           ? dir * lerp(-0.92, 0.92, easedU)
@@ -2219,14 +2342,11 @@
         : 1.0;
       const zoom = baseZoom * springMul;
 
-      const truckSpan =
-        camMotion === "truck_left" ? lerp(110, -110, easedU) :
-        camMotion === "truck_right" ? lerp(-110, 110, easedU) : 0;
       const archShiftX = (layoutArch === "split_magazine" && cutIdx >= 2 && !inFinale && items.length >= 2) ? -145 : 0;
       const slideShiftX =
-        (inTr && cutIdx > 1 && trId === "whip_pan_blur" ? lerp(dir * 320, 0, trP) :
-         inTr && cutIdx > 1 ? lerp(dir * 160, 0, trP) : 0) +
-        archShiftX + truckSpan + microShakeX;
+        (inTr && cutIdx > 1 && trId === "whip_pan_blur" ? lerp(dir * 260, 0, trP) :
+         inTr && cutIdx > 1 ? lerp(dir * 130, 0, trP) : 0) +
+        archShiftX + microShakeX;
       const fullBleedShiftY = inFinale ? lerp(46, -24, finP) : (layoutArch === "apple_takeover" ? 68 : 42);
       const floatY = Math.sin(t * 1.45) * 10 + fullBleedShiftY + microShakeY;
 

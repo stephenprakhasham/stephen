@@ -5525,7 +5525,7 @@ async function runReelsAdminNow(dryRun){
             const pollData = await pollRes.json().catch(()=>null);
             if(pollRes.ok && pollData && pollData.ok){
               lastReelsAdminData = pollData;
-              if(pollData.prepared && pollData.prepared.studioVersion === "v7.2" && Number(pollData.prepared.preparedAt || 0) >= startedAt - 10000){
+              if(pollData.prepared && pollData.prepared.studioVersion === "v7.3" && Number(pollData.prepared.preparedAt || 0) >= startedAt - 10000){
                 const p = pollData.prepared;
                 showReelsNotice(`✅ V7.1 Cinema Studio Pro Dry-Run Ready ("${p.candidate?.title || "Deal"}")! Watch below — nothing posted yet.`);
                 renderReelsPreview(p.candidate, p.caption, p.videoUrl, p.voiceScript, pollData.predictedSkill, pollData.nextSong, p);
@@ -5578,7 +5578,7 @@ async function runReelsAdminNow(dryRun){
     // Default Path-A Pro Cinema Motion Studio Worker flow (requires matching V7.1 prepared MP4)
     const activeCustomQ = lastReelsAdminData && lastReelsAdminData.customQueue;
     const latestPrep = saveData.prepared !== undefined ? saveData.prepared : (lastReelsAdminData && lastReelsAdminData.prepared);
-    const readyPro = latestPrep && latestPrep.renderEngine === "path_a_worker" && latestPrep.studioVersion === "v7.2" && latestPrep.stitched && (!activeCustomQ || latestPrep.customQueueId === activeCustomQ.id);
+    const readyPro = latestPrep && latestPrep.renderEngine === "path_a_worker" && latestPrep.studioVersion === "v7.3" && latestPrep.stitched && (!activeCustomQ || latestPrep.customQueueId === activeCustomQ.id);
     const recentHistKeys = new Set((lastReelsAdminData && Array.isArray(lastReelsAdminData.history) ? lastReelsAdminData.history : []).filter(h=>!h.dryRun).slice(0,25).map(h=>h.candidateKey));
     if(workerReady && readyPro && latestPrep.candidate && !recentHistKeys.has(latestPrep.candidate.candidateKey)){
       showReelsNotice(`⚡ Publishing pre-rendered V7.1 Motion Studio Pro Reel ("${latestPrep.candidate.title}") to IG, FB, YT & WhatsApp…`);
