@@ -4,7 +4,6 @@ import { existsSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
-import ffmpegStatic from "ffmpeg-static";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const PROJECT_ROOT = path.resolve(__dirname, "..");
@@ -77,15 +76,29 @@ async function loadProjectModules() {
   return import(pathToFileURL(path.join(modDir, "trending-audio.ts")).href);
 }
 
-function resolveFfmpegBin() {
+async function resolveFfmpegBin() {
   const candidates = [
     process.env.FFMPEG_PATH,
-    ffmpegStatic,
     "/usr/bin/ffmpeg",
     "ffmpeg",
   ].filter(Boolean);
   for (const c of candidates) {
-    if (c === "ffmpeg" || existsSync(c)) return c;
+    if (c === "ffmpeg" || existsSync(c)) {
+      if (c !== "ffmpeg") return c;
+      try {
+        await runFfmpeg("ffmpeg", ["-version"]);
+        return "ffmpeg";
+      } catch {
+        // Not on PATH, fall through to optional ffmpeg-static
+      }
+    }
+  }
+  try {
+    const mod = await import("ffmpeg-static");
+    const staticBin = mod?.default;
+    if (staticBin && existsSync(staticBin)) return staticBin;
+  } catch {
+    // Optional dependency not installed (e.g. GitHub Actions uses system ffmpeg)
   }
   return "ffmpeg";
 }
@@ -118,7 +131,7 @@ async function polishAudioWithFfmpeg(previewUrl) {
   const outPath = path.join(tmpDir, "polished_31s.mp3");
   try {
     await fs.writeFile(inPath, rawBuf);
-    const bin = resolveFfmpegBin();
+    const bin = await resolveFfmpegBin();
     await runFfmpeg(bin, [
       "-y",
       "-stream_loop",

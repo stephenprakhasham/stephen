@@ -2197,6 +2197,105 @@ async function runTests() {
     JSON.stringify({ watchdogDryMiss, watchdogLiveMiss, watchdogDispatchCalls })
   );
 
+  // [24] Multi-Instagram pending container finalization preserves all accounts
+  console.log("\n[24] Multi-Instagram Pending Container Queue & History Merge");
+  const prevIgId24 = process.env.IG_USER_ID;
+  const prevMetaTok24 = process.env.META_SOCIAL_TOKEN;
+  const prevRtdbUrl24 = process.env.FIREBASE_RTDB_URL;
+  process.env.IG_USER_ID = "ig_1,ig_2,ig_3";
+  process.env.META_SOCIAL_TOKEN = "mock_meta_token";
+  process.env.FIREBASE_RTDB_URL = "https://mock-rtdb.firebaseio.com";
+  let savedPendingIg24 = [
+    { containerId: "cnt_1", igUserId: "ig_1", historyId: "hist_multi_1", candidateKey: "k1", title: "Test Reel", createdAt: Date.now() - 120_000 },
+    { containerId: "cnt_2", igUserId: "ig_2", historyId: "hist_multi_1", candidateKey: "k1", title: "Test Reel", createdAt: Date.now() - 120_000 },
+    { containerId: "cnt_3", igUserId: "ig_3", historyId: "hist_multi_1", candidateKey: "k1", title: "Test Reel", createdAt: Date.now() - 120_000 },
+  ];
+  let savedHistory24 = [
+    {
+      id: "hist_multi_1",
+      candidateKey: "k1",
+      title: "Test Reel",
+      kind: "banner",
+      shop: "hot_deals",
+      category: "Bangles",
+      videoUrl: "https://example.com/v.mp4",
+      caption: "cap",
+      dryRun: false,
+      createdAt: Date.now() - 120_000,
+      instagram: {
+        ok: false,
+        raw: [
+          { igUserId: "ig_1", ok: false, containerId: "cnt_1", pendingContainer: true },
+          { igUserId: "ig_2", ok: false, containerId: "cnt_2", pendingContainer: true },
+          { igUserId: "ig_3", ok: false, containerId: "cnt_3", pendingContainer: true },
+        ],
+      },
+    },
+  ];
+  const prevFetch24 = globalThis.fetch;
+  globalThis.fetch = async (url, init) => {
+    const u = String(url);
+    const method = (init?.method || "GET").toUpperCase();
+    if (u.includes("marketing/reelsPendingIg")) {
+      if (method === "PUT") {
+        savedPendingIg24 = JSON.parse(String(init?.body || "null"));
+        return { ok: true, status: 200, json: async () => savedPendingIg24 };
+      }
+      return { ok: true, status: 200, json: async () => savedPendingIg24 };
+    }
+    if (u.includes("marketing/reelsHistory/hist_multi_1") && method === "PUT") {
+      const updated = JSON.parse(String(init?.body || "{}"));
+      savedHistory24 = [updated];
+      return { ok: true, status: 200, json: async () => updated };
+    }
+    if (u.includes("marketing/reelsHistory")) {
+      return {
+        ok: true,
+        status: 200,
+        json: async () => Object.fromEntries(savedHistory24.map((h) => [h.id, h])),
+      };
+    }
+    if (u.includes("cnt_") && u.includes("fields=status_code")) {
+      return { ok: true, status: 200, json: async () => ({ status_code: "FINISHED" }) };
+    }
+    if (u.includes("/media_publish")) {
+      const body = JSON.parse(String(init?.body || "{}"));
+      const cid = String(body.creation_id || "");
+      const pubId = `pub_${cid}`;
+      return { ok: true, status: 200, json: async () => ({ id: pubId }) };
+    }
+    if (u.includes("pub_cnt_") && u.includes("fields=permalink")) {
+      const idPart = u.split("/pub_cnt_")[1]?.split("?")[0] || "x";
+      return {
+        ok: true,
+        status: 200,
+        json: async () => ({ permalink: `https://www.instagram.com/reel/mock_${idPart}/` }),
+      };
+    }
+    return { ok: true, status: 200, json: async () => ({}) };
+  };
+  const fin24 = await socialReels.finalizePendingInstagramReel({ dryRun: false });
+  globalThis.fetch = prevFetch24;
+  if (prevIgId24 !== undefined) process.env.IG_USER_ID = prevIgId24;
+  else delete process.env.IG_USER_ID;
+  if (prevMetaTok24 !== undefined) process.env.META_SOCIAL_TOKEN = prevMetaTok24;
+  else delete process.env.META_SOCIAL_TOKEN;
+  if (prevRtdbUrl24 !== undefined) process.env.FIREBASE_RTDB_URL = prevRtdbUrl24;
+  else delete process.env.FIREBASE_RTDB_URL;
+
+  const mergedIg24 = savedHistory24[0]?.instagram || {};
+  check(
+    "finalizePendingInstagramReel finishes all 3 pending IG containers without dropping siblings",
+    fin24.ok === true &&
+      fin24.finalizedCount === 3 &&
+      fin24.remainingPendingCount === 0 &&
+      savedPendingIg24 === null &&
+      Array.isArray(mergedIg24.raw) &&
+      mergedIg24.raw.length === 3 &&
+      mergedIg24.raw.every((x) => x.ok === true),
+    JSON.stringify({ fin24, savedPendingIg24, mergedIg24 })
+  );
+
   if (prevGem22 !== undefined) process.env.GEMINI_API_KEY = prevGem22;
   globalThis.fetch = prevFetch22;
 

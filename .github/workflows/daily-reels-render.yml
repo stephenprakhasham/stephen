@@ -76,6 +76,8 @@ jobs:
           if [ -z "$MODE" ]; then
             if [ "${{ github.event.schedule }}" = "37 0,10 * * *" ]; then
               FLAGS="--publish --if-due"
+            elif [ "${{ github.event_name }}" = "schedule" ]; then
+              FLAGS="--if-due"
             fi
           elif [ "$MODE" = "dry_run" ]; then
             FLAGS="--dry-run"

@@ -291,12 +291,15 @@ async function main() {
       return;
     }
     const recentPreparedOk =
-      args.publish &&
       prepared &&
       prepared.stitched &&
       prepared.videoUrl &&
       Date.now() - Number(prepared.preparedAt || 0) < 4 * 60 * 60 * 1000;
     if (recentPreparedOk) {
+      if (!args.publish) {
+        console.log("[studio] Fresh pre-rendered Pro MP4 already in reelsPrepared; skipping duplicate prepare.");
+        return;
+      }
       console.log("[studio] Found fresh pre-rendered Pro MP4 in reelsPrepared; publishing directly...");
       const pubRes = await reels.runDailyReelsPipeline({
         stage: "publish",

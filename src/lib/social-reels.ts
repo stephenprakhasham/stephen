@@ -282,7 +282,7 @@ interface LocalReelsState {
   prepared: PreparedReel | null;
   customQueue?: CustomReelQueue | null;
   editOverride?: ReelEditOverride | null;
-  pendingIg?: PendingInstagramReel | null;
+  pendingIg?: PendingInstagramReel | PendingInstagramReel[] | null;
   history: ReelHistoryEntry[];
 }
 
@@ -892,28 +892,56 @@ export function pickNextReelSong(
   return pool[Math.floor(Math.random() * pool.length)] || activeSongs[0];
 }
 
-export async function getPendingInstagramReel(): Promise<PendingInstagramReel | null> {
+function normalizePendingInstagramList(
+  value: PendingInstagramReel | PendingInstagramReel[] | null | undefined,
+  nowMs = Date.now()
+): PendingInstagramReel[] {
+  const arr = Array.isArray(value) ? value : value ? [value] : [];
+  const seen = new Set<string>();
+  const out: PendingInstagramReel[] = [];
+  for (const item of arr) {
+    if (!item || typeof item.containerId !== "string" || !item.containerId.trim()) continue;
+    // Instagram containers expire after 24h
+    if (item.createdAt && nowMs - Number(item.createdAt) > DAY_MS) continue;
+    if (seen.has(item.containerId)) continue;
+    seen.add(item.containerId);
+    out.push(item);
+  }
+  return out;
+}
+
+export async function getPendingInstagramReels(): Promise<PendingInstagramReel[]> {
   const [local, remote] = await Promise.all([
     readLocalReelsState(),
-    rtdbGet<PendingInstagramReel>("marketing/reelsPendingIg"),
+    rtdbGet<PendingInstagramReel | PendingInstagramReel[]>("marketing/reelsPendingIg"),
   ]);
-  const candidate =
-    remote?.createdAt && (!local.pendingIg || remote.createdAt >= local.pendingIg.createdAt)
-      ? remote
-      : local.pendingIg || null;
-  if (!candidate || !candidate.containerId) return null;
-  // Instagram containers expire after 24h
-  if (Date.now() - candidate.createdAt > DAY_MS) return null;
-  return candidate;
+  const remoteList = normalizePendingInstagramList(remote);
+  const localList = normalizePendingInstagramList(local.pendingIg);
+  const remoteMax = Math.max(0, ...remoteList.map((i) => Number(i.createdAt || 0)));
+  const localMax = Math.max(0, ...localList.map((i) => Number(i.createdAt || 0)));
+  if (remoteList.length > 0 && remoteMax >= localMax) return remoteList;
+  return localList.length > 0 ? localList : remoteList;
+}
+
+export async function getPendingInstagramReel(): Promise<PendingInstagramReel | null> {
+  const list = await getPendingInstagramReels();
+  return list[0] || null;
+}
+
+async function savePendingInstagramReels(pendingList: PendingInstagramReel[]): Promise<void> {
+  const clean = normalizePendingInstagramList(pendingList);
+  const stored: PendingInstagramReel | PendingInstagramReel[] | null =
+    clean.length === 0 ? null : clean.length === 1 ? clean[0] : clean;
+  const state = await readLocalReelsState();
+  state.pendingIg = stored;
+  await Promise.all([
+    writeLocalReelsState(state),
+    rtdbSet("marketing/reelsPendingIg", stored),
+  ]);
 }
 
 async function savePendingInstagramReel(pending: PendingInstagramReel | null): Promise<void> {
-  const state = await readLocalReelsState();
-  state.pendingIg = pending;
-  await Promise.all([
-    writeLocalReelsState(state),
-    rtdbSet("marketing/reelsPendingIg", pending),
-  ]);
+  await savePendingInstagramReels(pending ? [pending] : []);
 }
 
 function buildMetaPosterImageUrl(opts: {
@@ -1780,9 +1808,64 @@ export async function stitchDailyReel(
   return { ok: true, prepared: finalized, stitchedNow: !skipCloudinary };
 }
 
+type IgAccountOutcome = MetaSocialPublishResult & { igUserId?: string };
+
+function mergeInstagramPublishResult(
+  existing: MetaSocialPublishResult | undefined,
+  updates: Array<{ igUserId: string; res: MetaSocialPublishResult }>
+): MetaSocialPublishResult {
+  if (updates.length === 0 && existing) return existing;
+
+  const seedRaw: IgAccountOutcome[] = [];
+  if (Array.isArray(existing?.raw)) {
+    for (const item of existing.raw) {
+      if (item && typeof item === "object") seedRaw.push(item as IgAccountOutcome);
+    }
+  } else if (existing && (existing.id || existing.containerId)) {
+    seedRaw.push({ ...existing });
+  }
+
+  for (const { igUserId, res } of updates) {
+    const cleanId = igUserId.trim();
+    const matchIdx = seedRaw.findIndex(
+      (item) =>
+        (cleanId && item.igUserId === cleanId) ||
+        (res.containerId && item.containerId === res.containerId)
+    );
+    const mergedEntry: IgAccountOutcome = {
+      ...(cleanId ? { igUserId: cleanId } : {}),
+      ...res,
+    };
+    if (matchIdx >= 0) {
+      // Preserve an earlier ok publish on the same account unless overwritten by an ok publish
+      if (seedRaw[matchIdx].ok && !res.ok) continue;
+      seedRaw[matchIdx] = mergedEntry;
+    } else {
+      seedRaw.push(mergedEntry);
+    }
+  }
+
+  const primaryOk = seedRaw.find((item) => item.ok && !item.skipped);
+  if (primaryOk) {
+    return {
+      ok: true,
+      statusCode: "PUBLISHED",
+      id: primaryOk.id,
+      containerId: primaryOk.containerId,
+      permalink: primaryOk.permalink,
+      raw: seedRaw.length > 1 ? seedRaw : primaryOk.raw,
+    };
+  }
+  const primary = seedRaw[0] || updates[0]?.res || { ok: false, reason: "Instagram publish pending" };
+  return {
+    ...primary,
+    raw: seedRaw.length > 1 ? seedRaw : primary.raw,
+  };
+}
+
 /**
- * Checks and completes any pending Instagram REELS container that stayed
- * IN_PROGRESS during the 6:00 AM publish window.
+ * Checks and completes any pending Instagram REELS containers that stayed
+ * IN_PROGRESS during the 6:00 AM / 4:00 PM publish window.
  */
 export async function finalizePendingInstagramReel(
   options: { dryRun?: boolean; containerIdOverride?: string } = {}
@@ -1791,20 +1874,30 @@ export async function finalizePendingInstagramReel(
   skipped?: boolean;
   containerId?: string;
   instagram?: MetaSocialPublishResult;
+  finalizedCount?: number;
+  remainingPendingCount?: number;
   reason?: string;
 }> {
   const dryRun = Boolean(options.dryRun);
-  const pending = options.containerIdOverride
-    ? ({
-        containerId: options.containerIdOverride.trim(),
-        historyId: "",
-        candidateKey: "",
-        title: "Manual Container",
-        createdAt: Date.now(),
-      } satisfies PendingInstagramReel)
-    : await getPendingInstagramReel();
+  const defaultIgUserId =
+    (process.env.IG_USER_ID?.trim() || "")
+      .split(",")
+      .map((id) => id.trim())
+      .filter(Boolean)[0] || "";
+  const pendingList: PendingInstagramReel[] = options.containerIdOverride
+    ? [
+        {
+          containerId: options.containerIdOverride.trim(),
+          igUserId: defaultIgUserId || undefined,
+          historyId: "",
+          candidateKey: "",
+          title: "Manual Container",
+          createdAt: Date.now(),
+        },
+      ]
+    : await getPendingInstagramReels();
 
-  if (!pending) {
+  if (pendingList.length === 0) {
     return {
       ok: true,
       skipped: true,
@@ -1812,57 +1905,67 @@ export async function finalizePendingInstagramReel(
     };
   }
 
-  const igUserId =
-    pending.igUserId?.trim() ||
-    (process.env.IG_USER_ID?.trim() || "")
-      .split(",")
-      .map((id) => id.trim())
-      .filter(Boolean)[0] ||
-    "";
   const socialToken = process.env.META_SOCIAL_TOKEN?.trim() || "";
+  const outcomes = await Promise.all(
+    pendingList.map(async (pending) => {
+      const igUserId = pending.igUserId?.trim() || defaultIgUserId;
+      const igRes = await finalizeInstagramReelContainer({
+        igUserId,
+        accessToken: socialToken,
+        containerId: pending.containerId,
+        dryRun,
+      });
+      return { pending, igUserId, igRes };
+    })
+  );
 
-  const igRes = await finalizeInstagramReelContainer({
-    igUserId,
-    accessToken: socialToken,
-    containerId: pending.containerId,
-    dryRun,
-  });
+  const remainingPending: PendingInstagramReel[] = [];
+  const resolvedByHistory = new Map<
+    string,
+    Array<{ igUserId: string; res: MetaSocialPublishResult }>
+  >();
 
-  if (!dryRun && (igRes.ok || igRes.statusCode === "ERROR")) {
-    await savePendingInstagramReel(null);
-    if (pending.historyId) {
-      const history = await listReelHistory();
-      const existing = history.find((item) => item.id === pending.historyId);
-      if (existing) {
-        // Do not overwrite an already-published primary IG account's Live status if a secondary IG account fails.
-        const nextInstagram =
-          existing.instagram?.ok && !igRes.ok
-            ? {
-                ...existing.instagram,
-                raw: {
-                  primary: existing.instagram.raw,
-                  secondaryError: {
-                    igUserId,
-                    reason: igRes.reason,
-                    statusCode: igRes.statusCode,
-                    raw: igRes.raw,
-                  },
-                },
-              }
-            : igRes;
-        await saveReelHistoryEntry({
-          ...existing,
-          instagram: nextInstagram,
-        });
-      }
+  for (const out of outcomes) {
+    const resolved = out.igRes.ok || out.igRes.statusCode === "ERROR";
+    if (!resolved) {
+      remainingPending.push(out.pending);
+    }
+    if (resolved && out.pending.historyId) {
+      const arr = resolvedByHistory.get(out.pending.historyId) || [];
+      arr.push({ igUserId: out.igUserId, res: out.igRes });
+      resolvedByHistory.set(out.pending.historyId, arr);
     }
   }
 
+  if (!dryRun && !options.containerIdOverride) {
+    await savePendingInstagramReels(remainingPending);
+  }
+
+  if (!dryRun && resolvedByHistory.size > 0) {
+    const history = await listReelHistory();
+    for (const [historyId, updates] of resolvedByHistory.entries()) {
+      const existing = history.find((item) => item.id === historyId);
+      if (!existing) continue;
+      const nextInstagram = mergeInstagramPublishResult(existing.instagram, updates);
+      await saveReelHistoryEntry({
+        ...existing,
+        instagram: nextInstagram,
+      });
+    }
+  }
+
+  const primaryOutcome =
+    outcomes.find((o) => o.igRes.ok) || outcomes[0];
+  const anyOk = outcomes.some((o) => o.igRes.ok || o.igRes.skipped);
+  const resolvedOkCount = outcomes.filter((o) => o.igRes.ok && !o.igRes.skipped).length;
+
   return {
-    ok: igRes.ok || Boolean(igRes.skipped),
-    containerId: pending.containerId,
-    instagram: igRes,
-    ...(igRes.ok ? {} : { reason: igRes.reason }),
+    ok: anyOk,
+    containerId: primaryOutcome.pending.containerId,
+    instagram: primaryOutcome.igRes,
+    finalizedCount: resolvedOkCount,
+    remainingPendingCount: remainingPending.length,
+    ...(anyOk ? {} : { reason: primaryOutcome.igRes.reason }),
   };
 }
 
@@ -2120,9 +2223,12 @@ export async function runReelsSlotWatchdog(
     return { checked: true, action: "outside_recovery_window", slot };
   }
 
-  // First finalize any lingering IN_PROGRESS IG container
-  const pendingIg = await getPendingInstagramReel().catch(() => null);
-  if (pendingIg && nowMs - Number(pendingIg.createdAt || 0) >= 60_000) {
+  // First finalize any lingering IN_PROGRESS IG containers (supports all configured IG accounts)
+  const pendingIgList = await getPendingInstagramReels().catch(() => []);
+  const duePendingIg = pendingIgList.some(
+    (item) => nowMs - Number(item.createdAt || 0) >= 60_000
+  );
+  if (duePendingIg) {
     const fin = await finalizePendingInstagramReel({ dryRun }).catch(() => null);
     if (fin?.ok && !fin.skipped) {
       return { checked: true, action: "ig_finalized", slot, detail: fin.containerId };
@@ -2289,7 +2395,7 @@ export async function runDailyReelsPipeline(
 
   const igPollOpts =
     trigger === "cron"
-      ? { maxPollAttempts: 5, pollIntervalMs: 2500 }
+      ? { maxPollAttempts: 7, pollIntervalMs: 3000 }
       : { maxPollAttempts: 15, pollIntervalMs: 3000 };
 
   let igAccountResults: Array<{ igUserId: string; res: MetaSocialPublishResult }> = [];
@@ -2432,23 +2538,23 @@ export async function runDailyReelsPipeline(
     if (prepared.editOverrideId) {
       writes.push(saveReelEditOverride(null));
     }
-    const pendingIgItem = igAccountResults.find(
-      (x) =>
-        !x.res.ok &&
-        x.res.containerId &&
-        (x.res.pendingContainer || /IN_PROGRESS/i.test(x.res.reason || ""))
-    );
-    if (pendingIgItem && pendingIgItem.res.containerId) {
-      writes.push(
-        savePendingInstagramReel({
-          containerId: pendingIgItem.res.containerId,
-          igUserId: pendingIgItem.igUserId || undefined,
-          historyId: entry.id,
-          candidateKey: entry.candidateKey,
-          title: entry.title,
-          createdAt: entry.createdAt,
-        })
-      );
+    const pendingIgItems: PendingInstagramReel[] = igAccountResults
+      .filter(
+        (x) =>
+          !x.res.ok &&
+          Boolean(x.res.containerId) &&
+          (x.res.pendingContainer || /IN_PROGRESS/i.test(x.res.reason || ""))
+      )
+      .map((x) => ({
+        containerId: x.res.containerId!,
+        igUserId: x.igUserId || undefined,
+        historyId: entry.id,
+        candidateKey: entry.candidateKey,
+        title: entry.title,
+        createdAt: entry.createdAt,
+      }));
+    if (pendingIgItems.length > 0) {
+      writes.push(savePendingInstagramReels(pendingIgItems));
     }
     await Promise.all(writes);
   }
