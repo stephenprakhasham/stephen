@@ -639,10 +639,128 @@
     position: absolute;
     inset: 0;
     z-index: 25;
-    background: radial-gradient(circle at 50% 46%, #ffffff, rgba(255,255,255,0.2) 60%, transparent 100%);
+    background: radial-gradient(circle at 50% 46%, #ffffff, rgba(255,255,255,0.28) 62%, transparent 100%);
     opacity: 0;
     pointer-events: none;
     mix-blend-mode: screen;
+  }
+  /* Full-Screen Kinetic Typography Impact Interludes (V8.0 Path 1) */
+  #kineticCardLayer {
+    position: absolute;
+    inset: 0;
+    z-index: 22;
+    display: none;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    padding: 96px 64px;
+    text-align: center;
+    overflow: hidden;
+    pointer-events: none;
+    background: radial-gradient(circle at 50% 44%, var(--accent, #10b981) 0%, #090714 58%, #030208 100%);
+  }
+  #kineticCardBurst {
+    position: absolute;
+    width: 1700px;
+    height: 1700px;
+    background: repeating-conic-gradient(from 0deg, rgba(255,255,255,0.09) 0deg 12deg, transparent 12deg 24deg);
+    opacity: 0.55;
+    pointer-events: none;
+  }
+  #kineticCardEyebrow {
+    position: relative;
+    z-index: 2;
+    padding: 10px 26px;
+    border-radius: 999px;
+    border: 2px solid var(--highlight, #fde047);
+    background: rgba(6, 5, 14, 0.78);
+    color: var(--highlight, #fde047);
+    font-family: 'Space Grotesk', sans-serif;
+    font-size: 24px;
+    font-weight: 800;
+    letter-spacing: 5px;
+    text-transform: uppercase;
+    margin-bottom: 26px;
+  }
+  #kineticCardWords {
+    position: relative;
+    z-index: 2;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 10px;
+    font-family: 'Outfit', 'Syne', 'Anek Tamil', sans-serif;
+    font-weight: 900;
+    line-height: 0.94;
+    text-transform: uppercase;
+    letter-spacing: -2px;
+  }
+  .kcLine {
+    display: block;
+    font-size: 122px;
+    color: #ffffff;
+    text-shadow: 0 14px 42px rgba(0, 0, 0, 0.85), 0 0 36px var(--accentGlow, rgba(16,185,129,0.55));
+  }
+  .kcLine.is-hot {
+    font-size: 146px;
+    color: var(--highlight, #fde047);
+    text-shadow: 0 16px 48px rgba(0, 0, 0, 0.92), 0 0 46px rgba(253, 224, 71, 0.65);
+  }
+  #kineticCardSub {
+    position: relative;
+    z-index: 2;
+    margin-top: 32px;
+    padding: 14px 32px;
+    border-radius: 16px;
+    background: linear-gradient(110deg, var(--highlight, #fde047), var(--accent, #10b981));
+    color: #090610;
+    font-family: 'Space Grotesk', 'Noto Sans Tamil', sans-serif;
+    font-size: 30px;
+    font-weight: 900;
+    letter-spacing: 1.5px;
+    box-shadow: 0 18px 46px rgba(0, 0, 0, 0.65);
+  }
+  /* Full-Screen 1080x1920 Cut Transition Wipes (Shutter Blinds + Whip Streak + Diagonal Blades) */
+  #shutterWipeLayer {
+    position: absolute;
+    inset: 0;
+    z-index: 26;
+    display: none;
+    grid-template-columns: repeat(6, 1fr);
+    pointer-events: none;
+  }
+  .shutterBar {
+    height: 100%;
+    background: linear-gradient(180deg, #07050f 0%, var(--accent, #10b981) 50%, #07050f 100%);
+    border-right: 1px solid rgba(255, 255, 255, 0.2);
+    transform-origin: center center;
+  }
+  #whipStreakLayer {
+    position: absolute;
+    top: -15%;
+    bottom: -15%;
+    width: 340px;
+    left: -400px;
+    z-index: 27;
+    display: none;
+    transform: skewX(-18deg);
+    background: linear-gradient(90deg, transparent, rgba(255,255,255,0.92) 48%, var(--highlight, #fde047) 75%, transparent);
+    box-shadow: 0 0 90px rgba(255,255,255,0.85);
+    pointer-events: none;
+  }
+  #irisBurstRing {
+    position: absolute;
+    left: 50%;
+    top: 50%;
+    width: 240px;
+    height: 240px;
+    margin: -120px 0 0 -120px;
+    border-radius: 50%;
+    border: 18px solid var(--highlight, #fde047);
+    box-shadow: 0 0 60px var(--accent, #10b981), inset 0 0 60px #ffffff;
+    z-index: 26;
+    display: none;
+    pointer-events: none;
   }
 </style>
 </head>
@@ -743,6 +861,22 @@
     <div id="introTagline">STUDIO EDITION</div>
   </div>
 
+  <div id="kineticCardLayer">
+    <div id="kineticCardBurst"></div>
+    <div id="kineticCardEyebrow">YAGA STUDIO</div>
+    <div id="kineticCardWords">
+      <span class="kcLine" id="kcLine0">NEW</span>
+      <span class="kcLine is-hot" id="kcLine1">ARRIVAL</span>
+      <span class="kcLine" id="kcLine2">DROP</span>
+    </div>
+    <div id="kineticCardSub">DIRECT WHATSAPP ORDER</div>
+  </div>
+  <div id="shutterWipeLayer">
+    <div class="shutterBar"></div><div class="shutterBar"></div><div class="shutterBar"></div>
+    <div class="shutterBar"></div><div class="shutterBar"></div><div class="shutterBar"></div>
+  </div>
+  <div id="whipStreakLayer"></div>
+  <div id="irisBurstRing"></div>
   <div id="flashOverlay"></div>
 </div>
 
@@ -2207,20 +2341,78 @@
     const accentRgb = hexToRgb01(activeItem.dominantHex || th.accent || "#ff7900");
 
     // Transition evaluation driven by activeTlScene.transitionIn
-    const trSpec = activeTlScene?.transitionIn || { techniqueId: "cross_dissolve", durationSec: 0.42, intensity: 0.65, opacity: 0.9 };
-    const trWin = Math.max(0.28, Number(trSpec.durationSec) || 0.42);
+    // Transition evaluation driven by activeTlScene.transitionIn (boosted crisp full-screen 0.48s window)
+    const trSpec = activeTlScene?.transitionIn || { techniqueId: "whip_pan_blur", durationSec: 0.48, intensity: 0.85, opacity: 0.95 };
+    const trWin = Math.max(0.38, Math.min(0.58, Number(trSpec.durationSec) || 0.48));
     const inTr = t >= 1.65 && dtCut < trWin;
     const trP = inTr ? easeOutQuart(dtCut / trWin) : 1.0;
-    const trId = trSpec.techniqueId || "cross_dissolve";
+    const trId = trSpec.techniqueId || "whip_pan_blur";
+
+    // Full-screen Kinetic Typography Impact Interludes (V8.0 Path 1: break up visual rhythm cleanly)
+    const inKineticInterludeA = t >= 5.05 && t < 6.45;
+    const inKineticInterludeB = t >= 16.25 && t < 17.65;
+    const inKineticCard = inKineticInterludeA || inKineticInterludeB;
+    const kcEl = document.getElementById("kineticCardLayer");
+    if (kcEl) {
+      if (inKineticCard) {
+        const kcStart = inKineticInterludeA ? 5.05 : 16.25;
+        const kcP = clamp((t - kcStart) / 1.40);
+        const slamIn = easeOutBack(clamp((t - kcStart) / 0.34));
+        const slamOut = kcP > 0.84 ? 1.0 - clamp((kcP - 0.84) / 0.16) : 1.0;
+        kcEl.style.display = "flex";
+        kcEl.style.opacity = slamOut.toFixed(3);
+        const kBurst = document.getElementById("kineticCardBurst");
+        if (kBurst) kBurst.style.transform = `rotate(${(t * 28).toFixed(1)}deg) scale(${lerp(0.95, 1.15, kcP).toFixed(3)})`;
+
+        const catWord = String(hero.category || "STUDIO").trim().split(/\s+/)[0].toUpperCase().slice(0, 12);
+        const titleWords = String(JOB.customHookLine || hero.title || "MEGA OFFER").trim().split(/\s+/).filter(Boolean);
+        const l0 = document.getElementById("kcLine0");
+        const l1 = document.getElementById("kcLine1");
+        const l2 = document.getElementById("kcLine2");
+        const ey = document.getElementById("kineticCardEyebrow");
+        const sb = document.getElementById("kineticCardSub");
+        if (inKineticInterludeA) {
+          setText(ey, hero.shop === "wholesale" ? "YAGA WHOLESALE EXCLUSIVE" : "YAGA'S MART SPOTLIGHT");
+          const firstTitleWord = (titleWords[0] || "TRENDING").toUpperCase().slice(0, 10);
+          const secondTitleWord = (titleWords[1] || "SPECIAL").toUpperCase().slice(0, 10);
+          const line1Word = (catWord || secondTitleWord).slice(0, 10);
+          const line0Word = firstTitleWord === line1Word ? "MEGA" : firstTitleWord;
+          setText(l0, line0Word);
+          setText(l1, line1Word);
+          setText(l2, line1Word === "COLLECTION" ? "DROP" : "COLLECTION");
+          setText(sb, (JOB.featureCallouts?.[0] || "DIRECT OFFER · BEST QUALITY").toUpperCase());
+        } else {
+          const heroPrice = Number(hero.price) > 0 ? `₹${hero.price}` : "BEST DEAL";
+          setText(ey, "LIMITED STOCK · FAST DISPATCH");
+          setText(l0, "ONLY");
+          setText(l1, heroPrice);
+          setText(l2, "TODAY");
+          setText(sb, "100% CASH ON DELIVERY · ALL INDIA");
+        }
+        [l0, l1, l2].forEach((el, idx) => {
+          if (!el) return;
+          const lp = easeOutBack(clamp((t - (kcStart + idx * 0.08)) / 0.30));
+          el.style.opacity = clamp(lp * 1.4).toFixed(2);
+          el.style.transform = `translateY(${lerp(42, 0, lp).toFixed(1)}px) scale(${lerp(1.26, 1.0, slamIn).toFixed(3)})`;
+        });
+        if (sb) {
+          const sp = easeOutBack(clamp((t - (kcStart + 0.22)) / 0.30));
+          sb.style.opacity = sp.toFixed(2);
+          sb.style.transform = `scale(${lerp(0.7, 1.0 + 0.03 * beatPulse, sp).toFixed(3)})`;
+        }
+      } else {
+        kcEl.style.display = "none";
+      }
+    }
 
     const apertureFactor = activeTlScene?.camera?.apertureF <= 1.6 ? 1.15 : 0.85;
     const rackBlur = inTr
       ? (1.0 - trP) * 0.78 * apertureFactor
-      : (t < 2.2 ? (1.0 - clamp((t - 1.65) / 0.55)) * 0.85 : (isMacroShot ? 0.0 : 0.0));
-    const chromatic = inTr ? (1.0 - trP) * 0.65 : 0.0;
-    const radialBlur = inTr && trId === "radial_zoom_blur" ? (1.0 - trP) * (trSpec.intensity || 0.85) : 0.0;
+      : (t < 2.2 ? (1.0 - clamp((t - 1.65) / 0.55)) * 0.85 : 0.0);
+    const chromatic = inTr ? (1.0 - trP) * 0.82 : 0.0;
+    const radialBlur = inTr && trId === "radial_zoom_blur" ? (1.0 - trP) * (trSpec.intensity || 0.95) : 0.0;
     const whipDir = cutIdx % 2 === 0 ? 1 : -1;
-    const whipBlur = inTr && trId === "whip_pan_blur" ? (1.0 - trP) * whipDir * (trSpec.intensity || 0.9) : 0.0;
+    const whipBlur = inTr && trId === "whip_pan_blur" ? (1.0 - trP) * whipDir * (trSpec.intensity || 0.95) : 0.0;
     const maskIris = inTr && trId === "mask_iris_reveal" ? lerp(0.18, 1.05, trP) : 1.05;
     if (inTr) flareStrength = (1.0 - trP);
 
@@ -2231,32 +2423,34 @@
     const sweepEl = document.getElementById("lightSweepOverlay");
     if (sweepEl) {
       if (inTr && trId === "light_sweep") {
-        sweepEl.style.opacity = (Math.sin(trP * Math.PI) * 0.88).toFixed(3);
+        sweepEl.style.opacity = (Math.sin(trP * Math.PI) * 0.92).toFixed(3);
         sweepEl.style.left = `${Math.round(lerp(-70, 130, trP))}%`;
       } else {
         sweepEl.style.opacity = "0";
       }
     }
 
+    // Persistent animated AI motion clip for banners (abstract light-field) or single products
+    const bgAiClip = activeAiClip || (aiClips.length > 0 ? aiClips[0] : null);
     const aiHookMotionEligible = Boolean(
       activeAiClip &&
       activeAiClip.frameUrls?.length > 0 &&
       !activeItem.hasCutout &&
+      activeAiClip.modeDecision === "ai_reference_video" &&
       activeTlScene?.purpose === "hero_establish" &&
       (activeAiClip.similarityScore ?? 0) >= 0.45
     );
     const useFullVideo = (vidClips.length > 0 && t >= 1.65 && t < 23.5) ||
       (activeAiClip && activeAiClip.modeDecision === "ai_reference_video" && activeAiClip.frameUrls?.length > 0) ||
       aiHookMotionEligible;
-    const useHybridBgVideo = !useFullVideo && activeAiClip && activeAiClip.frameUrls?.length > 0;
+    const useHybridBgVideo = !useFullVideo && bgAiClip && bgAiClip.frameUrls?.length > 0 && t >= 1.65;
 
     if (useFullVideo || useHybridBgVideo) {
       const clipFrames = useHybridBgVideo
-        ? activeAiClip.frameUrls
+        ? bgAiClip.frameUrls
         : (activeAiClip?.frameUrls || vidClips[cutIdx % vidClips.length]);
-      // Speed-ramp curve time remapping when configured in timeline camera
-      let frameProgress = u;
-      if (Array.isArray(activeTlScene?.camera?.speedCurve) && activeTlScene.camera.speedCurve.length >= 2) {
+      let frameProgress = useHybridBgVideo ? ((t * 0.34) % 1.0) : u;
+      if (!useHybridBgVideo && Array.isArray(activeTlScene?.camera?.speedCurve) && activeTlScene.camera.speedCurve.length >= 2) {
         const sc = activeTlScene.camera.speedCurve;
         const speedMul = u < 0.35 ? sc[0].rate : u < 0.72 ? sc[1].rate : sc[sc.length - 1].rate;
         frameProgress = clamp(u * speedMul * 0.85);
@@ -2264,14 +2458,13 @@
       const fIdx = Math.min(clipFrames.length - 1, Math.max(0, Math.floor(frameProgress * clipFrames.length)));
       vidWrap.style.display = "flex";
       vidWrap.style.zIndex = useHybridBgVideo ? "2" : "4";
+      vidWrap.style.opacity = useHybridBgVideo ? "0.78" : "1";
       glCanvas.style.opacity = useHybridBgVideo ? "1" : "0";
       if (clipFrames[fIdx] && vidImg.dataset.src !== clipFrames[fIdx]) {
         vidImg.src = clipFrames[fIdx];
         vidImg.dataset.src = clipFrames[fIdx];
       }
-      if (!useHybridBgVideo) {
-        renderStudioStage(t, activeItem, th, beatPulse, null);
-      }
+      renderStudioStage(t, activeItem, th, beatPulse, activeRect);
     } else {
       vidWrap.style.display = "none";
       glCanvas.style.opacity = "1";
@@ -2347,7 +2540,8 @@
         (inTr && cutIdx > 1 && trId === "whip_pan_blur" ? lerp(dir * 260, 0, trP) :
          inTr && cutIdx > 1 ? lerp(dir * 130, 0, trP) : 0) +
         archShiftX + microShakeX;
-      const fullBleedShiftY = inFinale ? lerp(46, -24, finP) : (layoutArch === "apple_takeover" ? 68 : 42);
+      const isFullBleedTakeover = !inFinale && (cutIdx === 2 || cutIdx === 4);
+      const fullBleedShiftY = inFinale ? lerp(46, -24, finP) : (isFullBleedTakeover ? -105 : (layoutArch === "apple_takeover" ? 68 : 42));
       const floatY = Math.sin(t * 1.45) * 10 + fullBleedShiftY + microShakeY;
 
       // Cross-dissolve smooth outgoing item during transition
@@ -2440,11 +2634,51 @@
     } else {
       flareEl.style.opacity = "0";
     }
-    const maxFlash = activeTlScene?.qualityConstraints?.maxFlashOpacity ?? 0.32;
+    const maxFlash = activeTlScene?.qualityConstraints?.maxFlashOpacity ?? 0.35;
     document.getElementById("flashOverlay").style.opacity =
-      inTr && (trId === "white_flash" || trId === "scale_match_cut")
-        ? Math.min(maxFlash, 0.16 * (1 - trP)).toFixed(3)
+      (inTr && (trId === "white_flash" || trId === "scale_match_cut")) || (inKineticCard && (t - (inKineticInterludeA ? 5.05 : 16.25)) < 0.25)
+        ? Math.min(0.45, Math.max(maxFlash, 0.34) * (1 - trP * 0.65)).toFixed(3)
         : "0";
+
+    // Full-screen 1080x1920 Unmistakable Transitions (Shutter Blinds, Whip Streak, Iris Ring Burst)
+    const shutterEl = document.getElementById("shutterWipeLayer");
+    if (shutterEl) {
+      const doShutter = inTr && cutIdx >= 2 && (cutIdx % 3 === 0 || trId === "diagonal_blade_cut");
+      if (doShutter) {
+        shutterEl.style.display = "grid";
+        const bars = shutterEl.querySelectorAll(".shutterBar");
+        bars.forEach((b, bi) => {
+          const staggerP = clamp((dtCut / trWin - bi * 0.05) / 0.72);
+          const shutY = staggerP < 0.45
+            ? lerp(-105, 0, easeOutQuart(staggerP / 0.45))
+            : lerp(0, 105, easeOutQuart((staggerP - 0.45) / 0.55));
+          b.style.transform = `translateY(${shutY.toFixed(1)}%)`;
+        });
+      } else {
+        shutterEl.style.display = "none";
+      }
+    }
+    const whipEl = document.getElementById("whipStreakLayer");
+    if (whipEl) {
+      const doWhip = inTr && cutIdx >= 2 && !(cutIdx % 3 === 0);
+      if (doWhip) {
+        whipEl.style.display = "block";
+        whipEl.style.left = `${Math.round(lerp(-420, 1480, trP))}px`;
+        whipEl.style.opacity = (Math.sin(trP * Math.PI) * 0.95).toFixed(3);
+      } else {
+        whipEl.style.display = "none";
+      }
+    }
+    const irisEl = document.getElementById("irisBurstRing");
+    if (irisEl) {
+      if (inTr && (trId === "radial_zoom_blur" || trId === "mask_iris_reveal")) {
+        irisEl.style.display = "block";
+        irisEl.style.transform = `scale(${lerp(0.4, 7.2, trP).toFixed(2)})`;
+        irisEl.style.opacity = ((1 - trP) * 0.85).toFixed(3);
+      } else {
+        irisEl.style.display = "none";
+      }
+    }
 
     // Lower third showcase during macro craftsmanship scene
     const ltEl = document.getElementById("lowerThirdBar");
@@ -2569,10 +2803,18 @@
             0.12
           );
       }
-      headEl.style.opacity = t < 1.65 ? "0" : "1";
-      if (CUT_TL && t >= 1.65) CUT_TL.seek(dtCut, false);
+      const hideChromeForFullBleed = !inFinale && (cutIdx === 2 || cutIdx === 4);
+      headEl.style.opacity = (t < 1.65 || inKineticCard || hideChromeForFullBleed) ? "0" : "1";
+      headEl.style.transform = hideChromeForFullBleed ? "translateY(-140px)" : "translateY(0px)";
+      const topRow = document.getElementById("topHeaderRow");
+      if (topRow) {
+        topRow.style.opacity = (t < 1.65 || inKineticCard || hideChromeForFullBleed) ? "0" : "1";
+        topRow.style.transform = hideChromeForFullBleed ? "translateY(-90px)" : "translateY(0px)";
+      }
+      if (CUT_TL && t >= 1.65 && !hideChromeForFullBleed) CUT_TL.seek(dtCut, false);
     } else {
-      headEl.style.opacity = t < 1.65 ? "0" : String(clamp(dtCut / 0.28 + 0.35));
+      const hideChromeForFullBleed = !inFinale && (cutIdx === 2 || cutIdx === 4);
+      headEl.style.opacity = (t < 1.65 || inKineticCard || hideChromeForFullBleed) ? "0" : String(clamp(dtCut / 0.28 + 0.35));
       headEl.style.transform = `translateY(${lerp(12, 0, easeOutQuart(clamp(dtCut / 0.38))).toFixed(1)}px)`;
     }
 
@@ -2584,7 +2826,7 @@
       "ORDER ON WHATSAPP NOW",
     ];
     const timedCaps = Array.isArray(JOB.timedCaptions) ? JOB.timedCaptions : [];
-    if (t >= 1.65) {
+    if (t >= 1.65 && !inKineticCard) {
       document.getElementById("kineticPop").style.display = "block";
       let phrase = "";
       let activeWordIdx = 0;

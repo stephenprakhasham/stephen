@@ -31,6 +31,7 @@ function parseArgs(argv) {
     saveFrames: false,
     withAi: false,
     skill: "",
+    source: "",
     outPath: "",
   };
   for (const arg of argv.slice(2)) {
@@ -41,6 +42,7 @@ function parseArgs(argv) {
     else if (arg === "--save-frames") out.saveFrames = true;
     else if (arg === "--with-ai") out.withAi = true;
     else if (arg.startsWith("--skill=")) out.skill = arg.slice(8).trim();
+    else if (arg.startsWith("--source=")) out.source = arg.slice(9).trim();
     else if (arg.startsWith("--out=")) out.outPath = arg.slice(6).trim();
   }
   return out;
@@ -332,6 +334,7 @@ async function main() {
   const jobRes = await reels.buildStudioRenderJob({
     dryRun: false,
     includeVoicePcm: !args.musicOnly,
+    ...(args.source ? { sourceModeOverride: args.source } : {}),
   });
   if (!jobRes.ok || !jobRes.job) {
     throw new Error(jobRes.reason || "Could not build StudioRenderJob");
@@ -440,30 +443,50 @@ async function main() {
     }
   }
 
-  // Hybrid / Generative AI Shot Generation (V7.0): run provider adapter on eligible timeline scenes
+  // Hybrid / Generative AI Shot Generation (V8.0):
+  // - Single products (kind === "product"): animates real product scene in Scene 1
+  // - Promotional banners (kind === "banner"): synthesizes a clean abstract spotlight/bokeh light-field clip from the banner's color mood
+  //   (blurred seed so zero poster text warps) and plays it dynamically behind the 3D-tilted banner showcase.
   const aiShotClips = [];
   const timelineScenes = Array.isArray(job.timeline?.scenes) ? job.timeline.scenes : [];
-  // Skip full-frame I2V on multi-brand pre-printed promotional banners (kind === "banner") unless generative_film_studio
-  // is explicitly selected, so embedded brand typography (realme/boAt/Marshall) never mutates into garbled AI text.
-  const aiAllowedForCandidate =
-    job.candidate.kind !== "banner" || job.productionMode === "generative_film_studio";
   if (
     job.productionMode !== "cinematic_standard" &&
-    aiAllowedForCandidate &&
     customVideoFrameUrls.length === 0 &&
     (!args.dryRun || args.withAi || process.env.AI_VIDEO_ENABLE_REMOTE === "1") &&
     process.env.AI_VIDEO_ENABLE_REMOTE !== "0"
   ) {
-    const maxAiShots = job.productionMode === "generative_film_studio" ? 2 : 1;
+    const isBannerAmbient = job.candidate.kind === "banner";
+    const maxAiShots = isBannerAmbient ? 1 : (job.productionMode === "generative_film_studio" ? 2 : 1);
     const eligible = timelineScenes
       .filter((s) => s?.aiShotBrief?.eligibleForAiGen)
       .slice(0, maxAiShots);
     for (const sc of eligible) {
       const refDataUri = hydratedItems[0]?.dataUrl || job.candidate.imageUrl;
+      let aiSeedInput = sc.sourceMediaUrl || job.candidate.imageUrl;
+      let aiPrompt = sc.aiShotBrief.prompt;
+      let aiNeg = sc.aiShotBrief.negativePrompt;
+      if (isBannerAmbient && refDataUri) {
+        try {
+          const rawBuf = refDataUri.startsWith("data:")
+            ? Buffer.from(refDataUri.split(",")[1], "base64")
+            : Buffer.from(await (await fetch(refDataUri)).arrayBuffer());
+          const ambientSeed = await sharp(rawBuf)
+            .resize(512, 896, { fit: "cover" })
+            .blur(32)
+            .modulate({ brightness: 0.78, saturation: 1.5 })
+            .jpeg({ quality: 88 })
+            .toBuffer();
+          aiSeedInput = `data:image/jpeg;base64,${ambientSeed.toString("base64")}`;
+          aiPrompt = `Abstract dark luxury studio lighting background, slow rotating golden and emerald volumetric spotlight rays, drifting glittering bokeh particles and energy mist, smooth cinematic camera drift, no text, no letters, no logos`;
+          aiNeg = "text, letters, typography, words, logos, faces, distortion, watermark, static frame";
+        } catch {
+          // Keep original ref if blur prep fails
+        }
+      }
       const genRes = await generateAiShotClip({
-        refImageUrl: sc.sourceMediaUrl || job.candidate.imageUrl,
-        prompt: sc.aiShotBrief.prompt,
-        negativePrompt: sc.aiShotBrief.negativePrompt,
+        refImageUrl: aiSeedInput,
+        prompt: aiPrompt,
+        negativePrompt: aiNeg,
         durationSec: sc.aiShotBrief.durationSec || 4,
         shotIdx: sc.sceneIndex,
         workDir,
@@ -493,10 +516,10 @@ async function main() {
           const fidelity = await verifyGeneratedClipFidelity({
             refImageDataUri: refDataUri,
             generatedFramePath: midFramePath,
-            desiredRole: sc.aiShotBrief.role || "background_environment",
+            desiredRole: isBannerAmbient ? "background_environment" : (sc.aiShotBrief.role || "background_environment"),
           });
           const modeDecision =
-            job.productionMode === "hybrid_cinematic_pro"
+            isBannerAmbient || job.productionMode === "hybrid_cinematic_pro"
               ? "ai_background_plus_cutout"
               : fidelity.modeDecision;
           aiShotClips.push({

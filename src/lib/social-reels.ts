@@ -180,7 +180,7 @@ export interface ReelCandidate {
   linkUrl: string;
 }
 
-export const CURRENT_STUDIO_VERSION = "v7.3";
+export const CURRENT_STUDIO_VERSION = "v8.0";
 
 export interface WhatsAppReelDeliveryHealth {
   status: string;
@@ -3188,13 +3188,13 @@ export function buildTimedVoiceCaptions(options: {
  * Chrome + FFmpeg worker (GitHub Actions / local studio CLI).
  */
 export async function buildStudioRenderJob(
-  options: { dryRun?: boolean; includeVoicePcm?: boolean } = {}
+  options: { dryRun?: boolean; includeVoicePcm?: boolean; sourceModeOverride?: ReelSourceMode } = {}
 ): Promise<{ ok: boolean; job?: StudioRenderJob; reason?: string }> {
   const dryRun = Boolean(options.dryRun);
   if (!dryRun) {
     await retireExpiredAutoSongs().catch(() => null);
   }
-  const [settings, history, candidates, songs, customQueue, editOverride] = await Promise.all([
+  const [rawSettings, history, candidates, songs, customQueue, editOverride] = await Promise.all([
     getReelsSettings(),
     listReelHistory(),
     listReelCandidates(),
@@ -3202,6 +3202,9 @@ export async function buildStudioRenderJob(
     options.dryRun ? Promise.resolve(null) : getCustomReelQueue(),
     options.dryRun ? Promise.resolve(null) : getReelEditOverride(),
   ]);
+  const settings: ReelsSettings = options.sourceModeOverride
+    ? { ...rawSettings, sourceMode: options.sourceModeOverride }
+    : rawSettings;
   const customImages = (customQueue?.media || []).filter((m) => m.type === "image");
   const customVideos = (customQueue?.media || []).filter((m) => m.type === "video");
   const hasCustomVideo = customVideos.length > 0;
