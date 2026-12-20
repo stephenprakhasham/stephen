@@ -43,6 +43,7 @@ import {
 } from "@/lib/youtube-social";
 import { rtdbGet, rtdbSet } from "@/lib/whatsapp-bot";
 import {
+  sendWhatsAppTemplate,
   sendWhatsAppText,
   sendWhatsAppVideo,
   sendWhatsAppVideoById,
@@ -2112,7 +2113,46 @@ export function buildReelWhatsAppGreeting(
     : `🙏 Vanakkam! ${timeGreet} from *YAGA'S MART* ✨\nCheck out today's special offer video for *${title}* below:`;
 }
 
-async function sendReelViaWhatsApp(
+async function resolveApprovedVideoReelTemplate(): Promise<{
+  name: string;
+  language: string;
+} | null> {
+  const envName = (process.env.WHATSAPP_REEL_TEMPLATE_NAME || "").trim();
+  const envLang = (process.env.WHATSAPP_REEL_TEMPLATE_LANG || "en").trim() || "en";
+  if (envName) {
+    return { name: envName, language: envLang };
+  }
+  const token = (process.env.WHATSAPP_TOKEN || "").trim();
+  const wabaId = (process.env.WHATSAPP_BUSINESS_ACCOUNT_ID || "1550592989439160").trim();
+  if (!token || !wabaId) return null;
+  try {
+    const graphVer = process.env.WHATSAPP_GRAPH_VERSION || "v21.0";
+    const res = await fetch(
+      `https://graph.facebook.com/${graphVer}/${encodeURIComponent(
+        wabaId
+      )}/message_templates?name=yaga_daily_reel_video&fields=name,status,language`,
+      {
+        headers: { Authorization: `Bearer ${token}` },
+        signal: AbortSignal.timeout(3000),
+      }
+    );
+    if (!res.ok) return null;
+    const data = (await res.json().catch(() => null)) as {
+      data?: Array<{ name?: string; status?: string; language?: string }>;
+    } | null;
+    const approved = (data?.data || []).find(
+      (t) => t.name === "yaga_daily_reel_video" && t.status === "APPROVED"
+    );
+    if (approved) {
+      return { name: approved.name!, language: approved.language || "en" };
+    }
+  } catch {
+    // Non-fatal template lookup
+  }
+  return null;
+}
+
+export async function sendReelViaWhatsApp(
   prepared: PreparedReel,
   settings: ReelsSettings,
   dryRun: boolean
@@ -2206,8 +2246,19 @@ async function sendReelViaWhatsApp(
     }
   }
 
-  const reelTplName = (process.env.WHATSAPP_REEL_TEMPLATE_NAME || "").trim();
-  const reelTplLang = (process.env.WHATSAPP_REEL_TEMPLATE_LANG || "en").trim() || "en";
+  const anyClosed24h = recipientsList.some((p) => {
+    const lastIn = chatWindowLastIn.get(p) || 0;
+    return !(lastIn > 0 && now - lastIn < DAY_MS);
+  });
+  const approvedVideoTpl =
+    !dryRun && anyClosed24h
+      ? await resolveApprovedVideoReelTemplate()
+      : process.env.WHATSAPP_REEL_TEMPLATE_NAME?.trim()
+        ? {
+            name: process.env.WHATSAPP_REEL_TEMPLATE_NAME.trim(),
+            language: (process.env.WHATSAPP_REEL_TEMPLATE_LANG || "en").trim() || "en",
+          }
+        : null;
   const results: WhatsAppSendResult[] = [];
   let sentCount = 0;
 
@@ -2218,17 +2269,38 @@ async function sendReelViaWhatsApp(
     const hasOpen24hWindow = lastIn > 0 && now - lastIn < DAY_MS;
 
     let res: WhatsAppSendResult;
-    if (uploadedMediaId && reelTplName && !hasOpen24hWindow) {
+    if (uploadedMediaId && approvedVideoTpl && !hasOpen24hWindow) {
       res = await sendWhatsAppVideoTemplate(
         phone,
-        reelTplName,
-        reelTplLang,
+        approvedVideoTpl.name,
+        approvedVideoTpl.language,
         uploadedMediaId,
         [prepared.candidate.title, prepared.caption.slice(0, 900)],
         dryRun
       );
+    } else if (!hasOpen24hWindow && !dryRun) {
+      // Never send free-form text/video outside 24h (Meta accepts the API call and silently drops it with #131047).
+      // Use the already-approved yaga_vip_offer_reengage template for the owner so the Reel alert + MP4 URL always arrives.
+      if (isOwner) {
+        res = await sendWhatsAppTemplate(
+          phone,
+          "yaga_vip_offer_reengage",
+          "en",
+          [
+            "Owner",
+            `${prepared.candidate.title} (Daily Reel)`,
+            prepared.waVideoUrl || prepared.videoUrl,
+          ],
+          dryRun
+        );
+      } else {
+        res = {
+          ok: false,
+          reason: "24h WhatsApp customer window closed (#131047) and no approved video template available.",
+        };
+      }
     } else {
-      // Send greeting message FIRST, then playable MP4 video + caption SECOND
+      // Open 24h window: send greeting message FIRST, then playable MP4 video + caption SECOND (₹0 free-form)
       const greetingText = buildReelWhatsAppGreeting(prepared.candidate.title, isOwner, now);
       const greetRes = await sendWhatsAppText(phone, greetingText, dryRun);
       results.push(greetRes);
@@ -2241,7 +2313,7 @@ async function sendReelViaWhatsApp(
         : await sendWhatsAppVideo(phone, waSourceUrl, msgCaption, dryRun);
     }
 
-    if (!res.ok && isOwner && !dryRun) {
+    if (!res.ok && isOwner && !dryRun && hasOpen24hWindow) {
       res = await sendWhatsAppText(
         phone,
         `⚠️ Video attachment fallback link:\n${prepared.videoUrl}\n\n${prepared.caption}`,

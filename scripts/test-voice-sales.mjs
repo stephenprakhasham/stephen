@@ -2364,6 +2364,103 @@ async function runTests() {
     JSON.stringify({ lockPubRes25, lockIgFin25, readWhenReady25 })
   );
 
+  // [26] WhatsApp Reel delivery never falls into silent #131047 when 24h window is closed
+  console.log("\n[26] WhatsApp Reel Delivery Beyond 24h Window (#131047 Prevention)");
+  const prevWaTok26 = process.env.WHATSAPP_TOKEN;
+  const prevWaPn26 = process.env.WHATSAPP_PHONE_NUMBER_ID;
+  const prevRtdb26 = process.env.FIREBASE_RTDB_URL;
+  const prevTpl26 = process.env.WHATSAPP_REEL_TEMPLATE_NAME;
+  process.env.WHATSAPP_TOKEN = "mock_wa_token";
+  process.env.WHATSAPP_PHONE_NUMBER_ID = "1234567890";
+  process.env.FIREBASE_RTDB_URL = "https://mock-rtdb.firebaseio.com";
+  delete process.env.WHATSAPP_REEL_TEMPLATE_NAME;
+  const sentPayloads26 = [];
+  const prevFetch26 = globalThis.fetch;
+  globalThis.fetch = async (url, init) => {
+    const u = String(url);
+    if (u.includes("whatsapp/chats")) {
+      return {
+        ok: true,
+        status: 200,
+        json: async () => ({
+          "917406624874": { profile: { phone: "917406624874", lastInboundAt: Date.now() - 30 * 3600_000 } },
+        }),
+      };
+    }
+    if (u.includes("message_templates")) {
+      return { ok: true, status: 200, json: async () => ({ data: [{ name: "yaga_daily_reel_video", status: "PENDING" }] }) };
+    }
+    if (u.includes("wa_test.mp4")) {
+      const headMethod = (init?.method || "GET").toUpperCase() === "HEAD";
+      if (headMethod) {
+        return { ok: true, status: 200, headers: new Headers({ "content-length": "1024", "content-type": "video/mp4" }) };
+      }
+      return {
+        ok: true,
+        status: 200,
+        arrayBuffer: async () => Buffer.from("ftypmp42testvideo"),
+      };
+    }
+    if (u.includes("/media")) {
+      return { ok: true, status: 200, json: async () => ({ id: "wa_media_26" }) };
+    }
+    if (u.includes("/messages")) {
+      const body = JSON.parse(String(init?.body || "{}"));
+      sentPayloads26.push(body);
+      return { ok: true, status: 200, json: async () => ({ messages: [{ id: "wamid.test26" }] }) };
+    }
+    return { ok: true, status: 200, json: async () => ({}) };
+  };
+  const waRes26 = await socialReels.sendReelViaWhatsApp(
+    {
+      candidate: {
+        candidateKey: "k26",
+        id: "p26",
+        shop: "hot_deals",
+        kind: "banner",
+        title: "YAGA BANGLES",
+        category: "Bangles",
+        imageUrl: "https://example.com/i.jpg",
+        linkUrl: "https://yagagroup.vercel.app/yaga-hot-deals",
+      },
+      caption: "Test Caption",
+      videoUrl: "https://example.com/wa_test.mp4",
+      waVideoUrl: "https://example.com/wa_test.mp4",
+      durationSec: 31,
+      themeId: "cyber_emerald",
+      stitched: true,
+      preparedAt: Date.now(),
+    },
+    {
+      ...socialReels.defaultReelsSettings?.() || {
+        enabled: true,
+        whatsappMode: "owner_forward",
+        ownerPhone: "917406624874",
+      },
+      whatsappMode: "owner_forward",
+      ownerPhone: "917406624874",
+    },
+    false
+  );
+  globalThis.fetch = prevFetch26;
+  if (prevWaTok26 !== undefined) process.env.WHATSAPP_TOKEN = prevWaTok26;
+  else delete process.env.WHATSAPP_TOKEN;
+  if (prevWaPn26 !== undefined) process.env.WHATSAPP_PHONE_NUMBER_ID = prevWaPn26;
+  else delete process.env.WHATSAPP_PHONE_NUMBER_ID;
+  if (prevRtdb26 !== undefined) process.env.FIREBASE_RTDB_URL = prevRtdb26;
+  else delete process.env.FIREBASE_RTDB_URL;
+  if (prevTpl26 !== undefined) process.env.WHATSAPP_REEL_TEMPLATE_NAME = prevTpl26;
+  else delete process.env.WHATSAPP_REEL_TEMPLATE_NAME;
+
+  check(
+    "Closed 24h window sends approved template (yaga_vip_offer_reengage) instead of doomed free-form text/video (#131047)",
+    waRes26.sentCount === 1 &&
+      sentPayloads26.length === 1 &&
+      sentPayloads26[0]?.type === "template" &&
+      sentPayloads26[0]?.template?.name === "yaga_vip_offer_reengage",
+    JSON.stringify({ waRes26, sentPayloads26 })
+  );
+
   if (prevGem22 !== undefined) process.env.GEMINI_API_KEY = prevGem22;
   globalThis.fetch = prevFetch22;
 
