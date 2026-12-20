@@ -29,14 +29,16 @@ export function getSkillBpm(skillId = "neon_hyper_cut", style = "tamil_kuthu") {
 export function buildCutSfxWavBuffer({
   durationSec = 31.5,
   cutTimesSec = [],
+  audioCues = [],
   skillId = "neon_hyper_cut",
   sampleRate = 48000,
 }) {
   const total = Math.floor(sampleRate * durationSec);
   const pcm = Buffer.alloc(total * 4);
-  const isLuxury = skillId === "luxury_velvet" || skillId === "wholesale_catalogue";
-  const isTech = skillId === "tech_macro_grid" || skillId === "neon_hyper_cut";
+  const isLuxury = skillId === "luxury_velvet" || skillId === "wholesale_catalogue" || skillId === "analog_luxury_halation";
+  const isTech = skillId === "tech_macro_grid" || skillId === "neon_hyper_cut" || skillId === "cyber_glitch_trailerslam";
   const actMarks = [0.08, 0.95, 8.5, 13.5, 18.5, 24.0];
+  const cues = Array.isArray(audioCues) ? audioCues : [];
 
   let seed = 7331;
   let lp = 0;
@@ -123,6 +125,30 @@ export function buildCutSfxWavBuffer({
           left += boom + snap + laser + shutter2;
           right += boom - snap * 0.65 + laser * 0.85 + shutter2 * 0.8;
         }
+      }
+    }
+
+    // Precision Timeline Event Cues (e.g. Price Reveal Shimmer Ding & Custom Scene Whooshes)
+    for (let c = 0; c < cues.length; c++) {
+      const cue = cues[c];
+      const dt = t - Number(cue.atSec || 0);
+      const gain = Math.min(1, Math.max(0.1, Number(cue.gain) || 0.7));
+      if (cue.type === "price_reveal_chime" && dt >= 0 && dt < 0.65) {
+        // Ascending gold 4-note shimmer bell synced to price announcement
+        const noteIdx = Math.min(3, Math.floor(dt / 0.075));
+        const freqs = [1046.5, 1318.51, 1567.98, 2093.0];
+        const fNote = freqs[noteIdx];
+        const localT = dt - noteIdx * 0.075;
+        const env = Math.exp(-localT * 6.5) * Math.exp(-dt * 2.2);
+        const ping = 0.34 * gain * env * (Math.sin(2 * Math.PI * fNote * localT) + 0.4 * Math.sin(4 * Math.PI * fNote * localT));
+        const subPunch = 0.22 * gain * Math.exp(-dt * 10) * Math.sin(2 * Math.PI * 58 * dt);
+        left += ping + subPunch;
+        right += ping * 0.94 + subPunch;
+      } else if (cue.type === "shutter_snap" && dt >= 0 && dt < 0.14) {
+        const click1 = 0.35 * gain * Math.exp(-dt * 65) * hp;
+        const click2 = dt > 0.045 ? 0.32 * gain * Math.exp(-(dt - 0.045) * 68) * hp : 0;
+        left += click1 + click2;
+        right += (click1 + click2) * 0.85;
       }
     }
 

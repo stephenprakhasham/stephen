@@ -52,6 +52,8 @@ async function prepareModules() {
     "meta-social.ts",
     "youtube-social.ts",
     "video-skills.ts",
+    "video-timeline.ts",
+    "timeline-validator.ts",
     "social-reels.ts",
     "rtdb.ts",
     "audio-mixer.ts",
@@ -69,11 +71,11 @@ async function prepareModules() {
     const source = await fs.readFile(path.join(SRC_LIB, file), "utf8");
     const rewritten = source
       .replace(
-        /from\s+"@\/lib\/(whatsapp-[a-z]+|data|mobiles|rtdb|audio-mixer|cloudinary|meta-social|meta-capi|youtube-social|voice-[a-z]+|web-voice-demo|video-skills|social-reels)"/g,
+        /from\s+"@\/lib\/(whatsapp-[a-z]+|data|mobiles|rtdb|audio-mixer|cloudinary|meta-social|meta-capi|youtube-social|voice-[a-z]+|web-voice-demo|video-skills|video-timeline|timeline-validator|social-reels)"/g,
         'from "./$1.ts"'
       )
       .replace(
-        /from\s+'@\/lib\/(whatsapp-[a-z]+|data|mobiles|rtdb|audio-mixer|cloudinary|meta-social|meta-capi|youtube-social|voice-[a-z]+|web-voice-demo|video-skills|social-reels)'/g,
+        /from\s+'@\/lib\/(whatsapp-[a-z]+|data|mobiles|rtdb|audio-mixer|cloudinary|meta-social|meta-capi|youtube-social|voice-[a-z]+|web-voice-demo|video-skills|video-timeline|timeline-validator|social-reels)'/g,
         "from './$1.ts'"
       );
     await fs.writeFile(path.join(MODULE_DIR, file), rewritten, "utf8");
@@ -2459,6 +2461,210 @@ async function runTests() {
       sentPayloads26[0]?.type === "template" &&
       sentPayloads26[0]?.template?.name === "yaga_vip_offer_reengage",
     JSON.stringify({ waRes26, sentPayloads26 })
+  );
+
+  // [27] V7.0 Commercial Timeline Director + Validator + Category FX Gates
+  console.log("\n[27] V7.0 AI Film Director Timeline & Quality Validator");
+  const skills27 = await import(pathToFileURL(path.join(MODULE_DIR, "video-skills.ts")).href);
+  const videoTimeline = await import(pathToFileURL(path.join(MODULE_DIR, "video-timeline.ts")).href);
+  const timelineValidator = await import(pathToFileURL(path.join(MODULE_DIR, "timeline-validator.ts")).href);
+
+  const jewelCand27 = {
+    id: "j27",
+    candidateKey: "hot_deals:product:j27",
+    kind: "product",
+    shop: "hot_deals",
+    title: "Traditional Matte Gold Bangles Set",
+    category: "Bangles",
+    price: 399,
+    mrp: 799,
+    imageUrl: "https://example.com/bangles.jpg",
+    linkUrl: "https://yagagroup.vercel.app/yaga-hot-deals",
+  };
+  const jewelSkill27 = skills27.selectVideoEditingSkill({
+    title: jewelCand27.title,
+    category: jewelCand27.category,
+    shop: jewelCand27.shop,
+    kind: jewelCand27.kind,
+    price: jewelCand27.price,
+    mrp: jewelCand27.mrp,
+  });
+  const jewelTl27 = videoTimeline.buildCommercialTimeline({
+    candidate: jewelCand27,
+    showcase: [jewelCand27],
+    skill: jewelSkill27,
+    theme: { id: "royal_gold", accent: "#f59e0b", highlight: "#fde047" },
+    layoutArch: "apple_takeover",
+    captionStyle: "editorial_luxe",
+    durationSec: 31,
+    voiceScript: "வணக்கம்! சூப்பர் தங்க வளையல் வெறும் ₹399 மட்டுமே. இப்போதே ஆர்டர் செய்யுங்க.",
+    voiceEnabled: true,
+    voiceDurationSec: 25,
+    productionMode: "hybrid_cinematic_pro",
+  });
+  // Inject deliberate violations to confirm validator catches and auto-repairs all of them
+  jewelTl27.scenes[2].transitionIn.techniqueId = jewelTl27.scenes[1].transitionIn.techniqueId;
+  jewelTl27.scenes[1].transitionIn.opacity = 0.95;
+  if (jewelTl27.scenes[1].transitionIn.techniqueId !== "white_flash") {
+    jewelTl27.scenes[0].transitionIn.techniqueId = "white_flash";
+    jewelTl27.scenes[0].transitionIn.opacity = 0.92;
+  }
+  jewelTl27.scenes[1].vfx.push({
+    techniqueId: "snow_particles",
+    startSec: 1.65,
+    durationSec: 4,
+    intensity: 0.7,
+    position: { x: 0.5, y: 0.5 },
+    scale: 1,
+    rotationDeg: 0,
+    opacity: 0.8,
+    easing: "linear",
+    blendMode: "screen",
+    layerPriority: 6,
+    preserveProduct: true,
+  });
+  jewelTl27.scenes[1].overlays.push({
+    slot: "lower_third",
+    text: "2 year warranty included",
+    graphicType: "lower_third",
+    boxPx: { x: 80, y: 270, w: 700, h: 90 },
+    layerPriority: 8,
+    startSec: 2,
+    durationSec: 3,
+  });
+
+  const valJewel27 = timelineValidator.validateCommercialTimeline(jewelTl27, jewelCand27);
+  const priceCue27 = valJewel27.timeline.audioPlan.cues.find((c) => c.type === "price_reveal_chime");
+  const hasNoSnow27 = valJewel27.timeline.scenes.every((s) =>
+    s.vfx.every((f) => f.techniqueId !== "snow_particles" && f.techniqueId !== "floating_gifts")
+  );
+  const hasGoldSparkles27 = valJewel27.timeline.scenes.some((s) =>
+    s.vfx.some((f) => f.techniqueId === "golden_sparkles")
+  );
+  const noConsecutiveRepeat27 = valJewel27.timeline.scenes.every(
+    (s, i, arr) => i === 0 || s.transitionIn.techniqueId !== arr[i - 1].transitionIn.techniqueId
+  );
+  const noFakeWarranty27 = valJewel27.timeline.scenes.every((s) =>
+    s.overlays.every((o) => !/warranty/i.test(o.text))
+  );
+
+  const xmasCand27 = {
+    ...jewelCand27,
+    id: "x27",
+    title: "Christmas LED Star Combo",
+    category: "Christmas",
+  };
+  const xmasTl27 = videoTimeline.buildCommercialTimeline({
+    candidate: xmasCand27,
+    showcase: [xmasCand27],
+    skill: jewelSkill27,
+    theme: { id: "crimson_luxe", accent: "#ef4444", highlight: "#fde047" },
+    layoutArch: "anamorphic_film",
+    captionStyle: "neon_impact",
+    durationSec: 31,
+    productionMode: "generative_film_studio",
+  });
+  const xmasHasSnow27 = xmasTl27.scenes.some((s) =>
+    s.vfx.some((f) => f.techniqueId === "snow_particles")
+  );
+
+  check(
+    "V7.0 Director + Validator enforces category FX gates, anti-repeat transitions, price sync & no invented warranties",
+    valJewel27.valid === true &&
+      valJewel27.timeline.directorPlan.colorGrade === "warm_kodak_gold" &&
+      hasGoldSparkles27 &&
+      hasNoSnow27 &&
+      noConsecutiveRepeat27 &&
+      noFakeWarranty27 &&
+      Boolean(priceCue27 && priceCue27.atSec > 5 && priceCue27.atSec < 26) &&
+      xmasHasSnow27 &&
+      valJewel27.fixesApplied.length >= 3,
+    JSON.stringify({
+      valid: valJewel27.valid,
+      grade: valJewel27.timeline.directorPlan.colorGrade,
+      hasGoldSparkles27,
+      hasNoSnow27,
+      noConsecutiveRepeat27,
+      noFakeWarranty27,
+      priceCue27,
+      xmasHasSnow27,
+      fixesApplied: valJewel27.fixesApplied,
+    })
+  );
+
+  // [28] V7.0 Price-Synced SFX Synthesizer + Video Provider Adapter Fallback
+  console.log("\n[28] V7.0 Event SFX Synthesis & Provider Adapter Safety");
+  const sfxMod = await import(pathToFileURL(path.resolve("reel-studio/sfx-synth.mjs")).href);
+  const sfxWav = sfxMod.buildCutSfxWavBuffer({
+    durationSec: 12,
+    cutTimesSec: [0, 1.65, 6.0],
+    audioCues: [{ atSec: 8.5, type: "price_reveal_chime", gain: 0.9 }, { atSec: 6.0, type: "shutter_snap", gain: 0.8 }],
+    skillId: "luxury_velvet",
+    sampleRate: 48000,
+  });
+  // Verify non-zero audio sample amplitude around t=8.55s (price_reveal_chime)
+  const sampleByteOffset = 44 + Math.floor(8.55 * 48000) * 4;
+  const priceAmp = Math.abs(sfxWav.readInt16LE(sampleByteOffset));
+
+  let providersTestedOk = false;
+  try {
+    const vpMod = await import(pathToFileURL(path.resolve("reel-studio/video-providers.mjs")).href);
+    const prevHfFlag = process.env.AI_VIDEO_ENABLE_FREE_HF;
+    const prevFalKey = process.env.FAL_KEY;
+    const prevVeoFlag = process.env.GEMINI_VEO_ENABLED;
+    process.env.AI_VIDEO_ENABLE_FREE_HF = "0";
+    delete process.env.FAL_KEY;
+    delete process.env.GEMINI_VEO_ENABLED;
+    const fallbackOut = await vpMod.generateAiShotClip({
+      refImageUrl: "https://example.com/a.jpg",
+      prompt: "test",
+      negativePrompt: "none",
+      durationSec: 4,
+      shotIdx: 1,
+      workDir: TMP_DIR,
+    });
+    const { createRequire } = await import("node:module");
+    const studioRequire = createRequire(path.resolve("reel-studio/package.json"));
+    const sharpMod = studioRequire("sharp");
+    const refPng = await sharpMod({
+      create: { width: 64, height: 64, channels: 3, background: { r: 240, g: 190, b: 40 } },
+    }).png().toBuffer();
+    const sameFramePath = path.join(TMP_DIR, "same.jpg");
+    await sharpMod(refPng).jpeg().toFile(sameFramePath);
+    const diffFramePath = path.join(TMP_DIR, "diff.jpg");
+    await sharpMod({
+      create: { width: 64, height: 64, channels: 3, background: { r: 10, g: 15, b: 230 } },
+    }).jpeg().toFile(diffFramePath);
+    const refUri = `data:image/png;base64,${refPng.toString("base64")}`;
+    const fidSame = await vpMod.verifyGeneratedClipFidelity({
+      refImageDataUri: refUri,
+      generatedFramePath: sameFramePath,
+      desiredRole: "reference_hero_motion",
+    });
+    const fidDiff = await vpMod.verifyGeneratedClipFidelity({
+      refImageDataUri: refUri,
+      generatedFramePath: diffFramePath,
+      desiredRole: "reference_hero_motion",
+    });
+    if (prevHfFlag !== undefined) process.env.AI_VIDEO_ENABLE_FREE_HF = prevHfFlag;
+    else delete process.env.AI_VIDEO_ENABLE_FREE_HF;
+    if (prevFalKey !== undefined) process.env.FAL_KEY = prevFalKey;
+    if (prevVeoFlag !== undefined) process.env.GEMINI_VEO_ENABLED = prevVeoFlag;
+
+    providersTestedOk =
+      fallbackOut.ok === false &&
+      fallbackOut.providerId === "deterministic_webgl" &&
+      fidSame.passed === true &&
+      fidSame.modeDecision === "ai_reference_video" &&
+      fidDiff.modeDecision === "ai_background_plus_cutout";
+  } catch (e) {
+    console.warn("Provider module check note:", e?.message || e);
+  }
+
+  check(
+    "SFX synthesizer emits price-reveal chime & video provider adapter cleanly enforces product fidelity gate",
+    sfxWav.subarray(0, 4).toString("ascii") === "RIFF" && priceAmp > 100 && providersTestedOk,
+    JSON.stringify({ wavBytes: sfxWav.length, priceAmp, providersTestedOk })
   );
 
   if (prevGem22 !== undefined) process.env.GEMINI_API_KEY = prevGem22;

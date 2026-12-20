@@ -59,6 +59,11 @@ import {
   type SelectedVideoSkill,
   type VideoEditingSkillId,
 } from "@/lib/video-skills";
+import {
+  buildCommercialTimeline,
+  type EditingTimelineDocument,
+} from "@/lib/video-timeline";
+import { validateCommercialTimeline } from "@/lib/timeline-validator";
 
 const SITE_ORIGIN = process.env.NEXT_PUBLIC_SITE_URL || "https://yagagroup.vercel.app";
 const STORE_PHONE = "+91 97876 08569";
@@ -82,6 +87,11 @@ export type ReelLayoutArchitecture =
   | "anamorphic_film"
   | "macro_hud_loupe"
   | "split_magazine";
+
+export type ReelProductionMode =
+  | "cinematic_standard"
+  | "hybrid_cinematic_pro"
+  | "generative_film_studio";
 
 export interface TimedCaptionSegment {
   startSec: number;
@@ -152,6 +162,7 @@ export interface ReelsSettings {
   voiceEnabled?: boolean;
   voiceName?: ReelVoiceName;
   useMotionStudioWorker?: boolean;
+  productionMode?: ReelProductionMode;
   updatedAt: number;
 }
 
@@ -332,6 +343,7 @@ export function defaultReelsSettings(): ReelsSettings {
     voiceEnabled: true,
     voiceName: "auto_alternate",
     useMotionStudioWorker: true,
+    productionMode: "hybrid_cinematic_pro",
     updatedAt: Date.now(),
   };
 }
@@ -401,6 +413,12 @@ export async function getReelsSettings(): Promise<ReelsSettings> {
     voiceEnabled: merged.voiceEnabled !== false,
     voiceName: merged.voiceName || "auto_alternate",
     useMotionStudioWorker: merged.useMotionStudioWorker !== false,
+    productionMode:
+      merged.productionMode === "cinematic_standard" ||
+      merged.productionMode === "hybrid_cinematic_pro" ||
+      merged.productionMode === "generative_film_studio"
+        ? merged.productionMode
+        : "hybrid_cinematic_pro",
   };
 }
 
@@ -546,6 +564,12 @@ export async function saveReelsSettings(
       patch.useMotionStudioWorker !== undefined
         ? Boolean(patch.useMotionStudioWorker)
         : current.useMotionStudioWorker !== false,
+    productionMode:
+      patch.productionMode === "cinematic_standard" ||
+      patch.productionMode === "hybrid_cinematic_pro" ||
+      patch.productionMode === "generative_film_studio"
+        ? patch.productionMode
+        : current.productionMode || "hybrid_cinematic_pro",
     updatedAt: Date.now(),
   };
 
@@ -2950,6 +2974,8 @@ export interface StudioRenderJob {
   customHookLine?: string;
   editOverrideId?: string;
   effectSeed?: number;
+  productionMode?: ReelProductionMode;
+  timeline?: EditingTimelineDocument;
 }
 
 const REEL_CAPTION_STYLES: ReelCaptionStyleId[] = [
@@ -3353,6 +3379,25 @@ export async function buildStudioRenderJob(
     fallbackBeats: captionBeats,
   });
 
+  const productionMode: ReelProductionMode = settings.productionMode || "hybrid_cinematic_pro";
+  const rawTimeline = buildCommercialTimeline({
+    candidate,
+    showcase,
+    skill,
+    theme,
+    layoutArch,
+    captionStyle,
+    durationSec,
+    voiceScript: voiceActuallyActive ? voiceSpokenText : "",
+    voiceEnabled: voiceActuallyActive,
+    voiceDurationSec: voiceMeasuredSec,
+    hasCustomVideo,
+    featureCallouts,
+    focalPoint,
+    productionMode,
+  });
+  const validatedTimeline = validateCommercialTimeline(rawTimeline, candidate);
+
   return {
     ok: true,
     job: {
@@ -3384,6 +3429,8 @@ export async function buildStudioRenderJob(
       customHookLine: editOverride?.customHookLine?.trim() || undefined,
       editOverrideId: editOverride?.id || undefined,
       effectSeed: Math.floor(Math.random() * 1_000_000),
+      productionMode,
+      timeline: validatedTimeline.timeline,
     },
   };
 }

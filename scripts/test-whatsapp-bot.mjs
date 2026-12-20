@@ -182,14 +182,16 @@ async function prepareModules() {
     "whatsapp-followup.ts",
     "audio-mixer.ts",
     "video-skills.ts",
+    "video-timeline.ts",
+    "timeline-validator.ts",
     "social-reels.ts",
   ];
 
   for (const file of files) {
     const source = await fs.readFile(path.join(SRC_LIB, file), "utf8");
     const rewritten = source
-      .replace(/from\s+"@\/lib\/(whatsapp-[a-z]+|data|mobiles|rtdb|voice-[a-z]+|audio-mixer|cloudinary|meta-social|meta-capi|youtube-social|video-skills|social-reels)"/g, 'from "./$1.ts"')
-      .replace(/from\s+'@\/lib\/(whatsapp-[a-z]+|data|mobiles|rtdb|voice-[a-z]+|audio-mixer|cloudinary|meta-social|meta-capi|youtube-social|video-skills|social-reels)'/g, "from './$1.ts'");
+      .replace(/from\s+"@\/lib\/(whatsapp-[a-z]+|data|mobiles|rtdb|voice-[a-z]+|audio-mixer|cloudinary|meta-social|meta-capi|youtube-social|video-skills|video-timeline|timeline-validator|social-reels)"/g, 'from "./$1.ts"')
+      .replace(/from\s+'@\/lib\/(whatsapp-[a-z]+|data|mobiles|rtdb|voice-[a-z]+|audio-mixer|cloudinary|meta-social|meta-capi|youtube-social|video-skills|video-timeline|timeline-validator|social-reels)'/g, "from './$1.ts'");
     await fs.writeFile(path.join(MODULE_DIR, file), rewritten, "utf8");
   }
 

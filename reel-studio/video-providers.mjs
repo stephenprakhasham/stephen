@@ -1,0 +1,328 @@
+/**
+ * Modular Hybrid AI Video Generation Adapters & Product Fidelity Gate (V7.0)
+ *
+ * Provider priority order (no hardcoded vendor lock-in):
+ *   1. fal_i2v           — When FAL_KEY is set (fast serverless Wan / LTX I2V)
+ *   2. gemini_omni_veo   — When GEMINI_VEO_ENABLED=true + GEMINI_API_KEY
+ *   3. hf_zero_gpu_i2v   — Free Hugging Face ZeroGPU Gradio API (Wan 2.1 / LTX-Video)
+ *   4. deterministic_webgl — Zero-wait fallback to WebGL2 + Three.js + GSAP engine
+ */
+
+import fs from "node:fs/promises";
+import path from "node:path";
+import sharp from "sharp";
+
+function decodeDataUri(dataUrl) {
+  const m = String(dataUrl || "").match(/^data:([^;]+);base64,(.+)$/);
+  return m ? Buffer.from(m[2], "base64") : null;
+}
+
+async function fetchImageBytes(urlOrDataUri) {
+  const rawBuf = decodeDataUri(urlOrDataUri);
+  if (rawBuf) return rawBuf;
+  const res = await fetch(urlOrDataUri, { signal: AbortSignal.timeout(15000) });
+  if (!res.ok) throw new Error(`Reference image fetch failed (${res.status})`);
+  return Buffer.from(await res.arrayBuffer());
+}
+
+/**
+ * Adapter 1: fal.ai serverless Image-to-Video (when FAL_KEY env is configured).
+ */
+async function generateWithFal({ refImageUrl, prompt, negativePrompt, durationSec, workDir, shotIdx }) {
+  const falKey = process.env.FAL_KEY?.trim();
+  if (!falKey) return { ok: false, skipped: true, reason: "FAL_KEY not configured" };
+
+  const modelId = process.env.FAL_I2V_MODEL?.trim() || "fal-ai/wan/v2.1/1.3b/image-to-video";
+  try {
+    const subRes = await fetch(`https://queue.fal.run/${modelId}`, {
+      method: "POST",
+      headers: {
+        Authorization: `Key ${falKey}`,
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify({
+        image_url: refImageUrl,
+        prompt,
+        negative_prompt: negativePrompt,
+        aspect_ratio: "9:16",
+        num_frames: Math.min(81, Math.max(49, Math.round((durationSec || 4) * 16))),
+      }),
+      signal: AbortSignal.timeout(15000),
+    });
+    if (!subRes.ok) {
+      return { ok: false, providerId: "fal_i2v", reason: `fal enqueue ${subRes.status}` };
+    }
+    const sub = await subRes.json();
+    const statusUrl = sub.status_url;
+    const responseUrl = sub.response_url;
+    if (!statusUrl || !responseUrl) {
+      return { ok: false, providerId: "fal_i2v", reason: "fal missing status_url" };
+    }
+
+    for (let attempt = 0; attempt < 24; attempt++) {
+      await new Promise((r) => setTimeout(r, 3500));
+      const st = await (
+        await fetch(statusUrl, {
+          headers: { Authorization: `Key ${falKey}` },
+          signal: AbortSignal.timeout(10000),
+        })
+      ).json();
+      if (st.status === "COMPLETED") {
+        const out = await (
+          await fetch(responseUrl, {
+            headers: { Authorization: `Key ${falKey}` },
+            signal: AbortSignal.timeout(15000),
+          })
+        ).json();
+        const videoUrl = out?.video?.url || out?.data?.video?.url;
+        if (!videoUrl) break;
+        const mp4Res = await fetch(videoUrl, { signal: AbortSignal.timeout(25000) });
+        if (!mp4Res.ok) break;
+        const outPath = path.join(workDir, `ai_shot_${shotIdx}_fal.mp4`);
+        await fs.writeFile(outPath, Buffer.from(await mp4Res.arrayBuffer()));
+        return { ok: true, providerId: "fal_i2v", localMp4Path: outPath };
+      }
+      if (st.status === "FAILED") {
+        return { ok: false, providerId: "fal_i2v", reason: st.error || "fal job failed" };
+      }
+    }
+    return { ok: false, providerId: "fal_i2v", reason: "fal job timed out" };
+  } catch (err) {
+    return { ok: false, providerId: "fal_i2v", reason: err?.message || "fal exception" };
+  }
+}
+
+/**
+ * Adapter 2: Google Gemini Omni / Veo I2V (when billing project & GEMINI_VEO_ENABLED=true).
+ */
+async function generateWithGeminiVeo({ refImageUrl, prompt, durationSec, workDir, shotIdx }) {
+  const enabled = /^(1|true|yes)$/i.test(process.env.GEMINI_VEO_ENABLED || "");
+  const apiKey = process.env.GEMINI_API_KEY?.trim();
+  if (!enabled || !apiKey) {
+    return { ok: false, skipped: true, reason: "GEMINI_VEO_ENABLED not set" };
+  }
+  const model = process.env.GEMINI_VEO_MODEL?.trim() || "veo-2.0-generate-001";
+  try {
+    const imgBuf = await fetchImageBytes(refImageUrl);
+    const res = await fetch(
+      `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:predictLongRunning?key=${encodeURIComponent(apiKey)}`,
+      {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          instances: [
+            {
+              prompt,
+              image: {
+                bytesBase64Encoded: imgBuf.toString("base64"),
+                mimeType: "image/jpeg",
+              },
+            },
+          ],
+          parameters: {
+            aspectRatio: "9:16",
+            durationSeconds: Math.min(8, Math.max(4, Math.round(durationSec || 5))),
+            personGeneration: "dont_allow",
+          },
+        }),
+        signal: AbortSignal.timeout(20000),
+      }
+    );
+    if (!res.ok) {
+      return { ok: false, providerId: "gemini_omni_veo", reason: `Veo HTTP ${res.status}` };
+    }
+    const op = await res.json();
+    const opName = op.name;
+    if (!opName) return { ok: false, providerId: "gemini_omni_veo", reason: "Missing operation name" };
+
+    for (let attempt = 0; attempt < 24; attempt++) {
+      await new Promise((r) => setTimeout(r, 4000));
+      const poll = await (
+        await fetch(`https://generativelanguage.googleapis.com/v1beta/${opName}?key=${encodeURIComponent(apiKey)}`, {
+          signal: AbortSignal.timeout(10000),
+        })
+      ).json();
+      if (poll.done) {
+        const uri =
+          poll?.response?.generateVideoResponse?.generatedSamples?.[0]?.video?.uri ||
+          poll?.response?.generatedVideos?.[0]?.video?.uri;
+        if (!uri) return { ok: false, providerId: "gemini_omni_veo", reason: "Veo done without video URI" };
+        const dl = await fetch(`${uri}${uri.includes("?") ? "&" : "?"}key=${encodeURIComponent(apiKey)}`, {
+          signal: AbortSignal.timeout(25000),
+        });
+        if (!dl.ok) return { ok: false, providerId: "gemini_omni_veo", reason: `Veo download ${dl.status}` };
+        const outPath = path.join(workDir, `ai_shot_${shotIdx}_veo.mp4`);
+        await fs.writeFile(outPath, Buffer.from(await dl.arrayBuffer()));
+        return { ok: true, providerId: "gemini_omni_veo", localMp4Path: outPath };
+      }
+    }
+    return { ok: false, providerId: "gemini_omni_veo", reason: "Veo polling timed out" };
+  } catch (err) {
+    return { ok: false, providerId: "gemini_omni_veo", reason: err?.message || "Veo exception" };
+  }
+}
+
+/**
+ * Adapter 3: Free Hugging Face Spaces ZeroGPU Gradio I2V Client (Wan 2.1 / LTX-Video).
+ * Gracefully aborts on busy ZeroGPU queues so scheduled 6AM/4PM renders never block.
+ */
+async function generateWithHfZeroGpu({ refImageUrl, prompt, negativePrompt, workDir, shotIdx }) {
+  if (process.env.AI_VIDEO_ENABLE_FREE_HF === "0") {
+    return { ok: false, skipped: true, reason: "Free HF I2V disabled by AI_VIDEO_ENABLE_FREE_HF=0" };
+  }
+  const spaceBase = (
+    process.env.HF_I2V_SPACE_URL?.trim() || "https://lightricks-ltx-video-distilled.hf.space"
+  ).replace(/\/$/, "");
+  const hfToken = process.env.HF_TOKEN?.trim();
+  const authHeaders = hfToken ? { Authorization: `Bearer ${hfToken}` } : {};
+
+  try {
+    // Prepare resized portrait JPEG (512x896) for quick ZeroGPU upload
+    const srcBuf = await fetchImageBytes(refImageUrl);
+    const resizedBuf = await sharp(srcBuf)
+      .resize(512, 896, { fit: "cover" })
+      .jpeg({ quality: 88 })
+      .toBuffer();
+
+    const uploadForm = new FormData();
+    uploadForm.append("files", new Blob([resizedBuf], { type: "image/jpeg" }), "ref.jpg");
+    const upRes = await fetch(`${spaceBase}/gradio_api/upload`, {
+      method: "POST",
+      headers: authHeaders,
+      body: uploadForm,
+      signal: AbortSignal.timeout(12000),
+    });
+    if (!upRes.ok) {
+      return { ok: false, providerId: "hf_zero_gpu_i2v", reason: `HF space upload HTTP ${upRes.status}` };
+    }
+    const uploadedPaths = await upRes.json();
+    const remotePath = Array.isArray(uploadedPaths) ? uploadedPaths[0] : null;
+    if (!remotePath) {
+      return { ok: false, providerId: "hf_zero_gpu_i2v", reason: "HF upload returned empty file path" };
+    }
+
+    const callRes = await fetch(`${spaceBase}/gradio_api/call/image_to_video`, {
+      method: "POST",
+      headers: { ...authHeaders, "Content-Type": "application/json" },
+      body: JSON.stringify({
+        data: [
+          prompt,
+          negativePrompt,
+          { path: remotePath, meta: { _type: "gradio.FileData" } },
+          512,
+          896,
+          65,
+          3.0,
+          42,
+        ],
+      }),
+      signal: AbortSignal.timeout(12000),
+    });
+    if (!callRes.ok) {
+      return { ok: false, providerId: "hf_zero_gpu_i2v", reason: `HF call HTTP ${callRes.status}` };
+    }
+    const { event_id: eventId } = await callRes.json();
+    if (!eventId) {
+      return { ok: false, providerId: "hf_zero_gpu_i2v", reason: "HF call missing event_id" };
+    }
+
+    const sseRes = await fetch(`${spaceBase}/gradio_api/call/image_to_video/${encodeURIComponent(eventId)}`, {
+      headers: authHeaders,
+      signal: AbortSignal.timeout(65000),
+    });
+    if (!sseRes.ok) {
+      return { ok: false, providerId: "hf_zero_gpu_i2v", reason: `HF SSE HTTP ${sseRes.status}` };
+    }
+    const sseText = await sseRes.text();
+    const completeMatch = sseText.match(/event:\s*complete\s*\r?\ndata:\s*(.+)/);
+    if (!completeMatch) {
+      return { ok: false, providerId: "hf_zero_gpu_i2v", reason: "HF ZeroGPU queue did not complete within 65s" };
+    }
+    const payload = JSON.parse(completeMatch[1]);
+    const fileObj = Array.isArray(payload) ? payload.find((x) => x && (x.url || x.video?.url)) : null;
+    const vidUrl = fileObj?.video?.url || fileObj?.url;
+    if (!vidUrl) {
+      return { ok: false, providerId: "hf_zero_gpu_i2v", reason: "HF complete event had no video URL" };
+    }
+    const vidDl = await fetch(vidUrl, { headers: authHeaders, signal: AbortSignal.timeout(20000) });
+    if (!vidDl.ok) {
+      return { ok: false, providerId: "hf_zero_gpu_i2v", reason: `HF video download ${vidDl.status}` };
+    }
+    const outPath = path.join(workDir, `ai_shot_${shotIdx}_hf.mp4`);
+    await fs.writeFile(outPath, Buffer.from(await vidDl.arrayBuffer()));
+    return { ok: true, providerId: "hf_zero_gpu_i2v", localMp4Path: outPath };
+  } catch (err) {
+    return { ok: false, providerId: "hf_zero_gpu_i2v", reason: err?.message || "HF I2V timeout/error" };
+  }
+}
+
+export const VIDEO_GENERATION_ADAPTERS = [
+  { id: "fal_i2v", run: generateWithFal },
+  { id: "gemini_omni_veo", run: generateWithGeminiVeo },
+  { id: "hf_zero_gpu_i2v", run: generateWithHfZeroGpu },
+];
+
+/**
+ * Generates an AI video clip using the highest-priority configured adapter,
+ * returning cleanly with fallback notice if no remote GPU completes in time.
+ */
+export async function generateAiShotClip(opts) {
+  const attempts = [];
+  for (const adapter of VIDEO_GENERATION_ADAPTERS) {
+    const res = await adapter.run(opts);
+    attempts.push({ id: adapter.id, ok: res.ok, skipped: Boolean(res.skipped), reason: res.reason });
+    if (res.ok && res.localMp4Path) {
+      return { ...res, attempts };
+    }
+  }
+  return {
+    ok: false,
+    providerId: "deterministic_webgl",
+    reason: attempts.map((a) => `${a.id}:${a.reason}`).join("; "),
+    attempts,
+  };
+}
+
+/**
+ * Visual Product Fidelity Checker (Section 4 & 10):
+ * Compares the generated AI video frame against the original reference image to detect
+ * color shift or morphed geometry; routes failed clips to Hybrid Cutout compositing.
+ */
+export async function verifyGeneratedClipFidelity({
+  refImageDataUri,
+  generatedFramePath,
+  desiredRole = "background_environment",
+}) {
+  try {
+    const refBuf = await fetchImageBytes(refImageDataUri);
+    const genBuf = await fs.readFile(generatedFramePath);
+
+    // Compute 12x12 RGB perceptual distance on center crop
+    const normOpts = { width: 12, height: 12, fit: "cover" };
+    const [refRaw, genRaw] = await Promise.all([
+      sharp(refBuf).removeAlpha().resize(12, 12, normOpts).raw().toBuffer(),
+      sharp(genBuf).removeAlpha().resize(12, 12, normOpts).raw().toBuffer(),
+    ]);
+
+    let sumAbsDiff = 0;
+    const len = Math.min(refRaw.length, genRaw.length);
+    for (let i = 0; i < len; i++) {
+      sumAbsDiff += Math.abs(refRaw[i] - genRaw[i]);
+    }
+    const similarityScore = Number(Math.max(0, 1 - sumAbsDiff / (Math.max(1, len) * 255)).toFixed(3));
+    const passesHeroDirect = similarityScore >= 0.72 && desiredRole === "reference_hero_motion";
+
+    return {
+      passed: similarityScore >= 0.45,
+      similarityScore,
+      modeDecision: passesHeroDirect ? "ai_reference_video" : "ai_background_plus_cutout",
+    };
+  } catch (err) {
+    return {
+      passed: false,
+      similarityScore: 0,
+      modeDecision: "ai_background_plus_cutout",
+      reason: err?.message || "fidelity check skipped",
+    };
+  }
+}

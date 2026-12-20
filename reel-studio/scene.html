@@ -59,7 +59,7 @@
     mask-image: radial-gradient(ellipse 68% 72% at 50% 50%, #000 35%, transparent 100%);
     -webkit-mask-image: radial-gradient(ellipse 68% 72% at 50% 50%, #000 35%, transparent 100%);
   }
-  #heroGlCanvas, #heroFallbackCanvas { z-index: 3; }
+  #heroGlCanvas, #heroFallbackCanvas { z-index: 4; }
   #sceneFeaturePill {
     position: absolute;
     left: 44px;
@@ -81,7 +81,7 @@
   #videoStageWrap {
     position: absolute;
     inset: 0;
-    z-index: 3;
+    z-index: 2;
     display: none;
     align-items: center;
     justify-content: center;
@@ -587,6 +587,54 @@
     color: rgba(253, 224, 71, 0.85);
     text-transform: uppercase;
   }
+  #darkPulseOverlay {
+    position: absolute;
+    inset: 0;
+    z-index: 24;
+    background: #030207;
+    opacity: 0;
+    pointer-events: none;
+  }
+  #lightSweepOverlay {
+    position: absolute;
+    top: -15%;
+    left: -120%;
+    width: 65%;
+    height: 130%;
+    z-index: 24;
+    background: linear-gradient(105deg, transparent 0%, rgba(255, 250, 230, 0.55) 48%, rgba(253, 224, 71, 0.35) 56%, transparent 100%);
+    filter: blur(22px);
+    transform: skewX(-18deg);
+    opacity: 0;
+    pointer-events: none;
+    mix-blend-mode: screen;
+  }
+  #lowerThirdBar {
+    position: absolute;
+    left: 52px;
+    top: 1368px;
+    padding: 10px 22px;
+    border-radius: 14px;
+    background: linear-gradient(120deg, rgba(10, 9, 20, 0.88), rgba(24, 18, 38, 0.86));
+    border-left: 5px solid var(--highlight, #fde047);
+    border-top: 1px solid rgba(255, 255, 255, 0.16);
+    box-shadow: 0 12px 30px rgba(0, 0, 0, 0.48);
+    font-size: 19px;
+    font-weight: 800;
+    letter-spacing: 1.4px;
+    color: #fff8e7;
+    text-transform: uppercase;
+    z-index: 10;
+    opacity: 0;
+    pointer-events: none;
+  }
+  .titleGold {
+    background: linear-gradient(135deg, #fffbe6 0%, #fde047 36%, #f59e0b 68%, #fff6c5 100%);
+    -webkit-background-clip: text;
+    background-clip: text;
+    color: transparent !important;
+    filter: drop-shadow(0 6px 22px rgba(245, 158, 11, 0.35));
+  }
   #flashOverlay {
     position: absolute;
     inset: 0;
@@ -609,6 +657,8 @@
   <canvas id="fgBokehCanvas" class="fullLayer" width="1080" height="1920"></canvas>
   <div id="filmVignette"></div>
   <div id="anamorphicFlare"></div>
+  <div id="darkPulseOverlay"></div>
+  <div id="lightSweepOverlay"></div>
   <div id="cineBarTop" class="cineBar"></div>
   <div id="cineBarBot" class="cineBar"></div>
 
@@ -643,6 +693,7 @@
 
     <div id="sceneFeaturePill">PRO STUDIO CURATION</div>
     <div id="offerBurstBadge">FLASH DEAL</div>
+    <div id="lowerThirdBar">PREMIUM QUALITY · DIRECT OFFER</div>
     <div id="visionCalloutLayer">
       <div id="visionCallout0" class="visionCalloutPill"><span class="visionCalloutDot"></span><span id="visionCalloutTxt0">STUDIO QUALITY</span></div>
       <div id="visionCallout1" class="visionCalloutPill"><span class="visionCalloutDot"></span><span id="visionCalloutTxt1">DIRECT OFFER</span></div>
@@ -975,6 +1026,12 @@
       uniform vec3 uAccentColor;
       uniform vec3 uHighlightColor;
       uniform float uTime;
+      uniform float uRadialBlur;   // V7.0 radial zoom blur intensity (0..1)
+      uniform float uWhipBlur;     // V7.0 horizontal whip-pan smear (-1..1)
+      uniform float uMaskIris;     // V7.0 radial iris mask radius (1.0=open, 0..1 reveal)
+      uniform float uHalation;     // V7.0 Kodak highlight halation glow (0..1)
+      uniform float uFilmGrain;    // V7.0 subtle 16mm cinema film grain (0..1)
+      uniform float uColorGrade;   // 0=clean, 1=kodakGold, 2=tealOrange, 3=cyberEmerald, 4=crimson
 
       vec2 computeLocalUv(vec2 px) {
         return (px - uRect.xy) / max(uRect.zw, vec2(1.0));
@@ -998,6 +1055,23 @@
       vec4 sampleCrispOrBlur(vec2 uv) {
         if (uv.x < 0.0 || uv.x > 1.0 || uv.y < 0.0 || uv.y > 1.0) return vec4(0.0);
         vec2 duv = parallaxUv(uv);
+        if (abs(uWhipBlur) > 0.02) {
+          vec4 wacc = vec4(0.0);
+          for (int i = -3; i <= 3; i++) {
+            float fi = float(i) / 3.0;
+            wacc += texture(uColorTex, clamp(duv + vec2(fi * uWhipBlur * 0.042, 0.0), 0.0, 1.0));
+          }
+          return wacc / 7.0;
+        }
+        if (uRadialBlur > 0.02) {
+          vec2 dir = duv - uMacroFocus;
+          vec4 racc = vec4(0.0);
+          for (int i = 0; i < 8; i++) {
+            float k = 1.0 - float(i) * (uRadialBlur * 0.014);
+            racc += texture(uColorTex, clamp(uMacroFocus + dir * k, 0.0, 1.0));
+          }
+          return racc / 8.0;
+        }
         if (uBlur < 0.015) {
           if (uChromatic > 0.01) {
             float sh = uChromatic * 0.008;
@@ -1067,15 +1141,38 @@
         float diff = 0.90 + 0.20 * max(dot(N, L), 0.0);
         float spec = pow(max(dot(N, H), 0.0), 22.0) * 0.34;
 
-        // Sweeping studio rim sheen + silhouette backlight
+        // Sweeping studio rim sheen + silhouette backlight + halation highlight bloom
         float rimBand = smoothstep(0.05, 0.50, col.a) * (1.0 - smoothstep(0.55, 0.96, col.a));
         float sweep = exp(-pow((duv.x * 1.1 - 0.55 - sin(uTime * 0.95) * 0.65) * 3.5, 2.0)) * 0.22;
 
         vec3 rgb = col.rgb * diff;
         rgb += vec3(1.0, 0.97, 0.90) * (spec + sweep * 0.65);
         rgb += mix(uAccentColor, uHighlightColor, 0.55) * rimBand * 0.72 * uHasCutout;
-        // Cinema tone curve (subtle contrast pop)
+
+        // Protect true cutout product hues while applying subtle cinema color curves to shadows/highlights
+        float luma = dot(rgb, vec3(0.299, 0.587, 0.114));
+        float hal = smoothstep(0.72, 1.0, luma) * uHalation;
+        rgb += vec3(1.0, 0.62, 0.28) * hal * 0.28;
+        if (uColorGrade > 0.5 && uColorGrade < 1.5) {
+          // Warm Kodak gold highlights while protecting product mids
+          rgb += vec3(0.03, 0.015, -0.02) * (1.0 - uHasCutout * 0.6);
+        } else if (uColorGrade >= 1.5 && uColorGrade < 2.5) {
+          // IMAX Teal-Orange split tone
+          vec3 shTint = vec3(-0.02, 0.01, 0.035) * (1.0 - smoothstep(0.0, 0.5, luma));
+          vec3 hiTint = vec3(0.03, 0.01, -0.015) * smoothstep(0.5, 1.0, luma);
+          rgb += (shTint + hiTint) * (1.0 - uHasCutout * 0.55);
+        }
+
+        // Cinema tone curve + subtle 16mm grain
         rgb = clamp((rgb - 0.02) * 1.06, 0.0, 1.0);
+        if (uFilmGrain > 0.005) {
+          float gNoise = fract(sin(dot(px + vec2(uTime * 19.3, uTime * 7.1), vec2(12.9898, 78.233))) * 43758.5453) - 0.5;
+          rgb = clamp(rgb + gNoise * uFilmGrain * 0.14, 0.0, 1.0);
+        }
+        if (uMaskIris < 0.995) {
+          float dist = length(local - vec2(0.5, 0.5)) * 1.42;
+          alpha *= 1.0 - smoothstep(max(0.0, uMaskIris - 0.12), uMaskIris + 0.02, dist);
+        }
 
         if (uMirrorPass > 0.5) {
           float fadeDown = clamp(1.0 - (px.y - 1355.0) / 360.0, 0.0, 1.0);
@@ -1128,7 +1225,8 @@
     const uNames = [
       "uColorTex", "uDepthTex", "uCanvasSize", "uRect", "uPanTransform", "uOrbit", "uMacroFocus",
       "uZoom", "uBlur", "uChromatic", "uOpacity", "uHasCutout", "uMirrorPass",
-      "uLightDir", "uAccentColor", "uHighlightColor", "uTime"
+      "uLightDir", "uAccentColor", "uHighlightColor", "uTime",
+      "uRadialBlur", "uWhipBlur", "uMaskIris", "uHalation", "uFilmGrain", "uColorGrade"
     ];
     for (const n of uNames) GL_UNIFORMS[n] = gl.getUniformLocation(prog, n);
     return true;
@@ -1199,6 +1297,7 @@
     const {
       t, opacity = 1, orbitX = 0, orbitY = 0, zoom = 1.0,
       macroX = 0.5, macroY = 0.48, blur = 0, chromatic = 0,
+      radialBlur = 0, whipBlur = 0, maskIris = 1.0, halation = 0.2, filmGrain = 0.05, colorGrade = 0,
       shiftX = 0, shiftY = 0, scaleMul = 1.0, drawMirror = true,
       accentRgb, highlightRgb,
     } = opts;
@@ -1256,6 +1355,12 @@
       gl.uniform4f(GL_UNIFORMS.uRect, glRect[0], glRect[1], glRect[2], glRect[3]);
       gl.uniform1f(GL_UNIFORMS.uBlur, blur);
       gl.uniform1f(GL_UNIFORMS.uChromatic, chromatic);
+      gl.uniform1f(GL_UNIFORMS.uRadialBlur, radialBlur);
+      gl.uniform1f(GL_UNIFORMS.uWhipBlur, whipBlur);
+      gl.uniform1f(GL_UNIFORMS.uMaskIris, maskIris);
+      gl.uniform1f(GL_UNIFORMS.uHalation, halation);
+      gl.uniform1f(GL_UNIFORMS.uFilmGrain, filmGrain);
+      gl.uniform1f(GL_UNIFORMS.uColorGrade, colorGrade);
       gl.uniform1f(GL_UNIFORMS.uMirrorPass, 0.0);
       gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
       gl.disable(gl.SCISSOR_TEST);
@@ -1419,10 +1524,18 @@
     ctx.restore();
   }
 
-  function renderForegroundBokeh(t, highlight, accent, flareIntensity) {
+  function renderForegroundBokeh(t, highlight, accent, flareIntensity, vfxList = [], suppressParticles = false) {
     const ctx = document.getElementById("fgBokehCanvas").getContext("2d");
     ctx.clearRect(0, 0, W, H);
-    if (BOKEH_SPRITE) {
+    const hasFx = (id) => Array.isArray(vfxList) && vfxList.some((v) => v && v.techniqueId === id);
+    const wantSparkles = hasFx("golden_sparkles");
+    const wantSnow = hasFx("snow_particles");
+    const wantGifts = hasFx("floating_gifts");
+    const lightLeakFx = Array.isArray(vfxList)
+      ? vfxList.find((v) => v && String(v.techniqueId || "").startsWith("light_leak_"))
+      : null;
+
+    if (BOKEH_SPRITE && !suppressParticles) {
       for (const orb of BOKEH_ORBS) {
         const px = ((orb.x + orb.vx * t) % (W + 240) + (W + 240)) % (W + 240) - 120;
         const py = ((orb.y + orb.vy * t) % (H + 240) + (H + 240)) % (H + 240) - 120;
@@ -1432,14 +1545,62 @@
       }
     }
     ctx.globalAlpha = 1;
-    for (const d of DUST_PARTICLES) {
-      const px = ((d.x + Math.sin(t * 0.7 + d.phase) * 32 + d.vx * t) % W + W) % W;
-      const py = ((d.y + d.vy * t) % H + H) % H;
-      ctx.globalAlpha = d.alpha * (0.55 + 0.45 * Math.sin(t * 2.2 + d.phase));
-      ctx.fillStyle = "#fff8dc";
-      ctx.beginPath();
-      ctx.arc(px, py, d.r, 0, Math.PI * 2);
-      ctx.fill();
+    if (!suppressParticles) {
+      for (let i = 0; i < DUST_PARTICLES.length; i++) {
+        const d = DUST_PARTICLES[i];
+        const px = ((d.x + Math.sin(t * 0.7 + d.phase) * (wantSnow ? 48 : 32) + d.vx * t) % W + W) % W;
+        const vyScale = wantSnow ? 1.85 : 1.0;
+        const py = ((d.y + (wantSnow ? Math.abs(d.vy) + 38 : d.vy) * vyScale * t) % H + H) % H;
+        const twinkle = 0.55 + 0.45 * Math.sin(t * (wantSparkles ? 4.4 : 2.2) + d.phase);
+        ctx.globalAlpha = d.alpha * twinkle * (wantSnow || wantSparkles ? 1.35 : 1.0);
+        if (wantSparkles && i % 3 === 0) {
+          // 4-point twinkling star flare for luxury jewellery
+          const arm = (d.r + 3.2) * (1.2 + 0.5 * Math.sin(t * 5.2 + d.phase));
+          ctx.strokeStyle = "#fde047";
+          ctx.lineWidth = 1.8;
+          ctx.beginPath();
+          ctx.moveTo(px - arm, py); ctx.lineTo(px + arm, py);
+          ctx.moveTo(px, py - arm); ctx.lineTo(px, py + arm);
+          ctx.stroke();
+        } else {
+          ctx.fillStyle = wantSnow ? "#f8fafc" : "#fff8dc";
+          ctx.beginPath();
+          ctx.arc(px, py, wantSnow ? d.r * 1.45 : d.r, 0, Math.PI * 2);
+          ctx.fill();
+        }
+      }
+    }
+    if (wantGifts && !suppressParticles) {
+      ctx.save();
+      for (let g = 0; g < 5; g++) {
+        const gx = ((180 + g * 210 + Math.sin(t * 0.65 + g) * 45) % W);
+        const gy = ((340 + g * 260 + ((t * 42 + g * 80) % 900)) % (H - 380));
+        ctx.globalAlpha = 0.24 + 0.14 * Math.sin(t * 2 + g);
+        ctx.strokeStyle = g % 2 === 0 ? highlight : accent;
+        ctx.lineWidth = 2;
+        ctx.strokeRect(gx - 12, gy - 12, 24, 24);
+        ctx.beginPath();
+        ctx.moveTo(gx - 12, gy); ctx.lineTo(gx + 12, gy);
+        ctx.moveTo(gx, gy - 12); ctx.lineTo(gx, gy + 12);
+        ctx.stroke();
+      }
+      ctx.restore();
+    }
+    if (lightLeakFx && lightLeakFx.intensity > 0.05) {
+      const lx = ((Math.sin(t * 0.62) * 0.42 + 0.5) * W);
+      const ly = 560 + Math.cos(t * 0.44) * 180;
+      const leakColor =
+        lightLeakFx.techniqueId === "light_leak_cyan"
+          ? "rgba(56, 189, 248, 0.24)"
+          : lightLeakFx.techniqueId === "light_leak_rgb"
+          ? "rgba(244, 114, 182, 0.22)"
+          : "rgba(251, 191, 36, 0.24)";
+      const lg = ctx.createRadialGradient(lx, ly, 20, lx, ly, 560);
+      lg.addColorStop(0, leakColor);
+      lg.addColorStop(1, "transparent");
+      ctx.globalAlpha = clamp(lightLeakFx.intensity);
+      ctx.fillStyle = lg;
+      ctx.fillRect(0, 0, W, H);
     }
     if (flareIntensity > 0.02 && WARM_GLOW_SPRITE) {
       ctx.globalAlpha = flareIntensity * 0.52;
@@ -1610,6 +1771,7 @@
   window.__INIT_STUDIO__ = function(job) {
     JOB = job;
     window.__CUSTOM_VIDEO_FRAMES__ = Array.isArray(job.customVideoFrameUrls) ? job.customVideoFrameUrls : [];
+    window.__AI_SHOT_CLIPS__ = Array.isArray(job.aiShotClips) ? job.aiShotClips : [];
     const capStyles = ["viral_pop", "glass_karaoke", "neon_impact", "editorial_luxe", "headline_card"];
     const capStyle = capStyles.includes(job.captionStyle)
       ? job.captionStyle
@@ -1627,6 +1789,11 @@
       stageEl.classList.add("cap-" + capStyle);
       stageEl.classList.add("arch-" + layoutArch);
     }
+    const titleElInit = document.getElementById("mainTitle");
+    if (titleElInit) {
+      const isGoldLook = job.timeline?.directorPlan?.colorGrade === "warm_kodak_gold";
+      titleElInit.classList.toggle("titleGold", Boolean(isGoldLook));
+    }
 
     const callouts = (Array.isArray(job.featureCallouts) && job.featureCallouts.length)
       ? job.featureCallouts
@@ -1638,10 +1805,13 @@
     const dur = Number(job.durationSec) || 31.5;
     const sk = job.skill || {};
     const th = job.theme || {};
-    BPM = (sk.id === "luxury_velvet" || sk.id === "wholesale_catalogue" || sk.id === "analog_luxury_halation") ? 112 : 122;
+    BPM = Number(job.timeline?.directorPlan?.bpm) ||
+      ((sk.id === "luxury_velvet" || sk.id === "wholesale_catalogue" || sk.id === "analog_luxury_halation") ? 114 : 124);
 
-    // Snap every visual scene cut & Whoosh SFX to musical downbeats matching BPM
-    CUT_TIMES = computeBeatCutTimes(dur, BPM);
+    // Prefer V7.0 Director timeline cuts when present, falling back cleanly to beat cadence
+    CUT_TIMES = (Array.isArray(job.timeline?.directorPlan?.cutTimesSec) && job.timeline.directorPlan.cutTimesSec.length >= 4)
+      ? job.timeline.directorPlan.cutTimesSec
+      : computeBeatCutTimes(dur, BPM);
 
     initThreeStage(th.accent || "#ff7900", th.highlight || "#fde047");
 
@@ -1890,8 +2060,20 @@
     const prevIdx = Math.max(0, activeIdx - 1);
     const prevItem = items[prevIdx] || hero;
 
-    // Hybrid custom AI video clip integration if uploaded by user
+    // Active V7.0 Timeline Scene + Transition + Optical & Camera Directives
+    const tlScenes = Array.isArray(JOB.timeline?.scenes) ? JOB.timeline.scenes : [];
+    const activeTlScene = tlScenes.find((s) => t >= s.startSec && t < s.endSec) || tlScenes[tlScenes.length - 1] || null;
+    const dirPlan = JOB.timeline?.directorPlan || {};
+    const optLook = dirPlan.opticalLook || {};
+    const colorGradeCode =
+      dirPlan.colorGrade === "warm_kodak_gold" ? 1 :
+      dirPlan.colorGrade === "teal_orange_imax" ? 2 :
+      dirPlan.colorGrade === "cyber_emerald" ? 3 :
+      dirPlan.colorGrade === "crimson_punch" ? 4 : 0;
+
     const vidClips = Array.isArray(window.__CUSTOM_VIDEO_FRAMES__) ? window.__CUSTOM_VIDEO_FRAMES__ : [];
+    const aiClips = Array.isArray(window.__AI_SHOT_CLIPS__) ? window.__AI_SHOT_CLIPS__ : [];
+    const activeAiClip = activeTlScene ? aiClips.find((c) => c.sceneIndex === activeTlScene.sceneIndex) : null;
     const vidWrap = document.getElementById("videoStageWrap");
     const vidImg = document.getElementById("videoStageImg");
     const glCanvas = document.getElementById("heroGlCanvas");
@@ -1901,28 +2083,70 @@
     const highlightRgb = hexToRgb01(th.highlight || "#fde047");
     const accentRgb = hexToRgb01(activeItem.dominantHex || th.accent || "#ff7900");
 
-    // Optical rack focus & transition easing on cut entry
-    const trWin = 0.42;
+    // Transition evaluation driven by activeTlScene.transitionIn
+    const trSpec = activeTlScene?.transitionIn || { techniqueId: "cross_dissolve", durationSec: 0.42, intensity: 0.65, opacity: 0.9 };
+    const trWin = Math.max(0.28, Number(trSpec.durationSec) || 0.42);
     const inTr = t >= 1.65 && dtCut < trWin;
     const trP = inTr ? easeOutQuart(dtCut / trWin) : 1.0;
-    const rackBlur = inTr ? (1.0 - trP) * 0.78 : (t < 2.2 ? (1.0 - clamp((t - 1.65) / 0.55)) * 0.85 : 0.0);
-    const chromatic = inTr ? (1.0 - trP) * 0.65 : 0.0;
+    const trId = trSpec.techniqueId || "cross_dissolve";
+
+    const apertureFactor = activeTlScene?.camera?.apertureF <= 1.6 ? 1.15 : 0.85;
+    const rackBlur = inTr
+      ? (1.0 - trP) * 0.78 * apertureFactor
+      : (t < 2.2 ? (1.0 - clamp((t - 1.65) / 0.55)) * 0.85 : (isMacroShot ? 0.0 : 0.0));
+    const chromatic = (inTr ? (1.0 - trP) * 0.65 : 0.0) + (optLook.chromaticAberration || 0) * 0.14;
+    const radialBlur = inTr && trId === "radial_zoom_blur" ? (1.0 - trP) * (trSpec.intensity || 0.85) : 0.0;
+    const whipDir = cutIdx % 2 === 0 ? 1 : -1;
+    const whipBlur = inTr && trId === "whip_pan_blur" ? (1.0 - trP) * whipDir * (trSpec.intensity || 0.9) : 0.0;
+    const maskIris = inTr && trId === "mask_iris_reveal" ? lerp(0.18, 1.05, trP) : 1.05;
     if (inTr) flareStrength = (1.0 - trP);
 
-    if (vidClips.length > 0 && t >= 1.65 && t < 23.5) {
-      vidWrap.style.display = "flex";
-      glCanvas.style.opacity = "0";
-      const clip = vidClips[cutIdx % vidClips.length];
-      const fIdx = Math.abs(Math.floor((cutIdx * 2.0 + dtCut) * 30)) % clip.length;
-      if (clip[fIdx] && vidImg.dataset.src !== clip[fIdx]) {
-        vidImg.src = clip[fIdx];
-        vidImg.dataset.src = clip[fIdx];
+    const darkPulseEl = document.getElementById("darkPulseOverlay");
+    if (darkPulseEl) {
+      darkPulseEl.style.opacity = inTr && trId === "dark_pulse" ? (Math.sin(trP * Math.PI) * 0.68).toFixed(3) : "0";
+    }
+    const sweepEl = document.getElementById("lightSweepOverlay");
+    if (sweepEl) {
+      if (inTr && trId === "light_sweep") {
+        sweepEl.style.opacity = (Math.sin(trP * Math.PI) * 0.88).toFixed(3);
+        sweepEl.style.left = `${Math.round(lerp(-70, 130, trP))}%`;
+      } else {
+        sweepEl.style.opacity = "0";
       }
-      renderStudioStage(t, activeItem, th, beatPulse, null);
+    }
+
+    const useFullVideo = (vidClips.length > 0 && t >= 1.65 && t < 23.5) ||
+      (activeAiClip && activeAiClip.modeDecision === "ai_reference_video" && activeAiClip.frameUrls?.length > 0);
+    const useHybridBgVideo = !useFullVideo && activeAiClip && activeAiClip.frameUrls?.length > 0;
+
+    if (useFullVideo || useHybridBgVideo) {
+      const clipFrames = useHybridBgVideo
+        ? activeAiClip.frameUrls
+        : (activeAiClip?.frameUrls || vidClips[cutIdx % vidClips.length]);
+      // Speed-ramp curve time remapping when configured in timeline camera
+      let frameProgress = u;
+      if (Array.isArray(activeTlScene?.camera?.speedCurve) && activeTlScene.camera.speedCurve.length >= 2) {
+        const sc = activeTlScene.camera.speedCurve;
+        const speedMul = u < 0.35 ? sc[0].rate : u < 0.72 ? sc[1].rate : sc[sc.length - 1].rate;
+        frameProgress = clamp(u * speedMul * 0.85);
+      }
+      const fIdx = Math.min(clipFrames.length - 1, Math.max(0, Math.floor(frameProgress * clipFrames.length)));
+      vidWrap.style.display = "flex";
+      vidWrap.style.zIndex = useHybridBgVideo ? "2" : "4";
+      glCanvas.style.opacity = useHybridBgVideo ? "1" : "0";
+      if (clipFrames[fIdx] && vidImg.dataset.src !== clipFrames[fIdx]) {
+        vidImg.src = clipFrames[fIdx];
+        vidImg.dataset.src = clipFrames[fIdx];
+      }
+      if (!useHybridBgVideo) {
+        renderStudioStage(t, activeItem, th, beatPulse, null);
+      }
     } else {
       vidWrap.style.display = "none";
       glCanvas.style.opacity = "1";
+    }
 
+    if (!useFullVideo) {
       // Clear WebGL frame before drawing active subject
       if (GL) {
         GL.disable(GL.SCISSOR_TEST);
@@ -1933,25 +2157,58 @@
         document.getElementById("heroFallbackCanvas").getContext("2d").clearRect(0, 0, W, H);
       }
 
-      // Compute smooth Google Flow-like 2.5D camera orbit, push-in & macro angle
+      // Virtual Cinema Camera evaluation wired from TimelineScene + VideoEditingSkill
+      const camSpec = activeTlScene?.camera || {};
+      const camMotion = camSpec.primaryMotion || (JOB.skill && JOB.skill.cameraMotion) || "dolly_in";
+      const shakeAmp = Number(camSpec.shakeStrength ?? JOB.skill?.shakeStrength ?? 0.25);
+      const breathZoom = Math.sin(t * 2.1) * Number(camSpec.lensBreathing ?? 0.015);
+      const microShakeX = Math.sin(t * 17.3) * shakeAmp * (inTr ? 16 : 4.5);
+      const microShakeY = Math.cos(t * 13.7) * shakeAmp * (inTr ? 14 : 3.8);
+
       const dir = cutIdx % 2 === 0 ? 1 : -1;
-      const orbitX = isMacroShot ? dir * lerp(-0.85, 0.85, easeInOut(u)) : Math.sin(t * 0.72) * 0.72;
-      const orbitY = isMacroShot ? Math.cos(t * 0.65) * 0.35 : Math.cos(t * 0.55) * 0.32;
+      const easedU = easeInOut(u);
+      const orbitX =
+        camMotion === "orbit_arc" || camMotion === "drone_orbital_glide"
+          ? dir * lerp(-0.92, 0.92, easedU)
+          : isMacroShot
+          ? dir * lerp(-0.85, 0.85, easedU)
+          : Math.sin(t * 0.72) * 0.72;
+      const orbitY =
+        camMotion === "pedestal_up"
+          ? lerp(0.45, -0.45, easedU)
+          : camMotion === "pedestal_down" || camMotion === "crane_reveal"
+          ? lerp(-0.45, 0.35, easedU)
+          : Math.cos(t * 0.55) * 0.32;
+
+      const lensScaleBoost = camSpec.focalLengthMm === 85 ? 1.12 : camSpec.focalLengthMm === 24 ? 0.98 : 1.04;
+      const zStart = Number(camSpec.zoomStart) || (isMacroShot ? 1.48 : 1.06);
+      const zEnd = Number(camSpec.zoomEnd) || (isMacroShot ? 1.72 : 1.22);
+      let baseZoom = lerp(zStart, zEnd, easedU) * lensScaleBoost + breathZoom;
+      if (camMotion === "dolly_zoom_vertigo") {
+        baseZoom *= 1.0 + Math.sin(u * Math.PI) * 0.14;
+      } else if (trId === "scale_match_cut" && inTr) {
+        baseZoom *= lerp(1.34, 1.0, trP);
+      }
+
       const springP = clamp(dtCut / 0.44);
       const springMul = HERO_SPRING_EASE && t >= 1.65
         ? lerp(0.88, 1.0, HERO_SPRING_EASE(springP))
         : 1.0;
-      const baseZoom = isMacroShot
-        ? lerp(1.48, 1.72, easeInOut(u))
-        : lerp(1.06, 1.22, easeInOut(u)) + (inTr ? (1.0 - trP) * 0.08 : 0);
       const zoom = baseZoom * springMul;
+
+      const truckSpan =
+        camMotion === "truck_left" ? lerp(110, -110, easedU) :
+        camMotion === "truck_right" ? lerp(-110, 110, easedU) : 0;
       const archShiftX = (layoutArch === "split_magazine" && cutIdx >= 2 && !inFinale) ? -145 : 0;
-      const slideShiftX = (inTr && cutIdx > 1 ? lerp(dir * 160, 0, trP) : 0) + archShiftX;
+      const slideShiftX =
+        (inTr && cutIdx > 1 && trId === "whip_pan_blur" ? lerp(dir * 320, 0, trP) :
+         inTr && cutIdx > 1 ? lerp(dir * 160, 0, trP) : 0) +
+        archShiftX + truckSpan + microShakeX;
       const fullBleedShiftY = inFinale ? lerp(46, -24, finP) : (layoutArch === "apple_takeover" ? 68 : 42);
-      const floatY = Math.sin(t * 1.45) * 10 + fullBleedShiftY;
+      const floatY = Math.sin(t * 1.45) * 10 + fullBleedShiftY + microShakeY;
 
       // Cross-dissolve smooth outgoing item during transition
-      if (inTr && prevItem !== activeItem) {
+      if (inTr && prevItem !== activeItem && !useHybridBgVideo) {
         drawSubjectItem(prevItem, {
           t,
           opacity: 1.0 - trP,
@@ -1959,6 +2216,11 @@
           orbitY,
           zoom: 1.08 + trP * 0.12,
           blur: trP * 0.75,
+          whipBlur: whipBlur * 0.75,
+          radialBlur: radialBlur * 0.7,
+          halation: optLook.halation ?? 0.2,
+          filmGrain: optLook.filmGrain ?? 0.05,
+          colorGrade: colorGradeCode,
           shiftX: lerp(0, -dir * 160, trP),
           shiftY: floatY,
           accentRgb,
@@ -1967,7 +2229,7 @@
       }
 
       const archScaleMul = layoutArch === "apple_takeover" && !inFinale ? 1.12 : (inFinale ? lerp(1.06, 0.96, finP) : 1.05);
-      const focalPt = (JOB && JOB.focalPoint) ? JOB.focalPoint : { x: 0.5, y: 0.44 };
+      const focalPt = activeTlScene?.camera?.macroFocusPoint || (JOB && JOB.focalPoint) || { x: 0.5, y: 0.44 };
       activeRect = drawSubjectItem(activeItem, {
         t,
         opacity: inTr && prevItem !== activeItem ? trP : 1.0,
@@ -1978,6 +2240,12 @@
         macroY: isMacroShot ? focalPt.y : 0.5,
         blur: rackBlur,
         chromatic,
+        radialBlur,
+        whipBlur,
+        maskIris,
+        halation: optLook.halation ?? 0.22,
+        filmGrain: optLook.filmGrain ?? 0.05,
+        colorGrade: colorGradeCode,
         shiftX: slideShiftX,
         shiftY: floatY,
         scaleMul: archScaleMul,
@@ -1985,7 +2253,9 @@
         highlightRgb,
       });
 
-      renderStudioStage(t, activeItem, th, beatPulse, activeRect);
+      if (!useHybridBgVideo) {
+        renderStudioStage(t, activeItem, th, beatPulse, activeRect);
+      }
     }
 
     // Parallax scrolling giant background wordmark behind product
@@ -1997,21 +2267,52 @@
       }
     }
 
-    // Foreground bokeh depth orbs + Optical Macro Loupe / Split Magazine overlays
+    // Foreground bokeh depth orbs + Category VFX + Optical Macro Loupe / Split Magazine overlays
     const secondaryItem = items.length >= 2 ? items[(activeIdx + 1) % items.length] : activeItem;
     const effFlare = layoutArch === "anamorphic_film" ? Math.max(flareStrength, 0.28 + beatPulse * 0.35) : flareStrength;
-    renderForegroundBokeh(t, th.highlight || "#fde047", th.accent || "#ff7900", effFlare);
+    renderForegroundBokeh(
+      t,
+      th.highlight || "#fde047",
+      th.accent || "#ff7900",
+      effFlare,
+      activeTlScene?.vfx || [],
+      Boolean(activeTlScene?.suppressDistractingFx)
+    );
     drawArchOverlaysOnFg(t, activeItem, secondaryItem, activeRect, layoutArch, cutIdx, inFinale, activeItem.dominantHex || th.accent || "#ff7900", th.highlight || "#fde047");
+
+    const vigEl = document.getElementById("filmVignette");
+    if (vigEl && optLook.vignette !== undefined) {
+      vigEl.style.opacity = clamp(optLook.vignette * 1.65).toFixed(2);
+    }
 
     // Anamorphic horizontal light flare streak on cuts
     const flareEl = document.getElementById("anamorphicFlare");
     if (flareStrength > 0.05) {
-      flareEl.style.opacity = clamp(flareStrength * 0.78).toFixed(3);
+      flareEl.style.opacity = clamp(flareStrength * 0.78 * (optLook.anamorphicFlare ?? 0.65)).toFixed(3);
       flareEl.style.transform = `scaleX(${lerp(0.75, 1.35, 1 - flareStrength).toFixed(2)})`;
     } else {
       flareEl.style.opacity = "0";
     }
-    document.getElementById("flashOverlay").style.opacity = inTr ? (0.14 * (1 - trP)).toFixed(3) : "0";
+    const maxFlash = activeTlScene?.qualityConstraints?.maxFlashOpacity ?? 0.32;
+    document.getElementById("flashOverlay").style.opacity =
+      inTr && (trId === "white_flash" || trId === "scale_match_cut")
+        ? Math.min(maxFlash, 0.16 * (1 - trP)).toFixed(3)
+        : "0";
+
+    // Lower third showcase during macro craftsmanship scene
+    const ltEl = document.getElementById("lowerThirdBar");
+    if (ltEl) {
+      const showLt = activeTlScene?.purpose === "macro_craftsmanship" && !inFinale && t >= 1.65;
+      if (showLt) {
+        const ltOv = (activeTlScene.overlays || []).find((o) => o.slot === "lower_third");
+        setText(ltEl, ltOv?.text || (JOB.featureCallouts?.[0] || hero.category || "PREMIUM FINISH").toUpperCase());
+        const lp = clamp((t - activeTlScene.startSec) / 0.35);
+        ltEl.style.opacity = lp.toFixed(2);
+        ltEl.style.transform = `translateX(${lerp(-40, 0, easeOutQuart(lp)).toFixed(1)}px)`;
+      } else {
+        ltEl.style.opacity = "0";
+      }
+    }
 
     // HUD Story & Typography (No MRP clutter, clean safe zones)
     const displayItem = activeItem || hero;
@@ -2199,16 +2500,22 @@
       const showBurst = inFinale || (layoutArch !== "apple_takeover" && layoutArch !== "anamorphic_film" && cutIdx === 1 && t >= 1.65);
       burstBadgeEl.style.opacity = showBurst ? (inFinale ? finP.toFixed(2) : "1") : "0";
     }
+    const prSec = Number(dirPlan.priceRevealSec) || 0;
+    const priceSpotP = (prSec > 4 && !inFinale && t >= prSec - 0.15 && t <= prSec + 2.8)
+      ? easeOutQuart(clamp((t - (prSec - 0.15)) / 0.38)) * (1 - clamp((t - (prSec + 2.3)) / 0.48))
+      : 0;
+    const panelReveal = Math.max(finP, priceSpotP);
+
     const botPanel = document.getElementById("bottomPanel");
     if (botPanel) {
-      botPanel.style.opacity = finP.toFixed(3);
-      botPanel.style.transform = `translateY(${lerp(82, 0, finP).toFixed(1)}px)`;
+      botPanel.style.opacity = panelReveal.toFixed(3);
+      botPanel.style.transform = `translateY(${lerp(82, 0, panelReveal).toFixed(1)}px)`;
     }
     const kineticEl = document.getElementById("kineticPop");
     if (kineticEl) {
       const kBottom = layoutArch === "anamorphic_film"
-        ? Math.round(lerp(205, 365, finP))
-        : Math.round(lerp(148, 365, finP));
+        ? Math.round(lerp(205, 365, panelReveal))
+        : Math.round(lerp(148, 365, panelReveal));
       kineticEl.style.bottom = kBottom + "px";
     }
 

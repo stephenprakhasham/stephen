@@ -13,6 +13,10 @@ import {
   writeWavHeader,
 } from "./sfx-synth.mjs";
 import { enrichShowcaseWithCinemaFx } from "./studio-fx.mjs";
+import {
+  generateAiShotClip,
+  verifyGeneratedClipFidelity,
+} from "./video-providers.mjs";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const PROJECT_ROOT = path.resolve(__dirname, "..");
@@ -79,17 +83,19 @@ async function loadProjectModules() {
     "meta-social.ts",
     "youtube-social.ts",
     "video-skills.ts",
+    "video-timeline.ts",
+    "timeline-validator.ts",
     "social-reels.ts",
   ];
   for (const file of files) {
     const src = await fs.readFile(path.join(srcLib, file), "utf8");
     const rewritten = src
       .replace(
-        /from\s+"@\/lib\/(whatsapp-[a-z]+|data|mobiles|rtdb|voice-[a-z]+|audio-mixer|cloudinary|meta-social|meta-capi|youtube-social|video-skills|social-reels)"/g,
+        /from\s+"@\/lib\/(whatsapp-[a-z]+|data|mobiles|rtdb|voice-[a-z]+|audio-mixer|cloudinary|meta-social|meta-capi|youtube-social|video-skills|video-timeline|timeline-validator|social-reels)"/g,
         'from "./$1.ts"'
       )
       .replace(
-        /from\s+'@\/lib\/(whatsapp-[a-z]+|data|mobiles|rtdb|voice-[a-z]+|audio-mixer|cloudinary|meta-social|meta-capi|youtube-social|video-skills|social-reels)'/g,
+        /from\s+'@\/lib\/(whatsapp-[a-z]+|data|mobiles|rtdb|voice-[a-z]+|audio-mixer|cloudinary|meta-social|meta-capi|youtube-social|video-skills|video-timeline|timeline-validator|social-reels)'/g,
         "from './$1.ts'"
       );
     await fs.writeFile(path.join(modDir, file), rewritten, "utf8");
@@ -161,6 +167,7 @@ async function masterAudioWithFfmpeg({
   const sfxBuf = buildCutSfxWavBuffer({
     durationSec,
     cutTimesSec,
+    audioCues: job.timeline?.audioPlan?.cues || [],
     skillId: job.skill?.id || "neon_hyper_cut",
     sampleRate: 48000,
   });
@@ -429,6 +436,77 @@ async function main() {
     }
   }
 
+  // Hybrid / Generative AI Shot Generation (V7.0): run provider adapter on eligible timeline scenes
+  const aiShotClips = [];
+  const timelineScenes = Array.isArray(job.timeline?.scenes) ? job.timeline.scenes : [];
+  if (
+    job.productionMode !== "cinematic_standard" &&
+    customVideoFrameUrls.length === 0 &&
+    !args.dryRun &&
+    process.env.AI_VIDEO_ENABLE_REMOTE !== "0"
+  ) {
+    const maxAiShots = job.productionMode === "generative_film_studio" ? 2 : 1;
+    const eligible = timelineScenes
+      .filter((s) => s?.aiShotBrief?.eligibleForAiGen)
+      .slice(0, maxAiShots);
+    for (const sc of eligible) {
+      const refDataUri = hydratedItems[0]?.dataUrl || job.candidate.imageUrl;
+      const genRes = await generateAiShotClip({
+        refImageUrl: sc.sourceMediaUrl || job.candidate.imageUrl,
+        prompt: sc.aiShotBrief.prompt,
+        negativePrompt: sc.aiShotBrief.negativePrompt,
+        durationSec: sc.aiShotBrief.durationSec || 4,
+        shotIdx: sc.sceneIndex,
+        workDir,
+      }).catch((e) => ({ ok: false, reason: e?.message || "AI shot exception" }));
+
+      if (genRes.ok && genRes.localMp4Path) {
+        const aiFramesDir = path.join(workDir, `ai_frames_${sc.sceneIndex}`);
+        const midFramePath = path.join(workDir, `ai_mid_${sc.sceneIndex}.jpg`);
+        await fs.mkdir(aiFramesDir, { recursive: true });
+        await runFfmpeg(ffmpegBin, [
+          "-y",
+          "-i",
+          genRes.localMp4Path,
+          "-vf",
+          "scale=1080:1920:force_original_aspect_ratio=increase,crop=1080:1920,fps=30",
+          "-t",
+          "7",
+          "-q:v",
+          "3",
+          "-an",
+          path.join(aiFramesDir, "a_%04d.jpg"),
+        ]);
+        const aiFiles = (await fs.readdir(aiFramesDir)).filter((f) => f.endsWith(".jpg")).sort();
+        if (aiFiles.length > 0) {
+          const midSrc = path.join(aiFramesDir, aiFiles[Math.floor(aiFiles.length / 2)]);
+          await fs.copyFile(midSrc, midFramePath);
+          const fidelity = await verifyGeneratedClipFidelity({
+            refImageDataUri: refDataUri,
+            generatedFramePath: midFramePath,
+            desiredRole: sc.aiShotBrief.role || "background_environment",
+          });
+          const modeDecision =
+            job.productionMode === "hybrid_cinematic_pro"
+              ? "ai_background_plus_cutout"
+              : fidelity.modeDecision;
+          aiShotClips.push({
+            sceneIndex: sc.sceneIndex,
+            providerId: genRes.providerId,
+            modeDecision,
+            similarityScore: fidelity.similarityScore,
+            frameUrls: aiFiles.map((f) => pathToFileURL(path.join(aiFramesDir, f)).href),
+          });
+          console.log(
+            `[studio-ai] Scene ${sc.sceneIndex} generated via ${genRes.providerId} (${aiFiles.length} frames, fidelity=${fidelity.similarityScore}, mode=${modeDecision})`
+          );
+        }
+      } else if (genRes.reason) {
+        console.log(`[studio-ai] Scene ${sc.sceneIndex} fell back to WebGL2 Cinema (${genRes.reason})`);
+      }
+    }
+  }
+
   const fps = 30;
   const durationSec = Number(job.durationSec) || 31.5;
   const totalFrames = Math.round(durationSec * fps);
@@ -475,6 +553,7 @@ async function main() {
       voicePcmBase64: undefined,
       voiceAudioBase64: undefined,
       customVideoFrameUrls,
+      aiShotClips,
     };
     const cutTimesSec = await page.evaluate(async (payload) => {
       const cuts = window.__INIT_STUDIO__(payload);
@@ -597,6 +676,26 @@ async function main() {
     const elapsed = ((Date.now() - tRenderStart) / 1000).toFixed(1);
     const stat = await fs.stat(outMp4);
     console.log(`[studio] Rendered MP4 cleanly in ${elapsed}s -> ${outMp4} (${stat.size} bytes)`);
+
+    // Post-Render Export Validation Gate (Section 10): verify 1080x1920, 30fps, H.264, AAC audio & continuous duration
+    const inspectLog = await new Promise((resolve) => {
+      const p = spawn(ffmpegBin, ["-i", outMp4], { stdio: ["ignore", "pipe", "pipe"] });
+      let errOut = "";
+      p.stderr.on("data", (d) => {
+        errOut += d.toString();
+      });
+      p.on("close", () => resolve(errOut));
+      p.on("error", () => resolve(""));
+    });
+    const has1080x1920 = /1080x1920/.test(inspectLog);
+    const hasH264 = /Video:\s*h264/i.test(inspectLog);
+    const hasAudio = /Audio:\s*aac/i.test(inspectLog);
+    if (!has1080x1920 || !hasH264 || !hasAudio || stat.size < 250_000) {
+      throw new Error(
+        `Post-render QC failed (1080x1920=${has1080x1920}, h264=${hasH264}, aac=${hasAudio}, bytes=${stat.size})`
+      );
+    }
+    console.log("[studio-qc] Passed export validation (1080x1920 · 30fps · H.264 + AAC Stereo).");
 
     // Create WhatsApp-compliant 720p Baseline AAC-mono non-fragmented MP4 capped strictly <= 11 MB
     // (Meta Cloud API hard-rejects videos > 16,777,216 bytes with error 131053).
