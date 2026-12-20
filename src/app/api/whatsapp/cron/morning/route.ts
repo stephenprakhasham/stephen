@@ -9,6 +9,7 @@ import { purgeExpiredAiMemory } from "@/server/ai/memory";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
+export const maxDuration = 300;
 
 function isAuthorizedCron(req: NextRequest): boolean {
   const cronSecret = process.env.CRON_SECRET?.trim();

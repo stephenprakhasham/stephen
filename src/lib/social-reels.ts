@@ -944,6 +944,86 @@ async function savePendingInstagramReel(pending: PendingInstagramReel | null): P
   await savePendingInstagramReels(pending ? [pending] : []);
 }
 
+export interface PublishWhenReadyRequest {
+  slot: "morning" | "evening" | "off_slot";
+  requestedAt: number;
+}
+
+export async function getPublishWhenReadySlot(): Promise<PublishWhenReadyRequest | null> {
+  const req = await rtdbGet<PublishWhenReadyRequest>("marketing/reelsPublishWhenReady").catch(() => null);
+  if (!req || typeof req !== "object" || !req.requestedAt) return null;
+  if (Date.now() - Number(req.requestedAt) > 45 * 60 * 1000) return null;
+  return req;
+}
+
+export async function setPublishWhenReadySlot(
+  slot: "morning" | "evening" | "off_slot" | null
+): Promise<void> {
+  const payload: PublishWhenReadyRequest | null = slot
+    ? { slot, requestedAt: Date.now() }
+    : null;
+  await rtdbSet("marketing/reelsPublishWhenReady", payload).catch(() => null);
+}
+
+export async function notifyReelsOwnerAlert(
+  message: string,
+  dryRun = false
+): Promise<void> {
+  try {
+    const settings = await getReelsSettings();
+    const rawOwner = String(settings.ownerPhone || "917406624874").replace(/\D/g, "");
+    const ownerWa = rawOwner.length === 10 ? `91${rawOwner}` : rawOwner;
+    if (!dryRun) {
+      await rtdbSet("marketing/reelsLastError", {
+        at: Date.now(),
+        message: message.slice(0, 500),
+      }).catch(() => null);
+    }
+    if (ownerWa) {
+      await sendWhatsAppText(ownerWa, message, dryRun).catch(() => null);
+    }
+  } catch {
+    // Non-fatal alert failure
+  }
+}
+
+interface SlotPublishLock {
+  slot: string;
+  owner: string;
+  expiresAt: number;
+}
+
+async function acquireSlotPublishLock(
+  slot: string,
+  owner: string,
+  ttlMs = 4 * 60 * 1000
+): Promise<boolean> {
+  const existing = await rtdbGet<SlotPublishLock>("marketing/reelsPublishLock").catch(() => null);
+  if (
+    existing &&
+    typeof existing === "object" &&
+    existing.slot === slot &&
+    typeof existing.expiresAt === "number" &&
+    existing.expiresAt > Date.now() &&
+    existing.owner !== owner
+  ) {
+    return false;
+  }
+  await rtdbSet("marketing/reelsPublishLock", {
+    slot,
+    owner,
+    expiresAt: Date.now() + ttlMs,
+  }).catch(() => null);
+  return true;
+}
+
+async function releaseSlotPublishLock(owner: string): Promise<void> {
+  const existing = await rtdbGet<SlotPublishLock>("marketing/reelsPublishLock").catch(() => null);
+  if (existing && typeof existing === "object" && existing.owner === owner) {
+    await rtdbSet("marketing/reelsPublishLock", null).catch(() => null);
+  }
+}
+
 function buildMetaPosterImageUrl(opts: {
   id: string;
   kind: "product" | "banner";
@@ -1905,68 +1985,87 @@ export async function finalizePendingInstagramReel(
     };
   }
 
-  const socialToken = process.env.META_SOCIAL_TOKEN?.trim() || "";
-  const outcomes = await Promise.all(
-    pendingList.map(async (pending) => {
-      const igUserId = pending.igUserId?.trim() || defaultIgUserId;
-      const igRes = await finalizeInstagramReelContainer({
-        igUserId,
-        accessToken: socialToken,
-        containerId: pending.containerId,
-        dryRun,
-      });
-      return { pending, igUserId, igRes };
-    })
-  );
-
-  const remainingPending: PendingInstagramReel[] = [];
-  const resolvedByHistory = new Map<
-    string,
-    Array<{ igUserId: string; res: MetaSocialPublishResult }>
-  >();
-
-  for (const out of outcomes) {
-    const resolved = out.igRes.ok || out.igRes.statusCode === "ERROR";
-    if (!resolved) {
-      remainingPending.push(out.pending);
+  const useFinalizeLock = !dryRun && !options.containerIdOverride;
+  if (useFinalizeLock) {
+    const lockAt = await rtdbGet<number>("marketing/reelsIgFinalizeLockAt").catch(() => null);
+    if (typeof lockAt === "number" && Number.isFinite(lockAt) && Date.now() - lockAt < 60_000) {
+      return {
+        ok: true,
+        skipped: true,
+        reason: "Instagram finalization already in progress.",
+      };
     }
-    if (resolved && out.pending.historyId) {
-      const arr = resolvedByHistory.get(out.pending.historyId) || [];
-      arr.push({ igUserId: out.igUserId, res: out.igRes });
-      resolvedByHistory.set(out.pending.historyId, arr);
-    }
+    await rtdbSet("marketing/reelsIgFinalizeLockAt", Date.now()).catch(() => null);
   }
 
-  if (!dryRun && !options.containerIdOverride) {
-    await savePendingInstagramReels(remainingPending);
-  }
+  try {
+    const socialToken = process.env.META_SOCIAL_TOKEN?.trim() || "";
+    const outcomes = await Promise.all(
+      pendingList.map(async (pending) => {
+        const igUserId = pending.igUserId?.trim() || defaultIgUserId;
+        const igRes = await finalizeInstagramReelContainer({
+          igUserId,
+          accessToken: socialToken,
+          containerId: pending.containerId,
+          dryRun,
+        });
+        return { pending, igUserId, igRes };
+      })
+    );
 
-  if (!dryRun && resolvedByHistory.size > 0) {
-    const history = await listReelHistory();
-    for (const [historyId, updates] of resolvedByHistory.entries()) {
-      const existing = history.find((item) => item.id === historyId);
-      if (!existing) continue;
-      const nextInstagram = mergeInstagramPublishResult(existing.instagram, updates);
-      await saveReelHistoryEntry({
-        ...existing,
-        instagram: nextInstagram,
-      });
+    const remainingPending: PendingInstagramReel[] = [];
+    const resolvedByHistory = new Map<
+      string,
+      Array<{ igUserId: string; res: MetaSocialPublishResult }>
+    >();
+
+    for (const out of outcomes) {
+      const resolved = out.igRes.ok || out.igRes.statusCode === "ERROR";
+      if (!resolved) {
+        remainingPending.push(out.pending);
+      }
+      if (resolved && out.pending.historyId) {
+        const arr = resolvedByHistory.get(out.pending.historyId) || [];
+        arr.push({ igUserId: out.igUserId, res: out.igRes });
+        resolvedByHistory.set(out.pending.historyId, arr);
+      }
+    }
+
+    if (!dryRun && !options.containerIdOverride) {
+      await savePendingInstagramReels(remainingPending);
+    }
+
+    if (!dryRun && resolvedByHistory.size > 0) {
+      const history = await listReelHistory();
+      for (const [historyId, updates] of resolvedByHistory.entries()) {
+        const existing = history.find((item) => item.id === historyId);
+        if (!existing) continue;
+        const nextInstagram = mergeInstagramPublishResult(existing.instagram, updates);
+        await saveReelHistoryEntry({
+          ...existing,
+          instagram: nextInstagram,
+        });
+      }
+    }
+
+    const primaryOutcome =
+      outcomes.find((o) => o.igRes.ok) || outcomes[0];
+    const anyOk = outcomes.some((o) => o.igRes.ok || o.igRes.skipped);
+    const resolvedOkCount = outcomes.filter((o) => o.igRes.ok && !o.igRes.skipped).length;
+
+    return {
+      ok: anyOk,
+      containerId: primaryOutcome.pending.containerId,
+      instagram: primaryOutcome.igRes,
+      finalizedCount: resolvedOkCount,
+      remainingPendingCount: remainingPending.length,
+      ...(anyOk ? {} : { reason: primaryOutcome.igRes.reason }),
+    };
+  } finally {
+    if (useFinalizeLock) {
+      await rtdbSet("marketing/reelsIgFinalizeLockAt", null).catch(() => null);
     }
   }
-
-  const primaryOutcome =
-    outcomes.find((o) => o.igRes.ok) || outcomes[0];
-  const anyOk = outcomes.some((o) => o.igRes.ok || o.igRes.skipped);
-  const resolvedOkCount = outcomes.filter((o) => o.igRes.ok && !o.igRes.skipped).length;
-
-  return {
-    ok: anyOk,
-    containerId: primaryOutcome.pending.containerId,
-    instagram: primaryOutcome.igRes,
-    finalizedCount: resolvedOkCount,
-    remainingPendingCount: remainingPending.length,
-    ...(anyOk ? {} : { reason: primaryOutcome.igRes.reason }),
-  };
 }
 
 /**
@@ -2238,6 +2337,20 @@ export async function runReelsSlotWatchdog(
   const history = await listReelHistory();
   const slotStatus = hasReelPostedInCurrentSlot(history, nowMs);
   if (slotStatus.posted) {
+    // Self-heal missing YouTube channels if today's slot published elsewhere but YT missed
+    const latestSlotEntry = history.find((h) => !h.dryRun && h.createdAt === slotStatus.latestAt);
+    const hasMissingYt = Boolean(
+      latestSlotEntry &&
+        settings.postToYouTube !== false &&
+        latestSlotEntry.youtube &&
+        !latestSlotEntry.youtube.skipped &&
+        (!latestSlotEntry.youtube.ok ||
+          (Array.isArray(latestSlotEntry.youtube.accounts) &&
+            latestSlotEntry.youtube.accounts.some((a) => !a.ok && !a.skipped)))
+    );
+    if (hasMissingYt && latestSlotEntry && !dryRun) {
+      await retryReelYouTubePublish(latestSlotEntry.id).catch(() => null);
+    }
     return { checked: true, action: "already_posted", slot };
   }
 
@@ -2305,6 +2418,13 @@ export async function runDailyReelsPipeline(
     };
   }
 
+  const shouldLockPublish =
+    !dryRun && (stage === "publish" || stage === "all") && (trigger === "cron" || Boolean(options.ifDue));
+  const publishLockOwner = shouldLockPublish
+    ? `pub_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`
+    : "";
+  const currentSlot = hasReelPostedInCurrentSlot([], Date.now()).slot;
+
   if (options.ifDue && !dryRun && (stage === "publish" || stage === "all")) {
     const history = await listReelHistory();
     const slotStatus = hasReelPostedInCurrentSlot(history);
@@ -2318,6 +2438,20 @@ export async function runDailyReelsPipeline(
       };
     }
   }
+
+  if (shouldLockPublish) {
+    const locked = await acquireSlotPublishLock(currentSlot, publishLockOwner);
+    if (!locked) {
+      return {
+        ok: true,
+        skipped: true,
+        stage,
+        reason: `Publish already running in-flight for the ${currentSlot} slot.`,
+      };
+    }
+  }
+
+  try {
 
   if (stage === "ig-finalize") {
     const fin = await finalizePendingInstagramReel({ dryRun });
@@ -2395,7 +2529,7 @@ export async function runDailyReelsPipeline(
 
   const igPollOpts =
     trigger === "cron"
-      ? { maxPollAttempts: 7, pollIntervalMs: 3000 }
+      ? { maxPollAttempts: 16, pollIntervalMs: 3000 }
       : { maxPollAttempts: 15, pollIntervalMs: 3000 };
 
   let igAccountResults: Array<{ igUserId: string; res: MetaSocialPublishResult }> = [];
@@ -2556,7 +2690,32 @@ export async function runDailyReelsPipeline(
     if (pendingIgItems.length > 0) {
       writes.push(savePendingInstagramReels(pendingIgItems));
     }
+    writes.push(setPublishWhenReadySlot(null));
     await Promise.all(writes);
+
+    const issues: string[] = [];
+    if (settings.postToInstagram && !instagram.skipped) {
+      const hardIgFails = igAccountResults.filter(
+        (x) => !x.res.ok && !x.res.pendingContainer && !/IN_PROGRESS/i.test(x.res.reason || "")
+      );
+      if (hardIgFails.length > 0) {
+        issues.push(`IG (${hardIgFails.map((x) => x.res.reason || "failed").join("; ")})`);
+      }
+    }
+    if (settings.postToFacebook && !facebook.ok && !facebook.skipped) {
+      issues.push(`FB (${facebook.reason || "failed"})`);
+    }
+    if (settings.postToYouTube !== false && !youtube.ok && !youtube.skipped) {
+      issues.push(`YT (${youtube.reason || "failed"})`);
+    }
+    if (issues.length > 0) {
+      await notifyReelsOwnerAlert(
+        `⚠️ *YAGA Auto-Reels Partial/Failed Publish* (${entry.title}):\n${issues.join("\n")}`,
+        false
+      );
+    } else {
+      await rtdbSet("marketing/reelsLastError", null).catch(() => null);
+    }
   }
 
   return {
@@ -2565,6 +2724,11 @@ export async function runDailyReelsPipeline(
     dryRun,
     entry,
   };
+  } finally {
+    if (publishLockOwner) {
+      await releaseSlotPublishLock(publishLockOwner);
+    }
+  }
 }
 
 /**

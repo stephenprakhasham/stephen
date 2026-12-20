@@ -789,7 +789,19 @@ async function main() {
         await reels.saveReelEditOverride(null);
       }
       console.log("[studio] Registered finished Path A MP4 into marketing/reelsPrepared.");
-      if (args.publish) {
+      let shouldPublishNow = args.publish;
+      if (!shouldPublishNow) {
+        const pendingPublish = await reels.getPublishWhenReadySlot().catch(() => null);
+        if (pendingPublish) {
+          await reels.setPublishWhenReadySlot(null).catch(() => null);
+          const already = reels.hasReelPostedInCurrentSlot(await reels.listReelHistory());
+          if (!already.posted) {
+            console.log("[studio] Detected 6AM/4PM publish-when-ready handoff; publishing immediately...");
+            shouldPublishNow = true;
+          }
+        }
+      }
+      if (shouldPublishNow) {
         const pubRes = await reels.runDailyReelsPipeline({
           stage: "publish",
           dryRun: false,

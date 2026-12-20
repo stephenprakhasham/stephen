@@ -2296,6 +2296,74 @@ async function runTests() {
     JSON.stringify({ fin24, savedPendingIg24, mergedIg24 })
   );
 
+  // [25] Single-flight publish lock, IG finalize lock & publishWhenReady handoff
+  console.log("\n[25] Single-Flight Locks & Publish-When-Ready Handoff");
+  const prevRtdb25 = process.env.FIREBASE_RTDB_URL;
+  process.env.FIREBASE_RTDB_URL = "https://mock-rtdb.firebaseio.com";
+  const currentSlot25 = socialReels.hasReelPostedInCurrentSlot([], Date.now()).slot;
+  let storedWhenReady25 = null;
+  const prevFetch25 = globalThis.fetch;
+  globalThis.fetch = async (url, init) => {
+    const u = String(url);
+    const method = (init?.method || "GET").toUpperCase();
+    if (u.includes("marketing/reelsConfig")) {
+      return { ok: true, status: 200, json: async () => ({ enabled: true }) };
+    }
+    if (u.includes("marketing/reelsPublishLock")) {
+      return {
+        ok: true,
+        status: 200,
+        json: async () => ({ slot: currentSlot25, owner: "other_worker", expiresAt: Date.now() + 120_000 }),
+      };
+    }
+    if (u.includes("marketing/reelsPendingIg")) {
+      return {
+        ok: true,
+        status: 200,
+        json: async () => ({
+          containerId: "cnt_locked",
+          igUserId: "ig_1",
+          historyId: "h1",
+          candidateKey: "k1",
+          title: "Lock Test",
+          createdAt: Date.now() - 120_000,
+        }),
+      };
+    }
+    if (u.includes("marketing/reelsIgFinalizeLockAt")) {
+      return { ok: true, status: 200, json: async () => Date.now() - 10_000 };
+    }
+    if (u.includes("marketing/reelsPublishWhenReady")) {
+      if (method === "PUT") {
+        storedWhenReady25 = JSON.parse(String(init?.body || "null"));
+        return { ok: true, status: 200, json: async () => storedWhenReady25 };
+      }
+      return { ok: true, status: 200, json: async () => storedWhenReady25 };
+    }
+    return { ok: true, status: 200, json: async () => null };
+  };
+  const lockPubRes25 = await socialReels.runDailyReelsPipeline({
+    stage: "publish",
+    dryRun: false,
+    trigger: "cron",
+  });
+  const lockIgFin25 = await socialReels.finalizePendingInstagramReel({ dryRun: false });
+  await socialReels.setPublishWhenReadySlot("morning");
+  const readWhenReady25 = await socialReels.getPublishWhenReadySlot();
+  globalThis.fetch = prevFetch25;
+  if (prevRtdb25 !== undefined) process.env.FIREBASE_RTDB_URL = prevRtdb25;
+  else delete process.env.FIREBASE_RTDB_URL;
+
+  check(
+    "Single-flight locks prevent concurrent duplicate slot publishes/finalizes & handoff roundtrips cleanly",
+    lockPubRes25.skipped === true &&
+      /in-flight/i.test(lockPubRes25.reason || "") &&
+      lockIgFin25.skipped === true &&
+      /already in progress/i.test(lockIgFin25.reason || "") &&
+      readWhenReady25?.slot === "morning",
+    JSON.stringify({ lockPubRes25, lockIgFin25, readWhenReady25 })
+  );
+
   if (prevGem22 !== undefined) process.env.GEMINI_API_KEY = prevGem22;
   globalThis.fetch = prevFetch22;
 
