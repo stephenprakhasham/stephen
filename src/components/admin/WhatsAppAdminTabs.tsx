@@ -5,9 +5,10 @@ import { WhatsAppInbox } from "@/components/admin/WhatsAppInbox";
 import { ReelsAutoPostPanel } from "@/components/admin/ReelsAutoPostPanel";
 import { WhatsAppBulkBroadcastPanel } from "@/components/admin/WhatsAppBulkBroadcastPanel";
 import { AiBrainAdminPanel } from "@/components/admin/AiBrainAdminPanel";
+import { DemoBookingsPanel } from "@/components/admin/DemoBookingsPanel";
 
 export function WhatsAppAdminTabs() {
-  const [tab, setTab] = useState<"whatsapp" | "ai" | "broadcast" | "reels">("whatsapp");
+  const [tab, setTab] = useState<"whatsapp" | "demo" | "ai" | "broadcast" | "reels">("whatsapp");
 
   return (
     <div style={{ display: "grid", gap: "16px" }}>
@@ -26,6 +27,13 @@ export function WhatsAppAdminTabs() {
           onClick={() => setTab("whatsapp")}
         >
           💬 WhatsApp Bot &amp; Inbox
+        </button>
+        <button
+          type="button"
+          className={tab === "demo" ? "btn" : "btn outline"}
+          onClick={() => setTab("demo")}
+        >
+          📅 Live Demo Bookings &amp; Meet
         </button>
         <button
           type="button"
@@ -52,6 +60,8 @@ export function WhatsAppAdminTabs() {
 
       {tab === "whatsapp" ? (
         <WhatsAppInbox />
+      ) : tab === "demo" ? (
+        <DemoBookingsPanel />
       ) : tab === "ai" ? (
         <AiBrainAdminPanel />
       ) : tab === "broadcast" ? (

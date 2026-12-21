@@ -500,6 +500,7 @@ footer p{color:var(--muted);font-size:.85rem}
         <button type="button" class="va-chip" data-q="ஏஐ ரீல்ஸ் ₹499 மற்றும் தினசரி ஆட்டோ போஸ்ட் எப்படி ஒர்க் ஆகும்?">AI Reels ₹499 + Auto-Post?</button>
         <button type="button" class="va-chip" data-q="₹2,999 வெப்சைட், ₹6,999 கார்ப்பரேட் சைட், ₹14,999 ஸ்டோர் வித்தியாசம் என்ன?">Websites ₹2,999–₹14,999+?</button>
         <button type="button" class="va-chip" data-q="மெட்டா ஆட்ஸ், ஆட்டோ டிஎம் மற்றும் கூகுள் ஆட்ஸ் எஸ்ஈஓ விவரம் சொல்லுங்க">Meta &amp; Google Ads SEO?</button>
+        <button type="button" class="va-chip" id="vaBookDemoChip" style="border-color:rgba(212,175,55,.55);color:#fde047">📅 Book Live Google Meet</button>
       </div>
 
       <div class="va-log" id="vaMessages" aria-live="polite">
@@ -670,8 +671,27 @@ footer p{color:var(--muted);font-size:.85rem}
             <div><label>Full Name *</label><input id="fName" required placeholder="Your full name"></div>
             <div><label>WhatsApp / Phone Number *</label><input id="fMobile" required type="tel" placeholder="10-digit WhatsApp number"></div>
           </div>
-          <div style="margin-bottom:12px"><label>Primary Service Interest *</label><select id="fService"><option>AI Video &amp; Offer Creative (₹499)</option><option>Automated Social Publishing</option><option>Social &amp; YouTube Retainers (₹2,500 / ₹4,999)</option><option>WhatsApp API Bot (Starting ₹4,999)</option><option>Owner WhatsApp BI &amp; Command Center</option><option>AI Voice Sales Agents</option><option>Meta Ads, CAPI &amp; Auto-DM</option><option>Google Ads &amp; SEO Setup (₹4,499)</option><option>Websites &amp; Starter Store (₹2,999 / ₹6,999)</option><option>Enterprise D2C &amp; B2B Store (₹14,999+)</option></select></div>
-          <button type="submit" id="fSubmitBtn" class="btn btn-gold" style="width:100%">Request Consultation via WhatsApp →</button>
+          <div class="form-row">
+            <div><label>Email ID (for Google Meet Invite) *</label><input id="fEmail" required type="email" placeholder="you@company.com"></div>
+            <div><label>Preferred Demo Date *</label><input id="fDate" required type="date"></div>
+          </div>
+          <div class="form-row">
+            <div>
+              <label>Preferred Time Slot (IST) *</label>
+              <select id="fSlot">
+                <option value="10:00 AM - 10:30 AM IST">10:00 AM – 10:30 AM IST</option>
+                <option value="11:30 AM - 12:00 PM IST">11:30 AM – 12:00 PM IST</option>
+                <option value="02:30 PM - 03:00 PM IST">02:30 PM – 03:00 PM IST</option>
+                <option value="04:00 PM - 04:30 PM IST" selected>04:00 PM – 04:30 PM IST</option>
+                <option value="05:30 PM - 06:00 PM IST">05:30 PM – 06:00 PM IST</option>
+                <option value="07:00 PM - 07:30 PM IST">07:00 PM – 07:30 PM IST</option>
+                <option value="Flexible — Confirm on Chat">Flexible — Confirm on Chat</option>
+              </select>
+            </div>
+            <div><label>Primary Service Interest *</label><select id="fService"><option>AI Video &amp; Offer Creative (₹499)</option><option>Automated Social Publishing</option><option>Social &amp; YouTube Retainers (₹2,500 / ₹4,999)</option><option>WhatsApp API Bot (Starting ₹4,999)</option><option>Owner WhatsApp BI &amp; Command Center</option><option>AI Voice Sales Agents</option><option>Meta Ads, CAPI &amp; Auto-DM</option><option>Google Ads &amp; SEO Setup (₹4,499)</option><option>Websites &amp; Starter Store (₹2,999 / ₹6,999)</option><option>Enterprise D2C &amp; B2B Store (₹14,999+)</option></select></div>
+          </div>
+          <div style="margin-bottom:12px"><label>Business / Demo Notes (Optional)</label><input id="fNotes" placeholder="Tell us your business type or what you want to see in the demo"></div>
+          <button type="submit" id="fSubmitBtn" class="btn btn-gold" style="width:100%">Book Live Google Meet Demo &amp; Confirm on WhatsApp →</button>
           <div id="enquiryStatus" class="form-status"></div>
         </form>
       </div>
@@ -707,28 +727,68 @@ document.querySelectorAll(".svc-pick").forEach(el=>{
   });
 });
 
-// Unified Enquiry -> Meta CAPI Lead + Voice/CRM Intake + WhatsApp REF:DIGITAL
+// Unified Demo Booking -> DB + Google Meet + Meta CAPI + WhatsApp REF:DIGITAL
 const WA="919787608569";
+(function(){
+  const dEl=document.getElementById("fDate");
+  if(dEl){
+    const tom=new Date(Date.now()+86400000).toISOString().slice(0,10);
+    const tod=new Date().toISOString().slice(0,10);
+    dEl.min=tod;
+    if(!dEl.value)dEl.value=tom;
+  }
+})();
 document.getElementById("enquiryForm").addEventListener("submit",async e=>{
   e.preventDefault();
   const name=document.getElementById("fName").value.trim();
   const mob=document.getElementById("fMobile").value.trim();
+  const email=document.getElementById("fEmail").value.trim();
+  const pDate=document.getElementById("fDate").value;
+  const pSlot=document.getElementById("fSlot").value;
   const svc=document.getElementById("fService").value;
+  const notes=document.getElementById("fNotes").value.trim();
   const st=document.getElementById("enquiryStatus");
+  const btn=document.getElementById("fSubmitBtn");
+  const showErr=(msg)=>{
+    if(st){st.className="form-status ok";st.style.background="rgba(220,38,38,.22)";st.style.borderColor="#f87171";st.style.color="#fecaca";st.textContent=msg;}
+  };
   if(!name||mob.replace(/\D/g,"").length<10){
-    if(st){st.className="form-status ok";st.style.background="rgba(220,38,38,.22)";st.style.borderColor="#f87171";st.style.color="#fecaca";st.textContent="Please enter your name and valid 10-digit WhatsApp mobile number.";}
+    showErr("Please enter your name and valid 10-digit WhatsApp mobile number.");
     return;
   }
-  const eid=window._yagaCapiEid?window._yagaCapiEid("dn_lead"):("dn_lead_"+Date.now());
-  try{if(typeof fbq==="function")fbq("track","Lead",{content_name:svc,content_category:"YagaDigiNexus"},{eventID:eid});}catch(err){}
+  if(!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)){
+    showErr("Please enter a valid Email ID for the Google Meet invite.");
+    return;
+  }
+  if(btn){btn.disabled=true;btn.textContent="Booking Live Demo…";}
+  const eid=window._yagaCapiEid?window._yagaCapiEid("dn_demo"):("dn_demo_"+Date.now());
+  try{if(typeof fbq==="function")fbq("track","Schedule",{content_name:svc,content_category:"YagaDigiNexus"},{eventID:eid});}catch(err){}
   try{
     const c=window._yagaCapiCtx?window._yagaCapiCtx():{};
-    fetch("/api/meta/capi",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({eventName:"Lead",eventId:eid,sourceUrl:location.href,phone:mob,fbp:c.fbp,fbc:c.fbc,customData:{content_name:svc,content_category:"YagaDigiNexus"}})}).catch(()=>{});
-    fetch("/api/voice/leads",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({leadId:eid,name,phone:mob,leadType:"digital_qualify",source:"yagadiginexus_web",productSummary:svc,consent:true})}).catch(()=>{});
-  }catch(err){}
-  if(st){st.className="form-status ok";st.style.background="";st.style.borderColor="";st.style.color="";st.textContent="✓ Saved! Opening WhatsApp with your "+svc+" request…";}
-  const msg=`Hi REF:DIGITAL I'm ${name} (${mob}). Interested in: ${svc}. Please share demo & details.`;
-  window.open(`https://wa.me/${WA}?text=${encodeURIComponent(msg)}`,"_blank","noopener");
+    fetch("/api/meta/capi",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({eventName:"Schedule",eventId:eid,sourceUrl:location.href,phone:mob,email,fbp:c.fbp,fbc:c.fbc,customData:{content_name:svc,content_category:"YagaDigiNexus"}})}).catch(()=>{});
+    const res=await fetch("/api/digital-marketing/demo-booking",{
+      method:"POST",
+      headers:{"Content-Type":"application/json"},
+      body:JSON.stringify({name,phone:mob,email,service:svc,preferredDate:pDate,preferredSlot:pSlot,source:"website_form",notes})
+    });
+    const data=await res.json();
+    if(btn){btn.disabled=false;btn.textContent="Book Live Google Meet Demo & Confirm on WhatsApp →";}
+    if(!res.ok||!data.ok){
+      showErr(data.error||"Could not save demo booking. Please try again.");
+      return;
+    }
+    if(st){
+      st.className="form-status ok";st.style.background="";st.style.borderColor="";st.style.color="";
+      st.innerHTML=data.meetLink
+        ? `✓ Demo Booked &amp; Google Meet Invite sent to <b>${email}</b>! <a href="${data.meetLink}" target="_blank" rel="noopener" style="color:#fde047;text-decoration:underline;margin-left:6px">Join Meet Link ↗</a>`
+        : `✓ Demo Request Saved for <b>${pDate} (${pSlot})</b>! Our team will confirm on WhatsApp &amp; send the Google Meet invite to <b>${email}</b>.`;
+    }
+    const msg=`Hi REF:DIGITAL I booked a Live Demo!\nName: ${name}\nPhone: ${mob}\nEmail: ${email}\nService: ${svc}\nPreferred: ${pDate} (${pSlot})${data.meetLink?`\nMeet: ${data.meetLink}`:""}`;
+    window.open(`https://wa.me/${WA}?text=${encodeURIComponent(msg)}`,"_blank","noopener");
+  }catch(err){
+    if(btn){btn.disabled=false;btn.textContent="Book Live Google Meet Demo & Confirm on WhatsApp →";}
+    showErr("Network error while booking demo. Please retry.");
+  }
 });
 
 // Live Interactive Web Voice Assistant (Speak -> Live Print -> AI Answer -> Native Voice)
@@ -929,8 +989,82 @@ document.getElementById("enquiryForm").addEventListener("submit",async e=>{
     }
   }
 
+  function openInlineDemoCard(prefillService){
+    const tom=new Date(Date.now()+86400000).toISOString().slice(0,10);
+    const tod=new Date().toISOString().slice(0,10);
+    const svc=prefillService||(recEl&&recEl.textContent)||"WhatsApp API Bot (Starting ₹4,999)";
+    const card=document.createElement("div");
+    card.className="va-msg ai";
+    card.style.cssText="max-width:100%;background:rgba(15,23,42,.95);border:1px solid rgba(212,175,55,.45);padding:14px;border-radius:14px;";
+    card.innerHTML=`
+      <div style="font-weight:700;color:#fde047;margin-bottom:8px">📅 Book Live Google Meet Demo (${svc})</div>
+      <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(160px,1fr));gap:8px;margin-bottom:8px">
+        <input class="va-dm-name" placeholder="Full Name *" style="padding:8px 10px;border-radius:8px;border:1px solid rgba(255,255,255,.18);background:#0f172a;color:#fff;font-size:.82rem">
+        <input class="va-dm-phone" type="tel" placeholder="WhatsApp Number *" style="padding:8px 10px;border-radius:8px;border:1px solid rgba(255,255,255,.18);background:#0f172a;color:#fff;font-size:.82rem">
+        <input class="va-dm-email" type="email" placeholder="Email ID (Meet Invite) *" style="padding:8px 10px;border-radius:8px;border:1px solid rgba(255,255,255,.18);background:#0f172a;color:#fff;font-size:.82rem">
+        <input class="va-dm-date" type="date" min="${tod}" value="${tom}" style="padding:8px 10px;border-radius:8px;border:1px solid rgba(255,255,255,.18);background:#0f172a;color:#fff;font-size:.82rem">
+      </div>
+      <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center">
+        <select class="va-dm-slot" style="flex:1;min-width:170px;padding:8px 10px;border-radius:8px;border:1px solid rgba(255,255,255,.18);background:#0f172a;color:#fff;font-size:.82rem">
+          <option value="10:00 AM - 10:30 AM IST">10:00 AM – 10:30 AM IST</option>
+          <option value="11:30 AM - 12:00 PM IST">11:30 AM – 12:00 PM IST</option>
+          <option value="02:30 PM - 03:00 PM IST">02:30 PM – 03:00 PM IST</option>
+          <option value="04:00 PM - 04:30 PM IST" selected>04:00 PM – 04:30 PM IST</option>
+          <option value="05:30 PM - 06:00 PM IST">05:30 PM – 06:00 PM IST</option>
+          <option value="07:00 PM - 07:30 PM IST">07:00 PM – 07:30 PM IST</option>
+          <option value="Flexible — Confirm on Chat">Flexible — Confirm on Chat</option>
+        </select>
+        <button type="button" class="va-dm-submit btn btn-gold no-mag" style="padding:8px 14px;font-size:.82rem">Confirm Google Meet →</button>
+      </div>
+      <div class="va-dm-status" style="font-size:.78rem;margin-top:6px;color:#cbd5e1"></div>
+    `;
+    msgBox.appendChild(card);
+    msgBox.scrollTop=msgBox.scrollHeight;
+    const subBtn=card.querySelector(".va-dm-submit");
+    const stEl=card.querySelector(".va-dm-status");
+    subBtn.onclick=async()=>{
+      const name=card.querySelector(".va-dm-name").value.trim();
+      const phone=card.querySelector(".va-dm-phone").value.trim();
+      const email=card.querySelector(".va-dm-email").value.trim();
+      const preferredDate=card.querySelector(".va-dm-date").value;
+      const preferredSlot=card.querySelector(".va-dm-slot").value;
+      if(!name||phone.replace(/\D/g,"").length<10){stEl.style.color="#fca5a5";stEl.textContent="Please enter Name & 10-digit WhatsApp number.";return;}
+      if(!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)){stEl.style.color="#fca5a5";stEl.textContent="Please enter a valid Email ID for the Google Meet invite.";return;}
+      subBtn.disabled=true;subBtn.textContent="Booking…";stEl.style.color="#cbd5e1";stEl.textContent="Saving booking & preparing Google Meet…";
+      try{
+        const r=await fetch("/api/digital-marketing/demo-booking",{
+          method:"POST",
+          headers:{"Content-Type":"application/json"},
+          body:JSON.stringify({name,phone,email,service:svc,preferredDate,preferredSlot,source:"website_chat"})
+        });
+        const d=await r.json();
+        if(!r.ok||!d.ok){subBtn.disabled=false;subBtn.textContent="Confirm Google Meet →";stEl.style.color="#fca5a5";stEl.textContent=d.error||"Booking failed.";return;}
+        subBtn.textContent="✓ Booked";
+        stEl.style.color="#6ee7b7";
+        stEl.innerHTML=d.meetLink
+          ? `✓ Booked! Google Meet sent to <b>${email}</b>. <a href="${d.meetLink}" target="_blank" rel="noopener" style="color:#fde047;text-decoration:underline">Join Meet ↗</a>`
+          : `✓ Saved for <b>${preferredDate} (${preferredSlot})</b>! Our team will chat on WhatsApp &amp; send the Google Meet invite to <b>${email}</b>.`;
+      }catch(err){
+        subBtn.disabled=false;subBtn.textContent="Confirm Google Meet →";stEl.style.color="#fca5a5";stEl.textContent="Network error. Please try again.";
+      }
+    };
+  }
+  const bookDemoChip=document.getElementById("vaBookDemoChip");
+  if(bookDemoChip){
+    bookDemoChip.addEventListener("click",()=>{
+      addBubble("user","📅 Book Live Google Meet Demo");
+      openInlineDemoCard();
+    });
+  }
+
   async function askAssistant(payload){
     if(busy)return;
+    if(payload.message&&/(book\s*(a\s*)?demo|google\s*meet|schedule\s*(a\s*)?demo|டெமோ\s*புக்|மீட்\s*புக்)/i.test(payload.message)){
+      addBubble("user",payload.message);
+      history.push({role:"user",text:payload.message});
+      openInlineDemoCard();
+      return;
+    }
     transcribeSeq++;
     busy=true;
     setStagedClip(null);
