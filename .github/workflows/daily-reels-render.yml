@@ -18,6 +18,17 @@ on:
           - prepare
           - dry_run
           - publish
+      source_mode:
+        description: "optional source override (default, all, hot_deals, banners, wholesale)"
+        required: false
+        default: "default"
+        type: choice
+        options:
+          - default
+          - all
+          - hot_deals
+          - banners
+          - wholesale
 
 jobs:
   render-pro-reel:
@@ -59,6 +70,7 @@ jobs:
           CLOUDINARY_API_KEY: ${{ secrets.CLOUDINARY_API_KEY }}
           CLOUDINARY_API_SECRET: ${{ secrets.CLOUDINARY_API_SECRET }}
           CLOUDINARY_INTRO_CLIP_ID: ${{ secrets.CLOUDINARY_INTRO_CLIP_ID }}
+          HF_TOKEN: ${{ secrets.HF_TOKEN }}
           GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
           GOOGLE_CLOUD_TTS_SERVICE_ACCOUNT_JSON: ${{ secrets.GOOGLE_CLOUD_TTS_SERVICE_ACCOUNT_JSON }}
           CRON_SECRET: ${{ secrets.CRON_SECRET }}
@@ -84,5 +96,9 @@ jobs:
             FLAGS="--dry-run"
           elif [ "$MODE" = "publish" ]; then
             FLAGS="--publish"
+          fi
+          SRC_MODE="${{ github.event.inputs.source_mode }}"
+          if [ -n "$SRC_MODE" ] && [ "$SRC_MODE" != "default" ]; then
+            FLAGS="$FLAGS --source=$SRC_MODE"
           fi
           node reel-studio/render-reel.mjs $FLAGS

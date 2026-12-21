@@ -243,9 +243,149 @@ async function callHfGradioSpace({
   if (!vidDl.ok) {
     return { ok: false, reason: `${tag} video download ${vidDl.status}` };
   }
-  const outPath = path.join(workDir, `ai_shot_${shotIdx}_${tag}.mp4`);
+  const extMatch = vidUrl.match(/\.(mp4|webm|png|jpe?g|webp)(?:\?|$)/i);
+  const ext = extMatch ? `.${extMatch[1].toLowerCase()}` : ".mp4";
+  const outPath = path.join(workDir, `ai_shot_${shotIdx}_${tag}${ext}`);
   await fs.writeFile(outPath, Buffer.from(await vidDl.arrayBuffer()));
-  return { ok: true, localMp4Path: outPath };
+  return { ok: true, localMp4Path: outPath, localAssetPath: outPath };
+}
+
+/**
+ * Recreates an AI-staged commercial 9:16 image from an original product/banner reference
+ * using free Hugging Face ZeroGPU Image-to-Image models (FLUX.1-Kontext -> Qwen-Image-Edit).
+ * Used to generate non-repetitive middle scenes so the raw source appears only at Hook & Finale.
+ */
+export async function recreateCommercialSceneImage({
+  refImageUrl,
+  prompt,
+  workDir,
+  shotIdx,
+  seed = 42,
+}) {
+  if (process.env.AI_VIDEO_ENABLE_FREE_HF === "0") {
+    return { ok: false, skipped: true, reason: "Free HF recreation disabled by AI_VIDEO_ENABLE_FREE_HF=0" };
+  }
+  const hfToken = process.env.HF_TOKEN?.trim();
+  const authHeaders = hfToken ? { Authorization: `Bearer ${hfToken}` } : {};
+
+  try {
+    const srcBuf = await fetchImageBytes(refImageUrl);
+    const resizedBuf = await sharp(srcBuf)
+      .resize(576, 1024, { fit: "cover" })
+      .jpeg({ quality: 92 })
+      .toBuffer();
+
+    const uploadToSpace = async (spaceBase) => {
+      const form = new FormData();
+      form.append("files", new Blob([resizedBuf], { type: "image/jpeg" }), "ref.jpg");
+      const upRes = await fetch(`${spaceBase}/gradio_api/upload`, {
+        method: "POST",
+        headers: authHeaders,
+        body: form,
+        signal: AbortSignal.timeout(12000),
+      });
+      if (!upRes.ok) return null;
+      const arr = await upRes.json().catch(() => null);
+      const remotePath = Array.isArray(arr) ? arr[0] : null;
+      if (!remotePath) return null;
+      return {
+        path: remotePath,
+        url: `${spaceBase}/gradio_api/file=${remotePath}`,
+        orig_name: "ref.jpg",
+        mime_type: "image/jpeg",
+        meta: { _type: "gradio.FileData" },
+      };
+    };
+
+    const imageEditSpaces = [
+      {
+        spaceBase: "https://black-forest-labs-flux-1-kontext-dev.hf.space",
+        endpoint: "infer",
+        tag: "hf_kontext",
+        buildData: (fileData) => [fileData, prompt, seed, true, 2.5, 24],
+      },
+      {
+        spaceBase: "https://qwen-qwen-image-edit-2509.hf.space",
+        endpoint: "infer",
+        tag: "hf_qwen_2509",
+        buildData: (fileData) => [[fileData], prompt, seed, true, 4, 28, 1024, 576, true],
+      },
+      {
+        spaceBase: "https://qwen-qwen-image-edit.hf.space",
+        endpoint: "infer",
+        tag: "hf_qwen_edit",
+        buildData: (fileData) => [fileData, prompt, seed, true, 4, 28, true],
+      },
+    ];
+
+    const reasons = [];
+    for (const sp of imageEditSpaces) {
+      const fileData = await uploadToSpace(sp.spaceBase).catch(() => null);
+      if (!fileData) {
+        reasons.push(`${sp.tag} upload failed`);
+        continue;
+      }
+      const callRes = await fetch(`${sp.spaceBase}/gradio_api/call/${sp.endpoint}`, {
+        method: "POST",
+        headers: { ...authHeaders, "Content-Type": "application/json" },
+        body: JSON.stringify({ data: sp.buildData(fileData) }),
+        signal: AbortSignal.timeout(12000),
+      }).catch(() => null);
+      if (!callRes || !callRes.ok) {
+        reasons.push(`${sp.tag} call failed`);
+        continue;
+      }
+      const { event_id: eventId } = await callRes.json().catch(() => ({}));
+      if (!eventId) {
+        reasons.push(`${sp.tag} missing event_id`);
+        continue;
+      }
+      const sseRes = await fetch(
+        `${sp.spaceBase}/gradio_api/call/${sp.endpoint}/${encodeURIComponent(eventId)}`,
+        { headers: authHeaders, signal: AbortSignal.timeout(65000) }
+      ).catch(() => null);
+      if (!sseRes || !sseRes.ok) {
+        reasons.push(`${sp.tag} SSE failed`);
+        continue;
+      }
+      const sseText = await sseRes.text();
+      const completeMatch = sseText.match(/event:\s*complete\s*\r?\ndata:\s*(.+)/);
+      if (!completeMatch) {
+        reasons.push(`${sp.tag} did not complete`);
+        continue;
+      }
+      const payload = JSON.parse(completeMatch[1]);
+      const imgObj = Array.isArray(payload) ? payload.find((x) => x && (x.url || x.image?.url)) : null;
+      const rawImgUrl = imgObj?.image?.url || imgObj?.url;
+      if (!rawImgUrl) {
+        reasons.push(`${sp.tag} empty output`);
+        continue;
+      }
+      const dlUrl = /^https?:\/\//i.test(rawImgUrl)
+        ? rawImgUrl
+        : `${sp.spaceBase}/gradio_api/file=${rawImgUrl}`;
+      const dlRes = await fetch(dlUrl, { headers: authHeaders, signal: AbortSignal.timeout(20000) }).catch(() => null);
+      if (!dlRes || !dlRes.ok) {
+        reasons.push(`${sp.tag} image download failed`);
+        continue;
+      }
+      const outPath = path.join(workDir, `ai_recreated_${shotIdx}_${sp.tag}.jpg`);
+      const outBuf = await sharp(Buffer.from(await dlRes.arrayBuffer()))
+        .resize(1080, 1920, { fit: "cover" })
+        .jpeg({ quality: 92 })
+        .toBuffer();
+      await fs.writeFile(outPath, outBuf);
+      return {
+        ok: true,
+        providerId: sp.tag,
+        localImagePath: outPath,
+        dataUrl: `data:image/jpeg;base64,${outBuf.toString("base64")}`,
+      };
+    }
+    return { ok: false, providerId: "deterministic_webgl", reason: reasons.join(" | ") };
+  } catch (err) {
+    return { ok: false, providerId: "deterministic_webgl", reason: err?.message || "recreate failed" };
+  }
 }
 
 async function generateWithHfZeroGpu({ refImageUrl, prompt, negativePrompt, workDir, shotIdx }) {

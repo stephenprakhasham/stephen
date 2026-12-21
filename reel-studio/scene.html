@@ -153,6 +153,14 @@
     background: linear-gradient(90deg, var(--highlight, #fde047), var(--accent, #ff7900));
     box-shadow: 0 0 12px var(--accentGlow, rgba(255,140,0,0.65));
   }
+  #persistentBrandDock {
+    position: absolute;
+    left: 48px;
+    top: 52px;
+    z-index: 23;
+    pointer-events: none;
+    transition: opacity 0.18s ease;
+  }
   #topHeaderRow {
     position: absolute;
     left: 48px;
@@ -160,7 +168,7 @@
     top: 56px;
     display: flex;
     align-items: center;
-    justify-content: space-between;
+    justify-content: flex-end;
     gap: 16px;
   }
   #cornerBrand {
@@ -169,11 +177,11 @@
     display: inline-flex;
     align-items: center;
     gap: 14px;
-    padding: 10px 22px 10px 14px;
+    padding: 11px 24px 11px 15px;
     border-radius: 999px;
-    background: rgba(12, 10, 22, 0.84);
-    border: 1px solid rgba(255, 255, 255, 0.22);
-    box-shadow: 0 12px 30px rgba(0, 0, 0, 0.45);
+    background: rgba(10, 8, 20, 0.90);
+    border: 1.5px solid rgba(253, 224, 71, 0.52);
+    box-shadow: 0 12px 32px rgba(0, 0, 0, 0.65), 0 0 22px rgba(253, 224, 71, 0.18);
   }
   #cornerBrandSheen {
     position: absolute;
@@ -185,17 +193,63 @@
     pointer-events: none;
   }
   #cornerBrandWord {
-    font-size: 21px;
+    font-size: 23px;
     font-weight: 900;
-    letter-spacing: 2.2px;
-    color: #fff;
+    letter-spacing: 2.4px;
+    color: #fffef0;
+    text-shadow: 0 2px 10px rgba(0,0,0,0.8);
   }
   #cornerBrandSub {
     font-size: 13px;
-    font-weight: 700;
-    letter-spacing: 1.6px;
-    color: rgba(255, 255, 255, 0.72);
+    font-weight: 800;
+    letter-spacing: 1.5px;
+    color: var(--highlight, #fde047);
     margin-top: 2px;
+  }
+  #midFeatureStack {
+    position: absolute;
+    left: 56px;
+    right: 56px;
+    top: 164px;
+    z-index: 11;
+    display: none;
+    flex-direction: column;
+    align-items: center;
+    text-align: center;
+    gap: 10px;
+    pointer-events: none;
+  }
+  #midFeatureTag {
+    padding: 8px 22px;
+    border-radius: 999px;
+    background: rgba(8, 7, 16, 0.85);
+    border: 1.5px solid var(--highlight, #fde047);
+    color: var(--highlight, #fde047);
+    font-family: 'Space Grotesk', sans-serif;
+    font-size: 20px;
+    font-weight: 800;
+    letter-spacing: 3.5px;
+    text-transform: uppercase;
+  }
+  #midFeatureHeadline {
+    font-family: 'Outfit', 'Syne', 'Anek Tamil', sans-serif;
+    font-size: 76px;
+    line-height: 0.96;
+    font-weight: 900;
+    text-transform: uppercase;
+    letter-spacing: -1.2px;
+    color: #ffffff;
+    text-shadow: 0 14px 44px rgba(0, 0, 0, 0.95), 0 0 28px var(--accentGlow, rgba(16,185,129,0.5));
+  }
+  #midFeatureSub {
+    padding: 10px 26px;
+    border-radius: 14px;
+    background: rgba(10, 8, 18, 0.82);
+    border: 1px solid rgba(255, 255, 255, 0.24);
+    font-size: 24px;
+    font-weight: 800;
+    color: rgba(255, 255, 255, 0.94);
+    letter-spacing: 1px;
   }
   #eqBars {
     display: inline-flex;
@@ -781,26 +835,35 @@
   <div id="cineBarTop" class="cineBar"></div>
   <div id="cineBarBot" class="cineBar"></div>
 
+  <div id="persistentBrandDock">
+    <div id="cornerBrand">
+      <div id="cornerBrandSheen"></div>
+      <svg id="cornerBrandSvg" width="46" height="46" viewBox="0 0 96 96" style="transform-origin:center center;flex-shrink:0">
+        <polygon id="cornerHex" points="48,4 88,26 88,70 48,92 8,70 8,26" fill="#120a18" stroke="#fde047" stroke-width="5" />
+        <path d="M 27 25 L 48 53 L 69 25 L 58 25 L 48 39 L 38 25 Z" fill="#fde047" />
+        <rect x="43" y="49" width="10" height="27" rx="3" fill="#fde047" />
+      </svg>
+      <div>
+        <div id="cornerBrandWord">YAGA'S MART</div>
+        <div id="cornerBrandSub">100% CASH ON DELIVERY</div>
+      </div>
+      <div id="eqBars">
+        <span class="eqBar"></span><span class="eqBar"></span><span class="eqBar"></span>
+        <span class="eqBar"></span><span class="eqBar"></span>
+      </div>
+    </div>
+  </div>
+
   <div id="hudLayer">
     <div id="topProgressTrack"><div id="topProgressFill"></div></div>
     <div id="topHeaderRow">
-      <div id="cornerBrand">
-        <div id="cornerBrandSheen"></div>
-        <svg id="cornerBrandSvg" width="46" height="46" viewBox="0 0 96 96" style="transform-origin:center center;flex-shrink:0">
-          <polygon id="cornerHex" points="48,4 88,26 88,70 48,92 8,70 8,26" fill="#120a18" stroke="#fde047" stroke-width="5" />
-          <path d="M 27 25 L 48 53 L 69 25 L 58 25 L 48 39 L 38 25 Z" fill="#fde047" />
-          <rect x="43" y="49" width="10" height="27" rx="3" fill="#fde047" />
-        </svg>
-        <div>
-          <div id="cornerBrandWord">YAGA'S MART</div>
-          <div id="cornerBrandSub">100% CASH ON DELIVERY</div>
-        </div>
-        <div id="eqBars">
-          <span class="eqBar"></span><span class="eqBar"></span><span class="eqBar"></span>
-          <span class="eqBar"></span><span class="eqBar"></span>
-        </div>
-      </div>
       <div id="actPill">FEATURED</div>
+    </div>
+
+    <div id="midFeatureStack">
+      <div id="midFeatureTag">YAGA'S MART · RECREATION</div>
+      <div id="midFeatureHeadline">CRAFTED FOR TODAY</div>
+      <div id="midFeatureSub">FAST DISPATCH · 100% COD</div>
     </div>
 
     <div id="headlineWrap">
@@ -836,7 +899,7 @@
         </svg>
         <span>Order WhatsApp: +91 97876 08569</span>
       </div>
-      <div id="footerLine">yagagroup.vercel.app · All-India Fast Delivery</div>
+      <div id="footerLine">YAGA'S MART · yagagroup.vercel.app · All-India Delivery</div>
     </div>
   </div>
 
@@ -1075,6 +1138,7 @@
   let BOKEH_SPRITE = null;
   let WARM_GLOW_SPRITE = null;
   let TEXTURES = [];
+  let RECREATED_TEXTURES = [];
   let ASSET_PROMISE = Promise.resolve();
   let GL = null;
   let GL_PROG = null;
@@ -2088,11 +2152,11 @@
     root.setProperty("--highlight", th.highlight || "#fde047");
     root.setProperty("--accentGlow", (th.accent || "#ff7900") + "77");
 
-    const shopWord = job.candidate.shop === "wholesale" ? "YAGA WHOLESALE" : "YAGA'S MART";
+    const shopWord = "YAGA'S MART";
     setText(document.getElementById("cornerBrandWord"), shopWord);
-    setText(document.getElementById("cornerBrandSub"), job.candidate.shop === "wholesale" ? "B2B DEALER DIRECT" : "100% CASH ON DELIVERY");
+    setText(document.getElementById("cornerBrandSub"), job.candidate.shop === "wholesale" ? "WHOLESALE & RETAIL · 100% COD" : "100% CASH ON DELIVERY");
     setText(document.getElementById("introLogoTitle"), shopWord);
-    setText(document.getElementById("introTagline"), job.candidate.shop === "wholesale" ? "WHOLESALE STUDIO" : "STUDIO COLLECTION");
+    setText(document.getElementById("introTagline"), job.candidate.shop === "wholesale" ? "YAGA'S MART · WHOLESALE STUDIO" : "YAGA'S MART · STUDIO EDITION");
 
     const burstBadge = document.getElementById("offerBurstBadge");
     if (burstBadge) {
@@ -2198,23 +2262,44 @@
 
     const hasGl = initWebGL();
     const items = (job.showcase && job.showcase.length) ? job.showcase : [job.candidate];
-    ASSET_PROMISE = Promise.all(
-      items.map(async (it) => {
-        const primarySrc = (it.hasCutout && it.cutoutDataUrl) ? it.cutoutDataUrl : it.dataUrl;
-        const [img, dImg] = await Promise.all([
-          loadImgEl(primarySrc),
-          it.depthDataUrl ? loadImgEl(it.depthDataUrl) : Promise.resolve(null),
-        ]);
-        return {
-          ...it,
-          img,
-          dImg,
-          glColorTex: hasGl && img ? uploadGlTexture(GL, img) : null,
-          glDepthTex: hasGl && dImg ? uploadGlTexture(GL, dImg) : null,
-        };
-      })
-    ).then((loaded) => {
+    const recVariants = Array.isArray(job.recreatedVariants) ? job.recreatedVariants : [];
+    ASSET_PROMISE = Promise.all([
+      Promise.all(
+        items.map(async (it) => {
+          const primarySrc = (it.hasCutout && it.cutoutDataUrl) ? it.cutoutDataUrl : it.dataUrl;
+          const [img, dImg] = await Promise.all([
+            loadImgEl(primarySrc),
+            it.depthDataUrl ? loadImgEl(it.depthDataUrl) : Promise.resolve(null),
+          ]);
+          return {
+            ...it,
+            img,
+            dImg,
+            glColorTex: hasGl && img ? uploadGlTexture(GL, img) : null,
+            glDepthTex: hasGl && dImg ? uploadGlTexture(GL, dImg) : null,
+          };
+        })
+      ),
+      Promise.all(
+        recVariants.map(async (rv) => {
+          const [img, dImg] = await Promise.all([
+            loadImgEl(rv.dataUrl),
+            rv.depthDataUrl ? loadImgEl(rv.depthDataUrl) : Promise.resolve(null),
+          ]);
+          return {
+            ...items[0],
+            ...rv,
+            hasCutout: false,
+            img,
+            dImg,
+            glColorTex: hasGl && img ? uploadGlTexture(GL, img) : null,
+            glDepthTex: hasGl && dImg ? uploadGlTexture(GL, dImg) : null,
+          };
+        })
+      ),
+    ]).then(([loaded, recLoaded]) => {
       TEXTURES = loaded;
+      RECREATED_TEXTURES = recLoaded.filter((x) => Boolean(x && x.img));
     });
 
     return CUT_TIMES;
@@ -2254,7 +2339,11 @@
     const dtCut = t - cutStart;
     const u = clamp(dtCut / cutDur);
 
-    // 1. Luxury Brand Intro (0.0 -> 1.65s)
+    // 1. Luxury Brand Intro (0.0 -> 1.65s) + Persistent YAGA'S MART Brand Watermark Dock (1.65s -> End)
+    const brandDock = document.getElementById("persistentBrandDock");
+    if (brandDock) {
+      brandDock.style.opacity = t >= 1.65 ? "1" : "0";
+    }
     const introLayer = document.getElementById("introLayer");
     if (t < 1.65) {
       introLayer.style.display = "flex";
@@ -2278,7 +2367,7 @@
     }
     if (t < 1.30) return;
 
-    // 4-Scene Musical Structure + Un-Template Full-Screen Finale Reveal:
+    // 5-Act Musical Structure (2-Place Original Source Rule: Cut 1 Proof + Finale CTA; Middle = Recreated AI + Typography)
     const layoutArch = JOB.__layoutArch || "apple_takeover";
     let activeIdx = 0;
     let isMacroShot = false;
@@ -2313,9 +2402,14 @@
 
     renderThreeStage(t, beatPulse, sceneMode);
 
-    const activeItem = items[activeIdx] || hero;
+    // Strictly use original source image ONLY in Cut 1 & Finale; swap to recreated commercial assets in Middle Acts (Cuts 2..4)
+    const isMiddleRecreationAct = !inFinale && cutIdx >= 2;
+    const recItem = isMiddleRecreationAct && RECREATED_TEXTURES.length > 0
+      ? RECREATED_TEXTURES[(cutIdx >= 4 && RECREATED_TEXTURES.length > 1) ? 1 : 0]
+      : null;
+    const activeItem = recItem || items[activeIdx] || hero;
     const prevIdx = Math.max(0, activeIdx - 1);
-    const prevItem = items[prevIdx] || hero;
+    const prevItem = isMiddleRecreationAct && recItem ? recItem : (items[prevIdx] || hero);
 
     // Active V7.0 Timeline Scene + Transition + Optical & Camera Directives
     const tlScenes = Array.isArray(JOB.timeline?.scenes) ? JOB.timeline.scenes : [];
@@ -2330,7 +2424,11 @@
 
     const vidClips = Array.isArray(window.__CUSTOM_VIDEO_FRAMES__) ? window.__CUSTOM_VIDEO_FRAMES__ : [];
     const aiClips = Array.isArray(window.__AI_SHOT_CLIPS__) ? window.__AI_SHOT_CLIPS__ : [];
-    const activeAiClip = activeTlScene ? aiClips.find((c) => c.sceneIndex === activeTlScene.sceneIndex) : null;
+    const preferredAiSlot = cutIdx >= 4 ? "recreation_b" : "recreation_a";
+    const matchedMiddleAiClip = isMiddleRecreationAct && aiClips.length > 0
+      ? (aiClips.find((c) => c.slot === preferredAiSlot && c.frameUrls?.length > 0) || aiClips.find((c) => c.frameUrls?.length > 0) || null)
+      : null;
+    const activeAiClip = matchedMiddleAiClip || (activeTlScene ? aiClips.find((c) => c.sceneIndex === activeTlScene.sceneIndex) : null);
     const vidWrap = document.getElementById("videoStageWrap");
     const vidImg = document.getElementById("videoStageImg");
     const glCanvas = document.getElementById("heroGlCanvas");
@@ -2340,7 +2438,6 @@
     const highlightRgb = hexToRgb01(th.highlight || "#fde047");
     const accentRgb = hexToRgb01(activeItem.dominantHex || th.accent || "#ff7900");
 
-    // Transition evaluation driven by activeTlScene.transitionIn
     // Transition evaluation driven by activeTlScene.transitionIn (boosted crisp full-screen 0.48s window)
     const trSpec = activeTlScene?.transitionIn || { techniqueId: "whip_pan_blur", durationSec: 0.48, intensity: 0.85, opacity: 0.95 };
     const trWin = Math.max(0.38, Math.min(0.58, Number(trSpec.durationSec) || 0.48));
@@ -2348,15 +2445,15 @@
     const trP = inTr ? easeOutQuart(dtCut / trWin) : 1.0;
     const trId = trSpec.techniqueId || "whip_pan_blur";
 
-    // Full-screen Kinetic Typography Impact Interludes (V8.0 Path 1: break up visual rhythm cleanly)
-    const inKineticInterludeA = t >= 5.05 && t < 6.45;
-    const inKineticInterludeB = t >= 16.25 && t < 17.65;
+    // Full-screen Kinetic Typography Impact Interludes (V9.0: break up visual rhythm + celebrate YAGA'S MART)
+    const inKineticInterludeA = t >= 5.20 && t < 6.65;
+    const inKineticInterludeB = t >= 16.80 && t < 18.25;
     const inKineticCard = inKineticInterludeA || inKineticInterludeB;
     const kcEl = document.getElementById("kineticCardLayer");
     if (kcEl) {
       if (inKineticCard) {
-        const kcStart = inKineticInterludeA ? 5.05 : 16.25;
-        const kcP = clamp((t - kcStart) / 1.40);
+        const kcStart = inKineticInterludeA ? 5.20 : 16.80;
+        const kcP = clamp((t - kcStart) / 1.45);
         const slamIn = easeOutBack(clamp((t - kcStart) / 0.34));
         const slamOut = kcP > 0.84 ? 1.0 - clamp((kcP - 0.84) / 0.16) : 1.0;
         kcEl.style.display = "flex";
@@ -2372,7 +2469,7 @@
         const ey = document.getElementById("kineticCardEyebrow");
         const sb = document.getElementById("kineticCardSub");
         if (inKineticInterludeA) {
-          setText(ey, hero.shop === "wholesale" ? "YAGA WHOLESALE EXCLUSIVE" : "YAGA'S MART SPOTLIGHT");
+          setText(ey, hero.shop === "wholesale" ? "YAGA'S MART · WHOLESALE EXCLUSIVE" : "YAGA'S MART · SPOTLIGHT");
           const firstTitleWord = (titleWords[0] || "TRENDING").toUpperCase().slice(0, 10);
           const secondTitleWord = (titleWords[1] || "SPECIAL").toUpperCase().slice(0, 10);
           const line1Word = (catWord || secondTitleWord).slice(0, 10);
@@ -2380,14 +2477,14 @@
           setText(l0, line0Word);
           setText(l1, line1Word);
           setText(l2, line1Word === "COLLECTION" ? "DROP" : "COLLECTION");
-          setText(sb, (JOB.featureCallouts?.[0] || "DIRECT OFFER · BEST QUALITY").toUpperCase());
+          setText(sb, `YAGA'S MART · ${(JOB.featureCallouts?.[0] || "DIRECT OFFER · BEST QUALITY").toUpperCase()}`);
         } else {
           const heroPrice = Number(hero.price) > 0 ? `₹${hero.price}` : "BEST DEAL";
-          setText(ey, "LIMITED STOCK · FAST DISPATCH");
+          setText(ey, "YAGA'S MART · LIMITED STOCK");
           setText(l0, "ONLY");
           setText(l1, heroPrice);
           setText(l2, "TODAY");
-          setText(sb, "100% CASH ON DELIVERY · ALL INDIA");
+          setText(sb, "YAGA'S MART · 100% CASH ON DELIVERY");
         }
         [l0, l1, l2].forEach((el, idx) => {
           if (!el) return;
@@ -2430,36 +2527,28 @@
       }
     }
 
-    // Persistent animated AI motion clip for banners (abstract light-field) or single products
-    const bgAiClip = activeAiClip || (aiClips.length > 0 ? aiClips[0] : null);
-    const aiHookMotionEligible = Boolean(
-      activeAiClip &&
-      activeAiClip.frameUrls?.length > 0 &&
-      !activeItem.hasCutout &&
-      activeAiClip.modeDecision === "ai_reference_video" &&
-      activeTlScene?.purpose === "hero_establish" &&
-      (activeAiClip.similarityScore ?? 0) >= 0.45
-    );
-    const useFullVideo = (vidClips.length > 0 && t >= 1.65 && t < 23.5) ||
-      (activeAiClip && activeAiClip.modeDecision === "ai_reference_video" && activeAiClip.frameUrls?.length > 0) ||
-      aiHookMotionEligible;
-    const useHybridBgVideo = !useFullVideo && bgAiClip && bgAiClip.frameUrls?.length > 0 && t >= 1.65;
+    // Play full-screen 1080x1920 AI-recreated motion footage across Middle Acts (Cuts 2..4);
+    // reserve Original Source Image cleanly for Cut 1 & Finale CTA!
+    const useFullVideo = (vidClips.length > 0 && t >= 1.65 && !inFinale) ||
+      (isMiddleRecreationAct && matchedMiddleAiClip && matchedMiddleAiClip.frameUrls?.length > 0);
+    const useHybridBgVideo = false;
 
-    if (useFullVideo || useHybridBgVideo) {
-      const clipFrames = useHybridBgVideo
-        ? bgAiClip.frameUrls
-        : (activeAiClip?.frameUrls || vidClips[cutIdx % vidClips.length]);
-      let frameProgress = useHybridBgVideo ? ((t * 0.34) % 1.0) : u;
-      if (!useHybridBgVideo && Array.isArray(activeTlScene?.camera?.speedCurve) && activeTlScene.camera.speedCurve.length >= 2) {
+    if (useFullVideo) {
+      const clipFrames = matchedMiddleAiClip?.frameUrls || vidClips[cutIdx % vidClips.length];
+      let frameProgress = ((u * 0.88 + (cutIdx === 3 ? 0.25 : 0)) % 1.0);
+      if (Array.isArray(activeTlScene?.camera?.speedCurve) && activeTlScene.camera.speedCurve.length >= 2) {
         const sc = activeTlScene.camera.speedCurve;
         const speedMul = u < 0.35 ? sc[0].rate : u < 0.72 ? sc[1].rate : sc[sc.length - 1].rate;
         frameProgress = clamp(u * speedMul * 0.85);
       }
       const fIdx = Math.min(clipFrames.length - 1, Math.max(0, Math.floor(frameProgress * clipFrames.length)));
       vidWrap.style.display = "flex";
-      vidWrap.style.zIndex = useHybridBgVideo ? "2" : "4";
-      vidWrap.style.opacity = useHybridBgVideo ? "0.78" : "1";
-      glCanvas.style.opacity = useHybridBgVideo ? "1" : "0";
+      vidWrap.style.zIndex = "4";
+      vidWrap.style.opacity = cutIdx === 3 ? "0.62" : "1";
+      const aiCamScale = lerp(1.02, 1.11, easeInOut(u)) + beatPulse * 0.015;
+      const aiCamX = Math.sin(u * Math.PI) * (cutIdx % 2 === 0 ? -14 : 14);
+      vidImg.style.transform = `scale(${aiCamScale.toFixed(3)}) translateX(${aiCamX.toFixed(1)}px)`;
+      glCanvas.style.opacity = "0";
       if (clipFrames[fIdx] && vidImg.dataset.src !== clipFrames[fIdx]) {
         vidImg.src = clipFrames[fIdx];
         vidImg.dataset.src = clipFrames[fIdx];
@@ -2686,7 +2775,14 @@
       const showLt = activeTlScene?.purpose === "macro_craftsmanship" && !inFinale && t >= 1.65;
       if (showLt) {
         const ltOv = (activeTlScene.overlays || []).find((o) => o.slot === "lower_third");
-        setText(ltEl, ltOv?.text || (JOB.featureCallouts?.[0] || hero.category || "PREMIUM FINISH").toUpperCase());
+        const rawLt = String(ltOv?.text || JOB.featureCallouts?.[0] || hero.category || "PREMIUM FINISH").trim().toUpperCase();
+        const wordsLt = rawLt.split(/\s+/);
+        let cleanLt = "";
+        for (const w of wordsLt) {
+          if ((cleanLt + " " + w).trim().length <= 24) cleanLt = (cleanLt + " " + w).trim();
+          else break;
+        }
+        setText(ltEl, cleanLt || rawLt.slice(0, 20));
         const lp = clamp((t - activeTlScene.startSec) / 0.35);
         ltEl.style.opacity = lp.toFixed(2);
         ltEl.style.transform = `translateX(${lerp(-40, 0, easeOutQuart(lp)).toFixed(1)}px)`;
@@ -2803,7 +2899,8 @@
             0.12
           );
       }
-      const hideChromeForFullBleed = !inFinale && (cutIdx === 2 || cutIdx === 4);
+      const showMidStack = isMiddleRecreationAct && !inKineticCard && (cutIdx === 3 || useFullVideo);
+      const hideChromeForFullBleed = !inFinale && (cutIdx === 2 || cutIdx === 4 || showMidStack);
       headEl.style.opacity = (t < 1.65 || inKineticCard || hideChromeForFullBleed) ? "0" : "1";
       headEl.style.transform = hideChromeForFullBleed ? "translateY(-140px)" : "translateY(0px)";
       const topRow = document.getElementById("topHeaderRow");
@@ -2813,7 +2910,8 @@
       }
       if (CUT_TL && t >= 1.65 && !hideChromeForFullBleed) CUT_TL.seek(dtCut, false);
     } else {
-      const hideChromeForFullBleed = !inFinale && (cutIdx === 2 || cutIdx === 4);
+      const showMidStack = isMiddleRecreationAct && !inKineticCard && (cutIdx === 3 || useFullVideo);
+      const hideChromeForFullBleed = !inFinale && (cutIdx === 2 || cutIdx === 4 || showMidStack);
       headEl.style.opacity = (t < 1.65 || inKineticCard || hideChromeForFullBleed) ? "0" : String(clamp(dtCut / 0.28 + 0.35));
       headEl.style.transform = `translateY(${lerp(12, 0, easeOutQuart(clamp(dtCut / 0.38))).toFixed(1)}px)`;
     }
@@ -2908,8 +3006,32 @@
       kineticEl.style.bottom = kBottom + "px";
     }
 
+    // Toggle #midFeatureStack in Cut 3 / Recreated Acts (zero overlap with #headlineWrap)
+    const midStackEl = document.getElementById("midFeatureStack");
+    if (midStackEl) {
+      const showMidStack = isMiddleRecreationAct && !inKineticCard && (cutIdx === 3 || useFullVideo);
+      if (showMidStack) {
+        midStackEl.style.display = "flex";
+        const shopBrand = "YAGA'S MART";
+        const calloutWords = (JOB.featureCallouts?.[cutIdx % 3] || hero.category || "PREMIUM PICK").toUpperCase();
+        setText(document.getElementById("midFeatureTag"), `${shopBrand} · ${calloutWords}`);
+        setText(
+          document.getElementById("midFeatureHeadline"),
+          cutIdx === 3
+            ? (Number(hero.price) > 0 ? `SPECIAL ₹${hero.price}` : String(hero.title || "MEGA OFFER").slice(0, 26))
+            : String(hero.title || "FEATURED PICK").slice(0, 26)
+        );
+        setText(document.getElementById("midFeatureSub"), "100% CASH ON DELIVERY · DM TO ORDER");
+        const mP = easeOutBack(clamp(dtCut / 0.36));
+        midStackEl.style.opacity = mP.toFixed(2);
+        midStackEl.style.transform = `translateY(${lerp(36, 0, mP).toFixed(1)}px) scale(${lerp(0.92, 1 + 0.02 * beatPulse, mP).toFixed(3)})`;
+      } else {
+        midStackEl.style.display = "none";
+      }
+    }
+
     const pPrice = Number(displayItem.price) || Number(hero.price) || 0;
-    setText(document.getElementById("mrpText"), `${displayItem.category || "Studio Deal"} · Ready to Ship`);
+    setText(document.getElementById("mrpText"), `YAGA'S MART · ${displayItem.category || "Studio Deal"}`);
     setText(document.getElementById("offerPriceText"), pPrice > 0 ? `₹${pPrice}` : "BEST DEAL");
     document.getElementById("waBar").style.transform = `scale(${(t >= 24.0 ? 1 + 0.02 * beatPulse : 1).toFixed(3)})`;
   };

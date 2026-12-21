@@ -16,6 +16,7 @@ import {
 import { enrichShowcaseWithCinemaFx } from "./studio-fx.mjs";
 import {
   generateAiShotClip,
+  recreateCommercialSceneImage,
   verifyGeneratedClipFidelity,
 } from "./video-providers.mjs";
 
@@ -443,58 +444,143 @@ async function main() {
     }
   }
 
-  // Hybrid / Generative AI Shot Generation (V8.0):
-  // - Single products (kind === "product"): animates real product scene in Scene 1
-  // - Promotional banners (kind === "banner"): synthesizes a clean abstract spotlight/bokeh light-field clip from the banner's color mood
-  //   (blurred seed so zero poster text warps) and plays it dynamically behind the 3D-tilted banner showcase.
+  // Hybrid / Generative AI Recreation & Video Pipeline (V9.0):
+  // Original Source Image appears ONLY in Cut 1 (Opening Proof) & Finale (Closing Proof + CTA).
+  // Middle Acts (Cuts 2, 3, 4) show AI-Recreated Commercial Scenes + Motion Graphics + Kinetic Typography!
   const aiShotClips = [];
-  const timelineScenes = Array.isArray(job.timeline?.scenes) ? job.timeline.scenes : [];
+  const recreatedVariants = [];
+  const refHeroItem = hydratedItems[0] || {};
+  const refHeroSourceDataUri =
+    (refHeroItem.hasCutout && refHeroItem.cutoutDataUrl) || refHeroItem.dataUrl || job.candidate.imageUrl;
+
+  const isBannerSrc = job.candidate.kind === "banner";
+  const recreationBlueprints = [
+    {
+      slot: "recreation_a",
+      sceneIndex: 2,
+      seed: 42,
+      prompt: isBannerSrc
+        ? `Extract the main physical product (${job.candidate.title}) from this advertisement banner and recreate it as an ultra-clean 9:16 dark obsidian mirror luxury studio commercial photograph with glowing emerald and golden rim spotlights, floating luminous studio particles, remove all promotional text, prices, and logos`
+        : `Place this exact product (${job.candidate.title}) on a wet reflective dark basalt luxury pedestal with volumetric golden and emerald studio spotlight beams, dramatic commercial macro lighting, vertical 9:16, no text, no watermark`,
+      videoPrompt: `Smooth 24mm orbital camera push-in around ${job.candidate.title} on a reflective dark obsidian studio table with dramatic golden rim light rays and slow drifting bokeh dust, photorealistic commercial film, no text`,
+      negativePrompt: "text, words, letters, typography, price tag, phone number, watermark, distorted shape, static frame",
+      tintRgb: { r: 220, g: 245, b: 235 },
+      cropRegion: { leftFrac: 0.14, topFrac: 0.18, wFrac: 0.72, hFrac: 0.62 },
+    },
+    {
+      slot: "recreation_b",
+      sceneIndex: 3,
+      seed: 79,
+      prompt: isBannerSrc
+        ? `Dramatic 85mm close-up editorial commercial recreation of ${job.candidate.title}, glowing warm amber and cyan anamorphic rim lighting in a sleek dark showroom depth of field, photorealistic luxury advertisement still, zero text, zero badges`
+        : `Dramatic low-angle lifestyle studio close-up of ${job.candidate.title} glowing under warm gold and teal cinema spotlights against a moody blurred dark luxury backdrop, shallow depth of field, no text`,
+      videoPrompt: `Dynamic 85mm slow horizontal dolly arc across ${job.candidate.title} glowing with warm amber and cyan anamorphic lens flare reflections against deep bokeh darkness, crisp luxury film look, no text`,
+      negativePrompt: "text, letters, distorted label, extra objects, collage, watermark, low resolution",
+      tintRgb: { r: 255, g: 232, b: 196 },
+      cropRegion: { leftFrac: 0.22, topFrac: 0.24, wFrac: 0.56, hFrac: 0.52 },
+    },
+  ];
+
+  // Build clean procedural studio variants locally so even without remote GPU quota, Cuts 2 & 4 differ from raw Cut 1/Finale
+  for (let bi = 0; bi < recreationBlueprints.length; bi++) {
+    const bp = recreationBlueprints[bi];
+    try {
+      const rawBuf = refHeroItem.dataUrl?.startsWith("data:")
+        ? Buffer.from(refHeroItem.dataUrl.split(",")[1], "base64")
+        : Buffer.from(await (await fetch(refHeroItem.dataUrl || job.candidate.imageUrl)).arrayBuffer());
+      const meta = await sharp(rawBuf).metadata();
+      const iw = meta.width || 720;
+      const ih = meta.height || 720;
+      const left = Math.max(0, Math.round(iw * bp.cropRegion.leftFrac));
+      const top = Math.max(0, Math.round(ih * bp.cropRegion.topFrac));
+      const width = Math.max(64, Math.min(iw - left, Math.round(iw * bp.cropRegion.wFrac)));
+      const height = Math.max(64, Math.min(ih - top, Math.round(ih * bp.cropRegion.hFrac)));
+      const detailBuf = await sharp(rawBuf)
+        .extract({ left, top, width, height })
+        .resize(1080, 1480, { fit: "cover" })
+        .modulate({ brightness: 1.02, saturation: 1.18 })
+        .jpeg({ quality: 92 })
+        .toBuffer();
+      const fallbackUrl = `data:image/jpeg;base64,${detailBuf.toString("base64")}`;
+      recreatedVariants.push({
+        slot: bp.slot,
+        sceneIndex: bp.sceneIndex,
+        dataUrl: fallbackUrl,
+        depthDataUrl: hydratedItems[0]?.depthDataUrl,
+        source: "procedural_studio_crop",
+      });
+    } catch {
+      // ignore if sharp crop fails
+    }
+  }
+
   if (
     job.productionMode !== "cinematic_standard" &&
     customVideoFrameUrls.length === 0 &&
     (!args.dryRun || args.withAi || process.env.AI_VIDEO_ENABLE_REMOTE === "1") &&
     process.env.AI_VIDEO_ENABLE_REMOTE !== "0"
   ) {
-    const isBannerAmbient = job.candidate.kind === "banner";
-    const maxAiShots = isBannerAmbient ? 1 : (job.productionMode === "generative_film_studio" ? 2 : 1);
-    const eligible = timelineScenes
-      .filter((s) => s?.aiShotBrief?.eligibleForAiGen)
-      .slice(0, maxAiShots);
-    for (const sc of eligible) {
-      const refDataUri = hydratedItems[0]?.dataUrl || job.candidate.imageUrl;
-      let aiSeedInput = sc.sourceMediaUrl || job.candidate.imageUrl;
-      let aiPrompt = sc.aiShotBrief.prompt;
-      let aiNeg = sc.aiShotBrief.negativePrompt;
-      if (isBannerAmbient && refDataUri) {
-        try {
-          const rawBuf = refDataUri.startsWith("data:")
-            ? Buffer.from(refDataUri.split(",")[1], "base64")
-            : Buffer.from(await (await fetch(refDataUri)).arrayBuffer());
-          const ambientSeed = await sharp(rawBuf)
-            .resize(512, 896, { fit: "cover" })
-            .blur(32)
-            .modulate({ brightness: 0.78, saturation: 1.5 })
-            .jpeg({ quality: 88 })
-            .toBuffer();
-          aiSeedInput = `data:image/jpeg;base64,${ambientSeed.toString("base64")}`;
-          aiPrompt = `Abstract dark luxury studio lighting background, slow rotating golden and emerald volumetric spotlight rays, drifting glittering bokeh particles and energy mist, smooth cinematic camera drift, no text, no letters, no logos`;
-          aiNeg = "text, letters, typography, words, logos, faces, distortion, watermark, static frame";
-        } catch {
-          // Keep original ref if blur prep fails
+    const rawSourceUrl = refHeroItem.dataUrl || job.candidate.imageUrl;
+    for (let bi = 0; bi < recreationBlueprints.length; bi++) {
+      const bp = recreationBlueprints[bi];
+      let seedForVideo = refHeroSourceDataUri;
+
+      // Step 1: Recreate brand-new AI commercial studio image (removes flat banner clutter & creates fresh angle)
+      const recImgRes = await recreateCommercialSceneImage({
+        refImageUrl: rawSourceUrl,
+        prompt: bp.prompt,
+        workDir,
+        shotIdx: bp.sceneIndex,
+        seed: bp.seed,
+      }).catch((e) => ({ ok: false, reason: e?.message || "recreate exception" }));
+
+      if (recImgRes.ok && recImgRes.dataUrl) {
+        seedForVideo = recImgRes.dataUrl;
+        const existingIdx = recreatedVariants.findIndex((v) => v.slot === bp.slot);
+        const recEntry = {
+          slot: bp.slot,
+          sceneIndex: bp.sceneIndex,
+          dataUrl: recImgRes.dataUrl,
+          depthDataUrl: hydratedItems[0]?.depthDataUrl,
+          source: recImgRes.providerId,
+        };
+        if (existingIdx >= 0) recreatedVariants[existingIdx] = recEntry;
+        else recreatedVariants.push(recEntry);
+        console.log(`[studio-ai] Recreated commercial image for ${bp.slot} via ${recImgRes.providerId}`);
+      } else {
+        // Fallback seed when recreating image is skipped/throttled: use blurred ambient on banners, clean product otherwise
+        if (isBannerSrc && rawSourceUrl) {
+          try {
+            const rawBuf = rawSourceUrl.startsWith("data:")
+              ? Buffer.from(rawSourceUrl.split(",")[1], "base64")
+              : Buffer.from(await (await fetch(rawSourceUrl)).arrayBuffer());
+            const ambientSeed = await sharp(rawBuf)
+              .resize(512, 896, { fit: "cover" })
+              .blur(24)
+              .modulate({ brightness: 0.72, saturation: 1.55 })
+              .jpeg({ quality: 88 })
+              .toBuffer();
+            seedForVideo = `data:image/jpeg;base64,${ambientSeed.toString("base64")}`;
+          } catch {
+            // keep default
+          }
         }
+        console.log(`[studio-ai] Image recreation fallback for ${bp.slot}: ${recImgRes.reason || "local crop"}`);
       }
+
+      // Step 2: Animate the recreated commercial image into real 89-frame AI motion video
       const genRes = await generateAiShotClip({
-        refImageUrl: aiSeedInput,
-        prompt: aiPrompt,
-        negativePrompt: aiNeg,
-        durationSec: sc.aiShotBrief.durationSec || 4,
-        shotIdx: sc.sceneIndex,
+        refImageUrl: seedForVideo,
+        prompt: bp.videoPrompt,
+        negativePrompt: bp.negativePrompt,
+        durationSec: 4,
+        shotIdx: bp.sceneIndex,
         workDir,
       }).catch((e) => ({ ok: false, reason: e?.message || "AI shot exception" }));
 
       if (genRes.ok && genRes.localMp4Path) {
-        const aiFramesDir = path.join(workDir, `ai_frames_${sc.sceneIndex}`);
-        const midFramePath = path.join(workDir, `ai_mid_${sc.sceneIndex}.jpg`);
+        const aiFramesDir = path.join(workDir, `ai_frames_${bp.sceneIndex}`);
+        const midFramePath = path.join(workDir, `ai_mid_${bp.sceneIndex}.jpg`);
         await fs.mkdir(aiFramesDir, { recursive: true });
         await runFfmpeg(ffmpegBin, [
           "-y",
@@ -514,27 +600,25 @@ async function main() {
           const midSrc = path.join(aiFramesDir, aiFiles[Math.floor(aiFiles.length / 2)]);
           await fs.copyFile(midSrc, midFramePath);
           const fidelity = await verifyGeneratedClipFidelity({
-            refImageDataUri: refDataUri,
+            refImageDataUri: rawSourceUrl,
             generatedFramePath: midFramePath,
-            desiredRole: isBannerAmbient ? "background_environment" : (sc.aiShotBrief.role || "background_environment"),
+            desiredRole: "reference_hero_motion",
           });
-          const modeDecision =
-            isBannerAmbient || job.productionMode === "hybrid_cinematic_pro"
-              ? "ai_background_plus_cutout"
-              : fidelity.modeDecision;
+          // Play AI recreated shot full-screen (`ai_reference_video`) so middle scenes replace static poster
           aiShotClips.push({
-            sceneIndex: sc.sceneIndex,
+            slot: bp.slot,
+            sceneIndex: bp.sceneIndex,
             providerId: genRes.providerId,
-            modeDecision,
+            modeDecision: "ai_reference_video",
             similarityScore: fidelity.similarityScore,
             frameUrls: aiFiles.map((f) => pathToFileURL(path.join(aiFramesDir, f)).href),
           });
           console.log(
-            `[studio-ai] Scene ${sc.sceneIndex} generated via ${genRes.providerId} (${aiFiles.length} frames, fidelity=${fidelity.similarityScore}, mode=${modeDecision})`
+            `[studio-ai] ${bp.slot} video generated via ${genRes.providerId} (${aiFiles.length} frames, mode=ai_reference_video)`
           );
         }
       } else if (genRes.reason) {
-        console.log(`[studio-ai] Scene ${sc.sceneIndex} fell back to WebGL2 Cinema (${genRes.reason})`);
+        console.log(`[studio-ai] ${bp.slot} video fell back to recreated WebGL2 (${genRes.reason})`);
       }
     }
   }
@@ -647,6 +731,7 @@ async function main() {
       voiceAudioBase64: undefined,
       customVideoFrameUrls: httpCustomVideoFrameUrls,
       aiShotClips: httpAiShotClips,
+      recreatedVariants,
     };
     const cutTimesSec = await page.evaluate(async (payload) => {
       const cuts = window.__INIT_STUDIO__(payload);
