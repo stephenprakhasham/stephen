@@ -1337,8 +1337,9 @@ if (window.self === window.top) {
       <div class="promo-action-line" id="heroAction">விலையைப் பாருங்கள் <span>✦</span> பிடித்ததைத் தேர்வு செய்யுங்கள்</div>
       <div class="ym-countdown" id="ymCountdown"><span class="cd-label">⏰ OFFER ENDS IN</span><span class="cd-box" id="cdH">00</span><span class="cd-sep">:</span><span class="cd-box" id="cdM">00</span><span class="cd-sep">:</span><span class="cd-box" id="cdS">00</span></div>
       <div id="wsCatalogHeroActions" style="display:none;margin-top:14px;justify-content:center;gap:10px;flex-wrap:wrap">
-        <a href="/api/wholesale/catalog-pdf" download="YAGA-Mobiles-Wholesale-Catalog.pdf" style="display:inline-flex;align-items:center;gap:8px;padding:12px 22px;border-radius:999px;background:linear-gradient(110deg,#16a34a,#15803d);color:#fff;font-weight:900;text-decoration:none;font-size:14px;box-shadow:0 10px 24px rgba(22,163,74,.28)">📄 Download Wholesale PDF Catalog</a>
-        <a href="/api/wholesale/catalog-pdf?inline=1" target="_blank" rel="noopener" style="display:inline-flex;align-items:center;gap:6px;padding:12px 18px;border-radius:999px;background:#fff;border:1.5px solid #cbd5e1;color:#0f172a;font-weight:800;text-decoration:none;font-size:13.5px">👁️ Preview PDF</a>
+        <a href="/api/wholesale/catalog-pdf" download="YAGA-Mobiles-Wholesale-Catalog.pdf" style="display:inline-flex;align-items:center;gap:8px;padding:12px 22px;border-radius:999px;background:linear-gradient(110deg,#16a34a,#15803d);color:#fff;font-weight:900;text-decoration:none;font-size:14px;box-shadow:0 10px 24px rgba(22,163,74,.28)">📄 Download PDF (English)</a>
+        <a href="/api/wholesale/catalog-pdf?lang=ta" download="YAGA-Mobiles-Wholesale-Catalog-Tamil.pdf" style="display:inline-flex;align-items:center;gap:8px;padding:12px 22px;border-radius:999px;background:linear-gradient(110deg,#ea580c,#c2410c);color:#fff;font-weight:900;text-decoration:none;font-size:14px;box-shadow:0 10px 24px rgba(234,88,12,.28)">📄 தமிழ் PDF (Big Images)</a>
+        <a href="/api/wholesale/catalog-pdf?lang=ta&amp;inline=1" target="_blank" rel="noopener" style="display:inline-flex;align-items:center;gap:6px;padding:12px 18px;border-radius:999px;background:#fff;border:1.5px solid #cbd5e1;color:#0f172a;font-weight:800;text-decoration:none;font-size:13.5px">👁️ Preview</a>
       </div>
     </div>
     <div class="title-rule"></div>
@@ -1442,7 +1443,8 @@ if (window.self === window.top) {
         <div class="admin-quick-actions">
           <button type="button" class="admin-action js-add-product">+ Add Product</button>
           <button type="button" class="admin-secondary js-add-banner">+ Add Banner</button>
-          <a href="/api/wholesale/catalog-pdf" download="YAGA-Mobiles-Wholesale-Catalog.pdf" class="admin-secondary" style="text-decoration:none;display:inline-flex;align-items:center;gap:6px">📄 Download Wholesale PDF</a>
+          <a href="/api/wholesale/catalog-pdf" download="YAGA-Mobiles-Wholesale-Catalog.pdf" class="admin-secondary" style="text-decoration:none;display:inline-flex;align-items:center;gap:6px">📄 English PDF</a>
+          <a href="/api/wholesale/catalog-pdf?lang=ta" download="YAGA-Mobiles-Wholesale-Catalog-Tamil.pdf" class="admin-secondary" style="text-decoration:none;display:inline-flex;align-items:center;gap:6px">📄 தமிழ் PDF</a>
         </div>
         <h3 class="admin-section-title">Recent Products</h3>
         <div id="recentProducts" class="admin-manage"></div>
