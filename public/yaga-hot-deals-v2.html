@@ -1336,6 +1336,10 @@ if (window.self === window.top) {
       <p id="heroSupporting">உங்களுக்குப் பிடித்த பொருட்கள்… இனி உங்கள் பட்ஜெட்டுக்குள்!</p>
       <div class="promo-action-line" id="heroAction">விலையைப் பாருங்கள் <span>✦</span> பிடித்ததைத் தேர்வு செய்யுங்கள்</div>
       <div class="ym-countdown" id="ymCountdown"><span class="cd-label">⏰ OFFER ENDS IN</span><span class="cd-box" id="cdH">00</span><span class="cd-sep">:</span><span class="cd-box" id="cdM">00</span><span class="cd-sep">:</span><span class="cd-box" id="cdS">00</span></div>
+      <div id="wsCatalogHeroActions" style="display:none;margin-top:14px;justify-content:center;gap:10px;flex-wrap:wrap">
+        <a href="/api/wholesale/catalog-pdf" download="YAGA-Mobiles-Wholesale-Catalog.pdf" style="display:inline-flex;align-items:center;gap:8px;padding:12px 22px;border-radius:999px;background:linear-gradient(110deg,#16a34a,#15803d);color:#fff;font-weight:900;text-decoration:none;font-size:14px;box-shadow:0 10px 24px rgba(22,163,74,.28)">📄 Download Wholesale PDF Catalog</a>
+        <a href="/api/wholesale/catalog-pdf?inline=1" target="_blank" rel="noopener" style="display:inline-flex;align-items:center;gap:6px;padding:12px 18px;border-radius:999px;background:#fff;border:1.5px solid #cbd5e1;color:#0f172a;font-weight:800;text-decoration:none;font-size:13.5px">👁️ Preview PDF</a>
+      </div>
     </div>
     <div class="title-rule"></div>
   </section>
@@ -1369,6 +1373,7 @@ if (window.self === window.top) {
       </div>
       <div style="display:flex;flex-direction:column;gap:8px;align-items:stretch;min-width:260px">
         <a href="/yagawholesale" target="_top" rel="noopener" style="text-align:center;padding:14px 22px;border-radius:999px;background:linear-gradient(110deg,#FF8A4C,#FF6B35);color:#fff;font-weight:900;text-decoration:none;font-size:15px;box-shadow:0 8px 22px rgba(255,107,53,.28);white-space:nowrap">Visit Wholesale Store →</a>
+        <a href="/api/wholesale/catalog-pdf" download="YAGA-Mobiles-Wholesale-Catalog.pdf" style="text-align:center;padding:10px 18px;border-radius:999px;background:#0f172a;color:#fde047;font-weight:800;text-decoration:none;font-size:13px;white-space:nowrap">📄 Download Wholesale PDF Catalog</a>
         <div style="display:flex;gap:6px;flex-wrap:wrap;background:#fff;padding:6px;border-radius:12px;border:1px solid #F0D6C2">
           <input id="wsMagnetPhone" type="tel" maxlength="15" placeholder="📲 WhatsApp no. for Rate List" aria-label="WhatsApp number for Wholesale Rate List" style="flex:1;min-width:145px;border:0;outline:none;font-size:12.5px;padding:6px 8px">
           <button id="wsMagnetBtn" type="button" style="padding:8px 12px;border:0;border-radius:8px;background:#166534;color:#fff;font-weight:800;font-size:12px;cursor:pointer;white-space:nowrap">Get Rates</button>
@@ -1437,6 +1442,7 @@ if (window.self === window.top) {
         <div class="admin-quick-actions">
           <button type="button" class="admin-action js-add-product">+ Add Product</button>
           <button type="button" class="admin-secondary js-add-banner">+ Add Banner</button>
+          <a href="/api/wholesale/catalog-pdf" download="YAGA-Mobiles-Wholesale-Catalog.pdf" class="admin-secondary" style="text-decoration:none;display:inline-flex;align-items:center;gap:6px">📄 Download Wholesale PDF</a>
         </div>
         <h3 class="admin-section-title">Recent Products</h3>
         <div id="recentProducts" class="admin-manage"></div>
@@ -1448,6 +1454,7 @@ if (window.self === window.top) {
           <select id="filter" aria-label="Filter products"><option value="all">All</option><option value="active">Active</option><option value="archived">Archived</option></select>
           <select id="categoryFilter" aria-label="Filter by category"><option value="all">All categories</option></select>
           <button type="button" class="admin-action js-add-product">+ Add Product</button>
+          <a href="/api/wholesale/catalog-pdf" download="YAGA-Mobiles-Wholesale-Catalog.pdf" class="admin-secondary" style="text-decoration:none;display:inline-flex;align-items:center;gap:6px">📄 Wholesale PDF</a>
         </div>
         <div id="manage" class="admin-manage"></div>
         <div id="productsPager" class="ym-pager hidden" aria-label="Products pagination"></div>
@@ -2846,6 +2853,7 @@ h1,h2,h3{letter-spacing:-.02em}
 <script type="module">
 import{initializeApp}from"https://www.gstatic.com/firebasejs/11.10.0/firebase-app.js";
 import{getDatabase,ref,onValue,get,set,update,remove,runTransaction}from"https://www.gstatic.com/firebasejs/11.10.0/firebase-database.js";const SHOP=new URLSearchParams(location.search).get("shop")==="wholesale"?"wholesale/":"";const dr=(db,path)=>ref(db,SHOP+path);
+if(SHOP==="wholesale/"){const _wsActs=document.getElementById("wsCatalogHeroActions");if(_wsActs)_wsActs.style.display="flex";const _ymAnn=document.getElementById("ymAnnounce");if(_ymAnn)_ymAnn.textContent="🏭 YAGA MOBILES WHOLESALE · 📦 MOQ: 5 Pcs · 🎉 Above ₹5,000 Purchase: Extra 5% Offer · 🚚 Free Delivery All Over Tamil Nadu";}
 import{getAuth,signInWithEmailAndPassword,onAuthStateChanged,signOut}from"https://www.gstatic.com/firebasejs/11.10.0/firebase-auth.js";
 
 const firebaseConfig={apiKey:"AIzaSyCUaJQpWQ6MEM1VqvhhevrOpUFs6zm4Rxs",authDomain:"yaga-hot-deals.firebaseapp.com",databaseURL:"https://yaga-hot-deals-default-rtdb.asia-southeast1.firebasedatabase.app",projectId:"yaga-hot-deals",appId:"1:254497809499:web:25ef75b4432b6d02994b7e"};
@@ -5525,7 +5533,7 @@ async function runReelsAdminNow(dryRun){
             const pollData = await pollRes.json().catch(()=>null);
             if(pollRes.ok && pollData && pollData.ok){
               lastReelsAdminData = pollData;
-              if(pollData.prepared && pollData.prepared.studioVersion === "v8.0" && Number(pollData.prepared.preparedAt || 0) >= startedAt - 10000){
+              if(pollData.prepared && pollData.prepared.studioVersion === "v9.0" && Number(pollData.prepared.preparedAt || 0) >= startedAt - 10000){
                 const p = pollData.prepared;
                 showReelsNotice(`✅ V7.1 Cinema Studio Pro Dry-Run Ready ("${p.candidate?.title || "Deal"}")! Watch below — nothing posted yet.`);
                 renderReelsPreview(p.candidate, p.caption, p.videoUrl, p.voiceScript, pollData.predictedSkill, pollData.nextSong, p);
@@ -5578,7 +5586,7 @@ async function runReelsAdminNow(dryRun){
     // Default Path-A Pro Cinema Motion Studio Worker flow (requires matching V7.1 prepared MP4)
     const activeCustomQ = lastReelsAdminData && lastReelsAdminData.customQueue;
     const latestPrep = saveData.prepared !== undefined ? saveData.prepared : (lastReelsAdminData && lastReelsAdminData.prepared);
-    const readyPro = latestPrep && latestPrep.renderEngine === "path_a_worker" && latestPrep.studioVersion === "v8.0" && latestPrep.stitched && (!activeCustomQ || latestPrep.customQueueId === activeCustomQ.id);
+    const readyPro = latestPrep && latestPrep.renderEngine === "path_a_worker" && latestPrep.studioVersion === "v9.0" && latestPrep.stitched && (!activeCustomQ || latestPrep.customQueueId === activeCustomQ.id);
     const recentHistKeys = new Set((lastReelsAdminData && Array.isArray(lastReelsAdminData.history) ? lastReelsAdminData.history : []).filter(h=>!h.dryRun).slice(0,25).map(h=>h.candidateKey));
     if(workerReady && readyPro && latestPrep.candidate && !recentHistKeys.has(latestPrep.candidate.candidateKey)){
       showReelsNotice(`⚡ Publishing pre-rendered V7.1 Motion Studio Pro Reel ("${latestPrep.candidate.title}") to IG, FB, YT & WhatsApp…`);
