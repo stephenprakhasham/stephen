@@ -195,35 +195,56 @@ async function mapWithConcurrency(items, limit, fn) {
   return results;
 }
 
+function toSlug(s) {
+  return String(s || "")
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, "-")
+    .replace(/^-+|-+$/g, "") || "item";
+}
+
 function buildCatalogHtml({ items, categories, brands, generatedDateStr }) {
+  // Precompute first anchor ID for each brand so Page 2 Brand cards jump directly to that Brand section in the PDF
+  const brandFirstAnchor = new Map();
+  for (const c of categories) {
+    const cSlug = toSlug(c.label);
+    for (const it of c.items) {
+      if (!brandFirstAnchor.has(it.brand)) {
+        brandFirstAnchor.set(it.brand, `brand-${cSlug}-${toSlug(it.brand)}`);
+      }
+    }
+  }
+
   const categoryRowsHtml = categories
-    .map(
-      (c, i) => `
+    .map((c, i) => {
+      const cSlug = toSlug(c.label);
+      return `
       <tr>
-        <td style="font-weight:800;color:#111827">${i + 1}. ${escHtml(c.label)}</td>
+        <td style="font-weight:800"><a class="catJumpLink" href="#cat-${cSlug}">${i + 1}. ${escHtml(c.label)} →</a></td>
         <td>${escHtml(c.subLabels.slice(0, 4).join(", "))}${c.subLabels.length > 4 ? ` +${c.subLabels.length - 4}` : ""}</td>
         <td style="text-align:center;font-weight:800;color:#ea580c">${c.items.length}</td>
         <td style="text-align:right;font-weight:800;color:#0f172a">${formatInr(c.minPrice)} – ${formatInr(c.maxPrice)}</td>
         <td style="text-align:center">${c.minMoq === c.maxMoq ? `${c.minMoq} Pcs` : `${c.minMoq}–${c.maxMoq} Pcs`}</td>
-      </tr>`
-    )
+      </tr>`;
+    })
     .join("");
 
   const brandCardsHtml = brands
-    .map(
-      (b) => `
-      <div class="brandSummaryCard">
+    .map((b) => {
+      const targetAnchor = brandFirstAnchor.get(b.brand) || "index-summary";
+      return `
+      <a class="brandSummaryCard" href="#${targetAnchor}">
         <div class="brandSummaryTop">
-          <span class="brandName">${escHtml(b.brand)}</span>
+          <span class="brandName">${escHtml(b.brand)} ↗</span>
           <span class="brandCount">${b.items.length} SKUs</span>
         </div>
         <div class="brandMeta">From <b>${formatInr(b.minPrice)}</b> · ${escHtml(b.categories.slice(0, 2).join(" · "))}${b.categories.length > 2 ? ` +${b.categories.length - 2}` : ""}</div>
-      </div>`
-    )
+      </a>`;
+    })
     .join("");
 
   const sectionsHtml = categories
     .map((cat) => {
+      const cSlug = toSlug(cat.label);
       // Group inside each category by Brand (alphabetical, YAGA OEM last)
       const byBrand = new Map();
       for (const it of cat.items) {
@@ -238,6 +259,7 @@ function buildCatalogHtml({ items, categories, brands, generatedDateStr }) {
 
       const brandSections = brandGroups
         .map(([brandName, list]) => {
+          const bAnchor = `brand-${cSlug}-${toSlug(brandName)}`;
           const cards = list
             .map((p) => {
               const effMoq = Number(p.moq) > 0 ? Number(p.moq) : 5;
@@ -270,7 +292,7 @@ function buildCatalogHtml({ items, categories, brands, generatedDateStr }) {
             .join("");
 
           return `
-          <div class="brandSubSection">
+          <div class="brandSubSection" id="${bAnchor}">
             <div class="brandSubHead">
               <span class="brandSubTitle">${escHtml(brandName)}</span>
               <span class="brandSubLine"></span>
@@ -282,7 +304,7 @@ function buildCatalogHtml({ items, categories, brands, generatedDateStr }) {
         .join("");
 
       return `
-      <section class="catSection">
+      <section class="catSection" id="cat-${cSlug}">
         <div class="catBanner">
           <div>
             <div class="catEyebrow">WHOLESALE CATEGORY</div>
@@ -292,6 +314,7 @@ function buildCatalogHtml({ items, categories, brands, generatedDateStr }) {
             <span>${cat.items.length} Products</span>
             <span class="dot">·</span>
             <span>Starting ${formatInr(cat.minPrice)}</span>
+            <a class="backToIndexLink" href="#index-summary">↑ Index</a>
           </div>
         </div>
         ${brandSections}
@@ -546,10 +569,29 @@ function buildCatalogHtml({ items, categories, brands, generatedDateStr }) {
     gap: 8px;
   }
   .brandSummaryCard {
+    display: block;
+    text-decoration: none;
+    color: inherit;
     border: 1px solid #e2e8f0;
     background: #f8fafc;
     border-radius: 10px;
     padding: 8px 10px;
+  }
+  .catJumpLink {
+    color: #0f172a;
+    text-decoration: none;
+    font-weight: 800;
+  }
+  .backToIndexLink {
+    display: inline-block;
+    margin-left: 10px;
+    padding: 3px 8px;
+    border-radius: 6px;
+    background: rgba(255,255,255,0.14);
+    color: #fde047;
+    text-decoration: none;
+    font-size: 9.5px;
+    font-weight: 800;
   }
   .brandSummaryTop {
     display: flex;
@@ -859,9 +901,9 @@ function buildCatalogHtml({ items, categories, brands, generatedDateStr }) {
   </div>
 </div>
 
-<div class="summaryPage">
+<div class="summaryPage" id="index-summary">
   <div class="secHeading">
-    <h2>1. Category-Wise Breakup</h2>
+    <h2>1. Category-Wise Breakup (Tap Any Row to Jump)</h2>
     <span>${items.length} Total SKUs</span>
   </div>
   <table class="breakupTable">
@@ -1020,8 +1062,11 @@ async function main() {
   try {
     const page = await browser.newPage();
     await page.setViewport({ width: 794, height: 1123, deviceScaleFactor: 2 });
-    await page.setContent(html, { waitUntil: "networkidle0", timeout: 45000 });
-    await page.evaluate(() => (document.fonts ? document.fonts.ready : Promise.resolve()));
+    await page.setContent(html, { waitUntil: "domcontentloaded", timeout: 45000 });
+    await Promise.race([
+      page.evaluate(() => (document.fonts ? document.fonts.ready : Promise.resolve())),
+      new Promise((r) => setTimeout(r, 3500)),
+    ]);
 
     if (SAVE_PREVIEW_PNG) {
       const coverPng = path.join(PROJECT_ROOT, "reel-studio", "out", "ws_pdf_cover.png");

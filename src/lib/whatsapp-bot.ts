@@ -5,6 +5,7 @@ import {
   markWhatsAppRead,
   sendWhatsAppAudio,
   sendWhatsAppButtons,
+  sendWhatsAppDocument,
   sendWhatsAppImage,
   sendWhatsAppList,
   sendWhatsAppText,
@@ -3263,10 +3264,10 @@ async function routeIncomingWhatsAppMessage(
   const deferMultiTopicToAi = hasGemini && wordCount >= 8;
   const asksUnscriptedContact = /\b(email|e-mail|mail|owner|founder|employees?|staff\s*count)\b/i.test(cmd);
 
-  // 7. Wholesale (/yagawholesale — searches live wholesale/products + Supabase Mobile wholesale too)
+  // 7. Wholesale (/yagawholesale — searches live wholesale/products + sends interactive PDF catalog)
   if (
     cmd === "menu_wholesale" ||
-    /\b(wholesale|bulk|dealer|moq|retailer|105\s*items?)\b/i.test(cmd) ||
+    /\b(wholesale|bulk|dealer|moq|retailer|105\s*items?|rate\s*list|price\s*list|pdf\s*catalog|catalog\s*pdf)\b/i.test(cmd) ||
     /(மொத்த|ஹோல்சேல்|थोक)/.test(cmd)
   ) {
     await rememberCustomerSegment(waId, { preferredDivision: "wholesale" }, dryRun);
@@ -3275,8 +3276,10 @@ async function routeIncomingWhatsAppMessage(
       scope: "wholesale",
       limit: 5,
     });
+    const wantsPdfCatalog = /\b(pdf|rate\s*list|price\s*list|catalog|catalogue)\b/i.test(cmd);
     const isBroadWholesaleRequest =
       cmd === "menu_wholesale" ||
+      wantsPdfCatalog ||
       wsMeta.coreTokens.length === 0 ||
       /^(mobile|mobiles|phone|phones|accessories|accessory)$/i.test(wsMeta.coreTokens.join(" ")) ||
       /\b(105\s*items?|list|catalog|catalogue|categories?|all)\b/i.test(cmd);
@@ -3329,10 +3332,29 @@ async function routeIncomingWhatsAppMessage(
           : "";
       const replyText =
         c.wholesaleBody(knowledge.wholesale.length, `${SITE_ORIGIN}/yagawholesale`, STORE_PHONE) +
+        `\n\n📦 *MOQ:* 5 Pcs | 🎉 *Above ₹5,000:* Extra 5% Offer | 🚚 *Free Delivery All Over Tamil Nadu*` +
         wsCatsLine +
         sampleLines;
       sendResults.push(await sendWhatsAppText(waId, replyText, dryRun));
       if (isBroadWholesaleRequest) {
+        const pdfMeta = await rtdbGet<{ url?: string }>("wholesale/marketing/catalogPdf").catch(() => null);
+        const pdfUrl =
+          pdfMeta?.url && /^https?:\/\//i.test(pdfMeta.url)
+            ? pdfMeta.url
+            : `${SITE_ORIGIN}/api/wholesale/catalog-pdf`;
+        const pdfCaption =
+          lang === "ta"
+            ? "📄 YAGA Mobiles Wholesale Rate List PDF (Category & Brand Breakup · MOQ 5 Pcs · Above ₹5,000 Extra 5% Off · Free TN Delivery)"
+            : "📄 YAGA Mobiles Wholesale Rate List PDF (Click any Category or Brand inside to jump directly!)";
+        sendResults.push(
+          await sendWhatsAppDocument(
+            waId,
+            pdfUrl,
+            "YAGA-Mobiles-Wholesale-Catalog.pdf",
+            pdfCaption,
+            dryRun
+          )
+        );
         await sendWhatsAppButtons(
           waId,
           lang === "ta"

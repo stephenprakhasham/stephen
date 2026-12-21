@@ -496,3 +496,29 @@ export async function sendWhatsAppAudio(
     dryRun || Boolean(upload.skipped)
   );
 }
+
+/**
+ * Sends a clickable PDF/document attachment via Meta WhatsApp Cloud API.
+ */
+export async function sendWhatsAppDocument(
+  to: string,
+  documentUrl: string,
+  filename = "YAGA-Mobiles-Wholesale-Catalog.pdf",
+  caption?: string,
+  dryRun = false
+): Promise<WhatsAppSendResult> {
+  return callWhatsAppMessagesApi(
+    {
+      messaging_product: "whatsapp",
+      recipient_type: "individual",
+      to,
+      type: "document",
+      document: {
+        link: documentUrl,
+        filename,
+        ...(caption ? { caption: caption.slice(0, 1024) } : {}),
+      },
+    },
+    dryRun
+  );
+}
