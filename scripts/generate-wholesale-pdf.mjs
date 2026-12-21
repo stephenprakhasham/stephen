@@ -30,7 +30,7 @@ const SHOULD_UPLOAD = args.has("--upload");
 const SAVE_PREVIEW_PNG = args.has("--preview");
 const LANG = argsList.find((a) => a.startsWith("--lang="))?.split("=")[1] === "ta" ? "ta" : "en";
 const IS_TAMIL = LANG === "ta";
-const BIG_IMAGES = args.has("--big-images") || IS_TAMIL;
+const BIG_IMAGES = !args.has("--compact");
 
 async function loadEnvLocal() {
   const envFile = path.join(PROJECT_ROOT, ".env.local");
@@ -192,7 +192,7 @@ async function fetchProductThumbnailDataUrl(rtdbBase, authSuffix, product) {
     const m = rawDataUrl.match(/^data:([^;]+);base64,(.+)$/);
     if (!m) return rawDataUrl;
     const rawBuf = Buffer.from(m[2], "base64");
-    const thumbSize = BIG_IMAGES ? 460 : 260;
+    const thumbSize = BIG_IMAGES ? 580 : 260;
     const optBuf = await sharp(rawBuf)
       .resize(thumbSize, thumbSize, { fit: "contain", background: { r: 255, g: 255, b: 255, alpha: 1 } })
       .jpeg({ quality: BIG_IMAGES ? 84 : 78, mozjpeg: true })
@@ -344,13 +344,13 @@ function buildCatalogHtml({ items, categories, brands, generatedDateStr }) {
     .join("");
 
   return `<!doctype html>
-<html lang="en">
+<html lang="${IS_TAMIL ? "ta" : "en"}">
 <head>
 <meta charset="utf-8" />
 <title>YAGA Mobiles Wholesale Catalog</title>
 <link rel="preconnect" href="https://fonts.googleapis.com" />
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-<link href="https://fonts.googleapis.com/css2?family=Noto+Sans+Tamil:wght@500;700&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
+<link href="https://fonts.googleapis.com/css2?family=Anek+Tamil:wght@600;700;800&family=Baloo+Thambi+2:wght@700;800&family=Noto+Sans+Tamil:wght@600;700;800;900&family=Plus+Jakarta+Sans:wght@500;600;700;800&display=swap" rel="stylesheet" />
 <style>
   @page {
     size: A4 portrait;
@@ -362,11 +362,18 @@ function buildCatalogHtml({ items, categories, brands, generatedDateStr }) {
   * { box-sizing: border-box; }
   body {
     margin: 0;
-    font-family: 'Plus Jakarta Sans', 'Noto Sans Tamil', system-ui, -apple-system, sans-serif;
+    font-family: ${IS_TAMIL ? "'Anek Tamil', 'Noto Sans Tamil', 'Plus Jakarta Sans'" : "'Plus Jakarta Sans', 'Anek Tamil', 'Noto Sans Tamil'"}, system-ui, -apple-system, sans-serif;
     color: #0f172a;
     background: #ffffff;
     -webkit-print-color-adjust: exact;
     print-color-adjust: exact;
+  }
+  html[lang="ta"] .coverTitle,
+  html[lang="ta"] .catBanner h2,
+  html[lang="ta"] .secHeading h2 {
+    font-family: 'Baloo Thambi 2', 'Anek Tamil', 'Noto Sans Tamil', sans-serif;
+    letter-spacing: 0.2px;
+    line-height: 1.18;
   }
 
   /* Cover Page */
@@ -703,31 +710,32 @@ function buildCatalogHtml({ items, categories, brands, generatedDateStr }) {
   .cardGrid {
     display: grid;
     grid-template-columns: repeat(${BIG_IMAGES ? 2 : 3}, 1fr);
-    gap: ${BIG_IMAGES ? "12px" : "9px"};
+    gap: ${BIG_IMAGES ? "13px" : "9px"};
   }
   .prodCard {
-    border: 1px solid #e2e8f0;
-    border-radius: 12px;
+    border: 1.5px solid #e2e8f0;
+    border-radius: 14px;
     overflow: hidden;
     background: #ffffff;
     display: flex;
     flex-direction: column;
+    box-shadow: 0 4px 14px rgba(15, 23, 42, 0.05);
     break-inside: avoid;
     page-break-inside: avoid;
   }
   .prodThumbWrap {
     position: relative;
-    height: ${BIG_IMAGES ? "215px" : "118px"};
+    height: ${BIG_IMAGES ? "278px" : "118px"};
     background: #ffffff;
     border-bottom: 1px solid #f1f5f9;
     display: flex;
     align-items: center;
     justify-content: center;
-    padding: ${BIG_IMAGES ? "10px" : "6px"};
+    padding: ${BIG_IMAGES ? "6px" : "6px"};
   }
   .prodThumb {
     max-width: 100%;
-    max-height: ${BIG_IMAGES ? "196px" : "104px"};
+    max-height: ${BIG_IMAGES ? "266px" : "104px"};
     object-fit: contain;
   }
   .prodNoImg {
@@ -759,19 +767,19 @@ function buildCatalogHtml({ items, categories, brands, generatedDateStr }) {
     font-weight: 700;
   }
   .prodBody {
-    padding: 8px 9px 9px 9px;
+    padding: 10px 12px 11px 12px;
     display: flex;
     flex-direction: column;
-    gap: 6px;
+    gap: 7px;
     flex: 1;
     justify-content: space-between;
   }
   .prodTitle {
-    font-size: 10.5px;
-    font-weight: 700;
-    line-height: 1.3;
+    font-size: ${BIG_IMAGES ? "12.5px" : "10.5px"};
+    font-weight: 800;
+    line-height: 1.32;
     color: #0f172a;
-    min-height: 27px;
+    min-height: ${BIG_IMAGES ? "33px" : "27px"};
   }
   .prodPriceRow {
     display: flex;
@@ -780,13 +788,13 @@ function buildCatalogHtml({ items, categories, brands, generatedDateStr }) {
     gap: 4px;
   }
   .prodPriceLabel {
-    font-size: 7.5px;
+    font-size: 8px;
     font-weight: 800;
     color: #64748b;
     letter-spacing: 0.5px;
   }
   .prodPrice {
-    font-size: 16px;
+    font-size: ${BIG_IMAGES ? "20px" : "16px"};
     font-weight: 800;
     color: #ea580c;
     line-height: 1;
@@ -1094,7 +1102,7 @@ async function main() {
     await page.setContent(html, { waitUntil: "domcontentloaded", timeout: 45000 });
     await Promise.race([
       page.evaluate(() => (document.fonts ? document.fonts.ready : Promise.resolve())),
-      new Promise((r) => setTimeout(r, 3500)),
+      new Promise((r) => setTimeout(r, 5500)),
     ]);
 
     if (SAVE_PREVIEW_PNG) {
