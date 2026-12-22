@@ -29,24 +29,46 @@ export const HOUR_MS = 3_600_000;
 export const MAX_LEAD_AGE_MS = 23.5 * HOUR_MS;
 /** Safe 30-min buffer inside Meta's 72h Click-to-WhatsApp Free Entry Point window. */
 export const CTWA_FEP_WINDOW_MS = 71.5 * HOUR_MS;
-/** Minimum gap between automated touches so hourly cron runs stay ~8h apart. */
-export const MIN_TOUCH_COOLDOWN_MS = 7.5 * HOUR_MS;
+/** Minimum gap between automated touches so hourly cron runs stay ~4h apart. */
+export const MIN_TOUCH_COOLDOWN_MS = 3.5 * HOUR_MS;
 const MAX_BATCH = 50;
 const MAX_BROADCAST_BATCH = 250;
 
 const SITE_ORIGIN = process.env.NEXT_PUBLIC_SITE_URL || "https://yagagroup.vercel.app";
 
-/** Three automatic free-window reminders spaced at ~8h intervals inside 24 hours. */
-export const TOUCH_DELAYS_MS: Record<1 | 2 | 3, number> = {
-  1: 8 * HOUR_MS,
-  2: 16 * HOUR_MS,
-  3: 22.5 * HOUR_MS,
+export type FollowupTouch24h = 1 | 2 | 3 | 4 | 5 | 6;
+export type CtwaTouch72h = 4 | 5 | 6 | 7 | 8 | 9 | 10 | 11 | 12 | 13 | 14 | 15;
+
+/** Returns true during IST quiet hours (10:00 PM to 7:59 AM IST). */
+export function isQuietHoursIST(now = Date.now()): boolean {
+  const istHour = new Date(now + 5.5 * HOUR_MS).getUTCHours();
+  return istHour >= 22 || istHour < 8;
+}
+
+/** Six automatic free-window reminders spaced at ~4h intervals inside 24 hours. */
+export const TOUCH_DELAYS_MS: Record<FollowupTouch24h, number> = {
+  1: 4 * HOUR_MS,
+  2: 8 * HOUR_MS,
+  3: 12 * HOUR_MS,
+  4: 16 * HOUR_MS,
+  5: 20 * HOUR_MS,
+  6: 23 * HOUR_MS,
 };
 
-/** Day 2 (36h) & Day 3 (60h) ₹0 Meta Free Entry Point template reminders for CTWA Ad leads. */
-export const CTWA_TOUCH_DELAYS_MS: Record<4 | 5, number> = {
-  4: 36 * HOUR_MS,
-  5: 60 * HOUR_MS,
+/** 24h-72h ₹0 Meta Free Entry Point (CTWA Ad leads only) touches every 4 hours. */
+export const CTWA_TOUCH_DELAYS_MS: Record<CtwaTouch72h, number> = {
+  4: 28 * HOUR_MS,
+  5: 32 * HOUR_MS,
+  6: 36 * HOUR_MS,
+  7: 40 * HOUR_MS,
+  8: 44 * HOUR_MS,
+  9: 48 * HOUR_MS,
+  10: 52 * HOUR_MS,
+  11: 56 * HOUR_MS,
+  12: 60 * HOUR_MS,
+  13: 64 * HOUR_MS,
+  14: 68 * HOUR_MS,
+  15: 71.5 * HOUR_MS,
 };
 
 export type CampaignIntent = "hot_deals" | "wholesale" | "digital" | "jewellery" | "mobiles";
@@ -61,7 +83,7 @@ export interface FollowupCandidate {
   ageMs: number;
   hoursAgo: number;
   followupTouch: number;
-  nextDueTouch: 1 | 2 | 3 | null;
+  nextDueTouch: FollowupTouch24h | null;
   lastProductIds?: string[];
   lastCategory?: string;
 }
@@ -77,7 +99,7 @@ export interface Ctwa72hCandidate {
   ctwaHoursAgo: number;
   hoursRemaining72h: number;
   ctwaTouch: number;
-  nextDueTouch: 4 | 5 | null;
+  nextDueTouch: CtwaTouch72h | null;
   adSourceId?: string;
   adHeadline?: string;
   ctwaClid?: string;
@@ -88,12 +110,17 @@ export interface Ctwa72hCandidate {
 
 export interface AutoReminderPreview {
   now: number;
+  quietHoursActive?: boolean;
   active24hNonBuyers: number;
   dueTouch1Count: number;
   dueTouch2Count: number;
   dueTouch3Count: number;
+  dueTouch4Count?: number;
+  dueTouch5Count?: number;
+  dueTouch6Count?: number;
   dueTotalCount: number;
   completed3Count: number;
+  completed6Count?: number;
   ctwa72hNonBuyers?: number;
   dueCtwaTouch4Count?: number;
   dueCtwaTouch5Count?: number;
@@ -148,14 +175,15 @@ export interface AutoReminderReport {
   dryRun: boolean;
   trigger: "cron" | "manual";
   timestamp: number;
+  quietHoursActive?: boolean;
   attempted: number;
   sent: number;
   failedCount: number;
-  touchCounts: Record<1 | 2 | 3, number>;
+  touchCounts: Record<FollowupTouch24h, number>;
   results: Array<{
     waId: string;
     name: string;
-    touch: 1 | 2 | 3;
+    touch: FollowupTouch24h;
     ok: boolean;
     error?: string;
   }>;
@@ -195,15 +223,16 @@ function getNextDueTouch(
   currentTouch: number,
   lastSentAt: number | undefined,
   now: number
-): 1 | 2 | 3 | null {
-  if (currentTouch >= 3) return null;
-  // Require ~8h gap after any earlier reminder before firing the next one.
+): FollowupTouch24h | null {
+  if (currentTouch >= 6) return null;
+  // Require ~3.5h gap after any earlier reminder before firing the next one.
   if (currentTouch > 0 && lastSentAt && now - lastSentAt < MIN_TOUCH_COOLDOWN_MS) {
     return null;
   }
-  if (currentTouch < 1 && ageMs >= TOUCH_DELAYS_MS[1]) return 1;
-  if (currentTouch < 2 && ageMs >= TOUCH_DELAYS_MS[2]) return 2;
-  if (currentTouch < 3 && ageMs >= TOUCH_DELAYS_MS[3]) return 3;
+  const touches: FollowupTouch24h[] = [1, 2, 3, 4, 5, 6];
+  for (const t of touches) {
+    if (currentTouch < t && ageMs >= TOUCH_DELAYS_MS[t]) return t;
+  }
   return null;
 }
 
@@ -253,11 +282,11 @@ export function collect24hNonBuyerCandidates(
   return out.sort((a, b) => b.lastInboundAt - a.lastInboundAt);
 }
 
-/** Formats a localized Touch 1 (8h), Touch 2 (16h), or Touch 3 (22.5h) reminder message. */
+/** Formats a localized 4-hour interval reminder message (Touches 1..6 inside 24h). */
 export function build24hReminderMessage(options: {
   name: string;
   lang: Lang;
-  touch: 1 | 2 | 3;
+  touch: FollowupTouch24h;
   featuredProduct?: FirebaseProduct;
 }): string {
   const { name, lang, touch, featuredProduct } = options;
@@ -281,21 +310,30 @@ export function build24hReminderMessage(options: {
         ? `_मैसेज रोकने के लिए *STOP* लिखकर भेजें_`
         : `_Reply *STOP* anytime to unsubscribe_`;
 
-  const bodies: Record<Lang, Record<1 | 2 | 3, string>> = {
+  const bodies: Record<Lang, Record<FollowupTouch24h, string>> = {
     ta: {
       1: `வணக்கம்${customerName ? ` ${customerName}` : ""}! Yaga Mart-ல் நீங்கள் பார்த்த *${featuredName}*${priceNote} இப்போது கையிருப்பில் உள்ளது. இன்றைய விலையில் ஆர்டர் செய்ய விரும்புகிறீர்களா?\n\n🛒 பார்க்க: ${dealUrl}`,
-      2: `வணக்கம்${customerName ? ` ${customerName}` : ""}! எங்கள் *${featuredName}*${priceNote} சிறப்பு சலுகை இன்னும் நேரலையில் உள்ளது. விலை அல்லது டெலிவரி விவரங்களுக்கு இங்கே பதில் அனுப்பவும்:\n\n🛒 ${dealUrl}`,
-      3: `வணக்கம்${customerName ? ` ${customerName}` : ""}! Yaga Mart-ன் இன்றைய சலுகை விரைவில் முடிவடைகிறது. ஆர்டர் செய்ய வேண்டுமென்றால் இந்த இணைப்பில் நேரடியாக பதிவு செய்யலாம்:\n\n🛒 ${dealUrl}`,
+      2: `வணக்கம்${customerName ? ` ${customerName}` : ""}! *${featuredName}*${priceNote} பற்றி ஏதேனும் சந்தேகம் (விலை / COD / டெலிவரி) இருந்தால் இங்கே மெசேஜ் செய்யுங்கள், உடனே உதவுகிறோம்!\n\n🛒 ${dealUrl}`,
+      3: `வணக்கம்${customerName ? ` ${customerName}` : ""}! தமிழ்நாடு முழுவதும் விரைவான டெலிவரி & COD வசதியுடன் *${featuredName}*${priceNote} இப்போது கிடைக்கிறது.\n\n🛒 ஆர்டர் செய்ய: ${dealUrl}`,
+      4: `வணக்கம்${customerName ? ` ${customerName}` : ""}! எங்கள் *${featuredName}*${priceNote} சிறப்பு சலுகை இன்னும் நேரலையில் உள்ளது. விலை அல்லது டெலிவரி விவரங்களுக்கு இங்கே பதில் அனுப்பவும்:\n\n🛒 ${dealUrl}`,
+      5: `வணக்கம்${customerName ? ` ${customerName}` : ""}! இன்றைய பேட்ச் ஆர்டர்கள் விரைவில் முடிவடைகின்றன — *${featuredName}*${priceNote} உங்கள் ஆர்டரை உறுதி செய்ய வேண்டுமா?\n\n🛒 ${dealUrl}`,
+      6: `வணக்கம்${customerName ? ` ${customerName}` : ""}! Yaga Mart-ன் இன்றைய சலுகை விரைவில் முடிவடைகிறது. ஆர்டர் செய்ய வேண்டுமென்றால் இந்த இணைப்பில் நேரடியாக பதிவு செய்யலாம்:\n\n🛒 ${dealUrl}`,
     },
     hi: {
       1: `नमस्ते${customerName ? ` ${customerName}` : ""}! Yaga Mart पर *${featuredName}*${priceNote} अभी उपलब्ध है। क्या आप आज के ऑफर प्राइस पर ऑर्डर करना चाहेंगे?\n\n🛒 देखें: ${dealUrl}`,
-      2: `नमस्ते${customerName ? ` ${customerName}` : ""}! *${featuredName}*${priceNote} पर हमारा खास ऑफर अभी भी चालू है। कीमत या डिलीवरी जानकारी के लिए यहाँ रिप्लाई करें:\n\n🛒 ${dealUrl}`,
-      3: `नमस्ते${customerName ? ` ${customerName}` : ""}! Yaga Mart का आज का स्पेशल ऑफर जल्द समाप्त होने वाला है। ऑर्डर करने के लिए नीचे क्लिक करें:\n\n🛒 ${dealUrl}`,
+      2: `नमस्ते${customerName ? ` ${customerName}` : ""}! *${featuredName}*${priceNote} की कीमत या COD डिलीवरी से जुड़ा कोई सवाल हो तो अभी रिप्लाई करें!\n\n🛒 ${dealUrl}`,
+      3: `नमस्ते${customerName ? ` ${customerName}` : ""}! तेज़ डिलीवरी और COD सुविधा के साथ *${featuredName}*${priceNote} अभी उपलब्ध है।\n\n🛒 ऑर्डर करें: ${dealUrl}`,
+      4: `नमस्ते${customerName ? ` ${customerName}` : ""}! *${featuredName}*${priceNote} पर हमारा खास ऑफर अभी भी चालू है। जानकारी के लिए यहाँ रिप्लाई करें:\n\n🛒 ${dealUrl}`,
+      5: `नमस्ते${customerName ? ` ${customerName}` : ""}! आज के डिस्पैच स्लॉट जल्द बंद हो रहे हैं — क्या हम आपका *${featuredName}*${priceNote} ऑर्डर कन्फर्म करें?\n\n🛒 ${dealUrl}`,
+      6: `नमस्ते${customerName ? ` ${customerName}` : ""}! Yaga Mart का आज का स्पेशल ऑफर जल्द समाप्त होने वाला है। ऑर्डर करने के लिए नीचे क्लिक करें:\n\n🛒 ${dealUrl}`,
     },
     en: {
       1: `Hi${customerName ? ` ${customerName}` : ""}! Just checking in from Yaga Mart — *${featuredName}*${priceNote} is in stock right now. Would you like help completing your order?\n\n🛒 View deals: ${dealUrl}`,
-      2: `Hi${customerName ? ` ${customerName}` : ""}! Quick reminder from Yaga Mart — our special offer on *${featuredName}*${priceNote} is still active. Reply anytime if you have questions:\n\n🛒 ${dealUrl}`,
-      3: `Hi${customerName ? ` ${customerName}` : ""}! Final reminder for today from Yaga Mart — grab today's offer on *${featuredName}*${priceNote} before prices update.\n\n🛒 Order now: ${dealUrl}`,
+      2: `Hi${customerName ? ` ${customerName}` : ""}! Have any questions on *${featuredName}*${priceNote} (pricing, COD, or delivery time)? Reply here and we'll assist right away!\n\n🛒 ${dealUrl}`,
+      3: `Hi${customerName ? ` ${customerName}` : ""}! *${featuredName}*${priceNote} is ready for fast dispatch with Cash on Delivery support.\n\n🛒 Order here: ${dealUrl}`,
+      4: `Hi${customerName ? ` ${customerName}` : ""}! Quick reminder from Yaga Mart — our special offer on *${featuredName}*${priceNote} is still active. Reply anytime if you have questions:\n\n🛒 ${dealUrl}`,
+      5: `Hi${customerName ? ` ${customerName}` : ""}! Today's dispatch batch is closing soon — would you like us to reserve *${featuredName}*${priceNote} for you?\n\n🛒 ${dealUrl}`,
+      6: `Hi${customerName ? ` ${customerName}` : ""}! Final reminder for today from Yaga Mart — grab today's offer on *${featuredName}*${priceNote} before prices update.\n\n🛒 Order now: ${dealUrl}`,
     },
   };
 
@@ -368,13 +406,15 @@ function getNextCtwaDueTouch(
   currentCtwaTouch: number,
   lastCtwaSentAt: number | undefined,
   now: number
-): 4 | 5 | null {
-  if (currentCtwaTouch >= 5) return null;
+): CtwaTouch72h | null {
+  if (currentCtwaTouch >= 15) return null;
   if (currentCtwaTouch >= 4 && lastCtwaSentAt && now - lastCtwaSentAt < MIN_TOUCH_COOLDOWN_MS) {
     return null;
   }
-  if (currentCtwaTouch < 4 && ctwaAgeMs >= CTWA_TOUCH_DELAYS_MS[4]) return 4;
-  if (currentCtwaTouch < 5 && ctwaAgeMs >= CTWA_TOUCH_DELAYS_MS[5]) return 5;
+  const touches: CtwaTouch72h[] = [4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15];
+  for (const t of touches) {
+    if (currentCtwaTouch < t && ctwaAgeMs >= CTWA_TOUCH_DELAYS_MS[t]) return t;
+  }
   return null;
 }
 
@@ -449,21 +489,36 @@ export async function preview24hAutoReminders(options?: {
   const dueTouch1Count = candidates.filter((c) => c.nextDueTouch === 1).length;
   const dueTouch2Count = candidates.filter((c) => c.nextDueTouch === 2).length;
   const dueTouch3Count = candidates.filter((c) => c.nextDueTouch === 3).length;
+  const dueTouch4Count = candidates.filter((c) => c.nextDueTouch === 4).length;
+  const dueTouch5Count = candidates.filter((c) => c.nextDueTouch === 5).length;
+  const dueTouch6Count = candidates.filter((c) => c.nextDueTouch === 6).length;
   const dueCtwaTouch4Count = ctwaCandidates.filter((c) => c.nextDueTouch === 4).length;
   const dueCtwaTouch5Count = ctwaCandidates.filter((c) => c.nextDueTouch === 5).length;
+  const dueCtwaTotalCount = ctwaCandidates.filter((c) => c.nextDueTouch !== null).length;
 
   return {
     now,
+    quietHoursActive: isQuietHoursIST(now),
     active24hNonBuyers: candidates.length,
     dueTouch1Count,
     dueTouch2Count,
     dueTouch3Count,
-    dueTotalCount: dueTouch1Count + dueTouch2Count + dueTouch3Count,
+    dueTouch4Count,
+    dueTouch5Count,
+    dueTouch6Count,
+    dueTotalCount:
+      dueTouch1Count +
+      dueTouch2Count +
+      dueTouch3Count +
+      dueTouch4Count +
+      dueTouch5Count +
+      dueTouch6Count,
     completed3Count: candidates.filter((c) => c.followupTouch >= 3).length,
+    completed6Count: candidates.filter((c) => c.followupTouch >= 6).length,
     ctwa72hNonBuyers: ctwaCandidates.length,
     dueCtwaTouch4Count,
     dueCtwaTouch5Count,
-    dueCtwaTotalCount: dueCtwaTouch4Count + dueCtwaTouch5Count,
+    dueCtwaTotalCount,
     ctwaTemplatesConfigured: getCtwaTemplateConfig(),
     candidates: candidates.slice(0, MAX_BATCH),
     ctwaCandidates: ctwaCandidates.slice(0, MAX_BATCH),
@@ -514,10 +569,11 @@ async function recordOutboundFollowup(options: {
   }
 }
 
-/** Sends all due 8h-interval reminders inside the 24h free window automatically. */
+/** Sends all due 4h-interval reminders inside the 24h free window automatically (respecting 10 PM - 8 AM IST quiet hours). */
 export async function run24hAutoReminders(options: {
   trigger?: "cron" | "manual";
   dryRun?: boolean;
+  ignoreQuietHours?: boolean;
   now?: number;
   chats?: WhatsAppChatRecord[];
   buyerTails?: Set<string>;
@@ -525,6 +581,23 @@ export async function run24hAutoReminders(options: {
 } = {}): Promise<AutoReminderReport> {
   const trigger = options.trigger || "manual";
   const dryRun = Boolean(options.dryRun);
+  const nowCheck = options.now ?? Date.now();
+
+  if (!options.ignoreQuietHours && isQuietHoursIST(nowCheck)) {
+    return {
+      ok: true,
+      dryRun,
+      trigger,
+      timestamp: nowCheck,
+      quietHoursActive: true,
+      attempted: 0,
+      sent: 0,
+      failedCount: 0,
+      touchCounts: { 1: 0, 2: 0, 3: 0, 4: 0, 5: 0, 6: 0 },
+      results: [],
+    };
+  }
+
   const { now, products, candidates } = await resolveContext(options);
   const due = candidates.filter((c) => c.nextDueTouch !== null).slice(0, MAX_BATCH);
 
@@ -533,10 +606,11 @@ export async function run24hAutoReminders(options: {
     dryRun,
     trigger,
     timestamp: now,
+    quietHoursActive: false,
     attempted: 0,
     sent: 0,
     failedCount: 0,
-    touchCounts: { 1: 0, 2: 0, 3: 0 },
+    touchCounts: { 1: 0, 2: 0, 3: 0, 4: 0, 5: 0, 6: 0 },
     results: [],
   };
 
@@ -554,7 +628,7 @@ export async function run24hAutoReminders(options: {
 
     if (res.ok) {
       report.sent += 1;
-      report.touchCounts[touch] += 1;
+      report.touchCounts[touch] = (report.touchCounts[touch] || 0) + 1;
       if (!dryRun) {
         await recordOutboundFollowup({
           id: `auto_rem_${touch}_${now}`,
@@ -587,15 +661,16 @@ export interface Ctwa72hFollowupReport {
   dryRun: boolean;
   trigger: "cron" | "manual";
   timestamp: number;
+  quietHoursActive?: boolean;
   attempted: number;
   sent: number;
   skippedMissingTemplate: number;
   failedCount: number;
-  touchCounts: Record<4 | 5, number>;
+  touchCounts: Record<number, number>;
   results: Array<{
     waId: string;
     name: string;
-    touch: 4 | 5;
+    touch: CtwaTouch72h;
     campaignIntent: CampaignIntent;
     templateName: string;
     ok: boolean;
@@ -606,11 +681,11 @@ export interface Ctwa72hFollowupReport {
 
 /**
  * Builds campaign-aware template parameters {{1}} Customer Name, {{2}} Offer/Item Focus, {{3}} URL
- * for 24h-72h Meta Free Entry Point (₹0) Touch 4 (36h) & Touch 5 (60h) follow-ups.
+ * for 24h-72h Meta Free Entry Point (₹0) 4h-interval follow-ups (Touches 4..15).
  */
 export function build72hCtwaTemplateParams(options: {
   candidate: Ctwa72hCandidate;
-  touch: 4 | 5;
+  touch: CtwaTouch72h;
   featuredProduct?: FirebaseProduct;
 }): {
   customerName: string;
@@ -654,23 +729,26 @@ export function build72hCtwaTemplateParams(options: {
   };
 
   const focus = intentFocusMap[candidate.campaignIntent];
-  const focusOffer = touch === 4 ? focus.day2 : focus.day3;
+  const isDay2 = touch <= 9; // 28h..48h vs 52h..71.5h
+  const focusOffer = isDay2 ? focus.day2 : focus.day3;
   const destinationUrl = focus.url;
   const bodyParams = [customerName, focusOffer, destinationUrl];
+  const hoursMark = Math.round((CTWA_TOUCH_DELAYS_MS[touch] / HOUR_MS) * 10) / 10;
   const previewText =
-    `[CTWA 72h ₹0 Template Touch ${touch} @ ${touch === 4 ? "36h" : "60h"}] ` +
+    `[CTWA 72h ₹0 Template Touch ${touch} @ ${hoursMark}h] ` +
     `Hi ${customerName} — ${focusOffer}. Check: ${destinationUrl}`;
 
   return { customerName, focusOffer, destinationUrl, bodyParams, previewText };
 }
 
 /**
- * Runs Day 2 (36h) & Day 3 (60h) CTWA 72h Free Entry Point (₹0) template follow-ups.
- * Never sends plain free-form text outside 24h from lastInboundAt so error #131047 never occurs.
+ * Runs 24h-72h CTWA 72h Free Entry Point (₹0 only) 4h-interval template follow-ups,
+ * respecting 10 PM - 8 AM IST quiet hours.
  */
 export async function run72hCtwaFollowups(options: {
   trigger?: "cron" | "manual";
   dryRun?: boolean;
+  ignoreQuietHours?: boolean;
   now?: number;
   chats?: WhatsAppChatRecord[];
   buyerTails?: Set<string>;
@@ -681,6 +759,24 @@ export async function run72hCtwaFollowups(options: {
 } = {}): Promise<Ctwa72hFollowupReport> {
   const trigger = options.trigger || "manual";
   const dryRun = Boolean(options.dryRun);
+  const nowCheck = options.now ?? Date.now();
+
+  if (!options.ignoreQuietHours && isQuietHoursIST(nowCheck)) {
+    return {
+      ok: true,
+      dryRun,
+      trigger,
+      timestamp: nowCheck,
+      quietHoursActive: true,
+      attempted: 0,
+      sent: 0,
+      skippedMissingTemplate: 0,
+      failedCount: 0,
+      touchCounts: {},
+      results: [],
+    };
+  }
+
   const { now, chats, buyerTails, products } = await resolveContext(options);
   const candidates = collect72hCtwaCandidates(chats, buyerTails, now);
   const due = candidates.filter((c) => c.nextDueTouch !== null).slice(0, MAX_BATCH);
@@ -691,22 +787,23 @@ export async function run72hCtwaFollowups(options: {
     dryRun,
     trigger,
     timestamp: now,
+    quietHoursActive: false,
     attempted: 0,
     sent: 0,
     skippedMissingTemplate: 0,
     failedCount: 0,
-    touchCounts: { 4: 0, 5: 0 },
+    touchCounts: {},
     results: [],
   };
 
   for (const candidate of due) {
     const touch = candidate.nextDueTouch!;
-    const templateName =
-      touch === 4
-        ? (options.day2TemplateOverride ?? cfg.day2Template).trim()
-        : (options.day3TemplateOverride ?? cfg.day3Template).trim();
+    const useDay2 = touch % 2 === 0;
+    const d2 = (options.day2TemplateOverride ?? cfg.day2Template).trim();
+    const d3 = (options.day3TemplateOverride ?? cfg.day3Template).trim();
+    const templateName = useDay2 ? (d2 || d3) : (d3 || d2);
     const langCode = (
-      options.languageCodeOverride ?? (touch === 4 ? cfg.day2Lang : cfg.day3Lang)
+      options.languageCodeOverride ?? (useDay2 ? cfg.day2Lang : cfg.day3Lang)
     ).trim() || "en";
 
     const featured = pickFeaturedProductForCandidate(candidate, products);
@@ -745,7 +842,7 @@ export async function run72hCtwaFollowups(options: {
 
     if (res.ok) {
       report.sent += 1;
-      report.touchCounts[touch] += 1;
+      report.touchCounts[touch] = (report.touchCounts[touch] || 0) + 1;
       if (!dryRun) {
         await recordOutboundFollowup({
           id: `ctwa_fep_${touch}_${now}`,

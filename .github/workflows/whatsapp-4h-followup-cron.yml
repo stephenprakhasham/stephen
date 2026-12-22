@@ -1,0 +1,26 @@
+name: YAGA WhatsApp 4-Hour Follow-Up Automation
+
+on:
+  schedule:
+    # Runs every hour during 08:30-21:30 IST (03:00-16:00 UTC); quiet hours 10 PM - 8 AM IST are enforced in code too.
+    - cron: "0 3-16 * * *"
+  workflow_dispatch: {}
+
+jobs:
+  run-whatsapp-4h-followups:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Trigger 4h (0-24h) and 72h CTWA Free-Tier Follow-Ups
+        env:
+          SITE_URL: ${{ secrets.NEXT_PUBLIC_SITE_URL }}
+          CRON_SECRET: ${{ secrets.CRON_SECRET }}
+        run: |
+          if [ -z "$CRON_SECRET" ]; then
+            echo "CRON_SECRET secret is not set in GitHub Actions."
+            exit 1
+          fi
+          TARGET_ORIGIN="${SITE_URL:-https://yagagroup.vercel.app}"
+          curl --fail --silent --show-error \
+            -H "Authorization: Bearer ${CRON_SECRET}" \
+            "${TARGET_ORIGIN%/}/api/whatsapp/cron/morning"
