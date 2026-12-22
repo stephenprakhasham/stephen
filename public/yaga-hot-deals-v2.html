@@ -1427,6 +1427,7 @@ if (window.self === window.top) {
         <button class="admin-tab" type="button" data-tab="reels">🎬 <span>6AM Reels</span></button>
         <button class="admin-tab" type="button" data-tab="followups">📋 <span>Follow-Ups</span></button>
         <button class="admin-tab" type="button" data-tab="voice">📞 <span>AI Voice</span></button>
+        <button class="admin-tab" type="button" data-tab="demo">📅 <span>Demo Bookings</span></button>
         <button id="logout" type="button" class="admin-logout">🚪 Logout</button>
       </nav>
     </aside>
@@ -2326,6 +2327,32 @@ if (window.self === window.top) {
         </div>
         <div id="followupsList" style="display:grid;gap:10px;font-size:13px;color:#475569">Loading follow-ups…</div>
         <div id="followupsPager" class="ym-pager hidden" style="margin-top:12px"></div>
+      </div>
+      <div id="tab-demo" class="admin-tab-panel">
+        <div class="admin-page-head">
+          <h2>📅 YagaDigiNexus Live Demo Bookings &amp; Google Meet</h2>
+          <p id="demoModeDesc">Chat with clients on WhatsApp, confirm their preferred time, and send a Google Meet Calendar Invite to their Email ID in 1 click.</p>
+        </div>
+        <div id="demoNotice" class="admin-warning hidden" style="margin-bottom:12px"></div>
+        <div class="admin-stats" style="margin-bottom:16px">
+          <div class="admin-stat"><small>Total Bookings</small><b id="demoTotalN">0</b></div>
+          <div class="admin-stat"><small>⏳ Pending Chat</small><b id="demoPendingN" style="color:#d97706">0</b></div>
+          <div class="admin-stat"><small>📅 Meet Scheduled</small><b id="demoScheduledN" style="color:#15803d">0</b></div>
+          <div class="admin-stat"><small>✅ Completed</small><b id="demoCompletedN" style="color:#1d4ed8">0</b></div>
+        </div>
+        <div class="reel-card" style="margin-bottom:14px">
+          <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap">
+            <div style="display:flex;gap:8px;flex-wrap:wrap" id="demoFilterRow">
+              <button type="button" class="btn-secondary demo-filter-btn active" data-filter="all" style="padding:7px 12px;font-size:12px">All</button>
+              <button type="button" class="btn-secondary demo-filter-btn" data-filter="pending_chat" style="padding:7px 12px;font-size:12px">Pending Chat</button>
+              <button type="button" class="btn-secondary demo-filter-btn" data-filter="meet_scheduled" style="padding:7px 12px;font-size:12px">Meet Scheduled</button>
+              <button type="button" class="btn-secondary demo-filter-btn" data-filter="completed" style="padding:7px 12px;font-size:12px">Completed</button>
+              <button type="button" class="btn-secondary demo-filter-btn" data-filter="cancelled" style="padding:7px 12px;font-size:12px">Cancelled</button>
+            </div>
+            <button type="button" id="demoRefreshBtn" class="btn-secondary" style="padding:7px 12px;font-size:12px">↻ Refresh Demo Bookings</button>
+          </div>
+        </div>
+        <div id="demoBookingsList" style="display:grid;gap:12px;font-size:13px;color:#475569">Loading demo bookings…</div>
       </div>
       <div id="tab-voice" class="admin-tab-panel">
         <div class="admin-page-head">
@@ -3573,7 +3600,7 @@ $("cancel").onclick=()=>{$("productModal").classList.add("hidden");resetForm()};
 $("filter").onchange=()=>{adminProductPage=1;renderAdmin()};$("categoryFilter").onchange=()=>{adminProductPage=1;renderAdmin()};$("productSearch").oninput=()=>{adminProductPage=1;renderAdmin()};$("category").onchange=()=>{const nc=$("newCategory");if(nc)nc.style.display=$("category").value==="__new__"?"block":"none"};$("productForm").onsubmit=saveProduct;
 document.querySelectorAll(".js-add-banner").forEach(b=>b.onclick=()=>{resetBannerForm();$("bannerModalTitle").textContent="Add Banner";$("bannerModal").classList.remove("hidden")});
 $("bannerForm").onsubmit=saveBanner;$("cancelBanner").onclick=()=>{$("bannerModal").classList.add("hidden");resetBannerForm()};$("bannerFilter").onchange=renderBannerAdmin;
-document.querySelectorAll(".admin-tab").forEach(btn=>btn.onclick=()=>{document.querySelectorAll(".admin-tab").forEach(b=>b.classList.remove("active"));document.querySelectorAll(".admin-tab-panel").forEach(p=>p.classList.remove("active"));btn.classList.add("active");$("tab-"+btn.dataset.tab).classList.add("active");if(btn.dataset.tab==="orders")renderOrders();if(btn.dataset.tab==="leads")renderLeads();if(btn.dataset.tab==="banners")renderBannerAdmin();if(btn.dataset.tab==="products"||btn.dataset.tab==="dashboard")renderAdmin();if(btn.dataset.tab==="whatsapp")refreshWaChats();if(btn.dataset.tab==="ai")refreshAiBrainAdmin();if(btn.dataset.tab==="broadcast")refreshBroadcastAdmin();if(btn.dataset.tab==="reels")refreshReelsAdmin();if(btn.dataset.tab==="voice"||btn.dataset.tab==="followups")refreshVoiceAdmin()});
+document.querySelectorAll(".admin-tab").forEach(btn=>btn.onclick=()=>{document.querySelectorAll(".admin-tab").forEach(b=>b.classList.remove("active"));document.querySelectorAll(".admin-tab-panel").forEach(p=>p.classList.remove("active"));btn.classList.add("active");$("tab-"+btn.dataset.tab).classList.add("active");if(btn.dataset.tab==="orders")renderOrders();if(btn.dataset.tab==="leads")renderLeads();if(btn.dataset.tab==="banners")renderBannerAdmin();if(btn.dataset.tab==="products"||btn.dataset.tab==="dashboard")renderAdmin();if(btn.dataset.tab==="whatsapp")refreshWaChats();if(btn.dataset.tab==="ai")refreshAiBrainAdmin();if(btn.dataset.tab==="broadcast")refreshBroadcastAdmin();if(btn.dataset.tab==="reels")refreshReelsAdmin();if(btn.dataset.tab==="voice"||btn.dataset.tab==="followups")refreshVoiceAdmin();if(btn.dataset.tab==="demo")refreshDemoBookingsAdmin()});
 $("login").onclick=()=>$("loginModal").classList.remove("hidden");$("closeLogin").onclick=()=>$("loginModal").classList.add("hidden");$("logout").onclick=()=>{if(auth)signOut(auth)};$("loginForm").onsubmit=async e=>{e.preventDefault();if(!auth){$("loginErr").textContent="Firebase Authentication is not enabled. Enable Email/Password in Firebase Console.";return}try{await signInWithEmailAndPassword(auth,$("email").value,$("password").value);$("loginModal").classList.add("hidden");$("password").value=""}catch(err){$("loginErr").textContent=err.message}};
 $("posterModal").querySelector(".modal-close").onclick=()=>{$("posterModal").classList.remove("open");$("posterModal").style.display="none"};$("posterModal").addEventListener("click",e=>{if(e.target===$("posterModal")){$("posterModal").classList.remove("open");$("posterModal").style.display="none"}});
 
@@ -3586,7 +3613,7 @@ onValue(dr(db,"banners"),snap=>{banners=snap.val()||{};renderBannerAdmin();rende
 onValue(dr(db,"orders"),snap=>{orders=snap.val()||{};if(isAdmin)renderOrders()},err=>console.warn("Orders listener skipped:",err.code||"error"));
 onValue(dr(db,"categoryTranslations"),snap=>{const raw={};Object.entries(snap.val()||{}).forEach(([k,v])=>{try{raw[decodeURIComponent(k)]=v}catch(e){raw[k]=v}});categoryTranslations=raw;render()},err=>console.warn("Translation cache load failed:",err.code||"error"));
 onValue(dr(db,"meta/usedBytes"),snap=>{used=Number(snap.val()||0);if(isAdmin)renderAdmin()},err=>console.warn("Meta listener skipped:",err.code||"error"));
-if(auth){onAuthStateChanged(auth,async u=>{user=u;isAdmin=!!u&&ADMIN_UIDS.includes(u.uid);$("admin").classList.toggle("hidden",!isAdmin);$("login").classList.toggle("hidden",!!isAdmin);$("logout").classList.toggle("hidden",!isAdmin);if(u&&!isAdmin){await signOut(auth);alert("This account is not an authorized YAGA HOT DEALS administrator.")}if(isAdmin){if(!adminDataReady){adminDataReady=true;onValue(ref(db,"leads"),snap=>{leads=snap.val()||{};renderLeads()},err=>console.warn("leads load failed:",err.code||"error"));onValue(ref(db,"team"),snap=>{team=snap.val()||{};renderTeam();renderLeads()},err=>console.warn("team load failed:",err.code||"error"));onValue(ref(db,"voice/queue"),snap=>{voiceQueueMap=snap.val()||{};renderOrders();if($("tab-voice")&&$("tab-voice").classList.contains("active"))refreshVoiceAdmin()},err=>console.warn("voice queue skipped:",err.code||"error"));onValue(ref(db,"whatsapp/chats"),snap=>{const r=snap.val()||{};if(typeof waApiMode!=="undefined"&&waApiMode){waScheduleRefresh();return}if(Object.keys(r).length||!Object.keys(waChatsCache).length)renderWaChats(r)},err=>console.warn("whatsapp chats skipped:",err.code||"error"))}try{const ytParam=new URLSearchParams(window.location.search).get("yt");if(ytParam){const reelsBtn=document.querySelector('.admin-tab[data-tab="reels"]');if(reelsBtn)reelsBtn.click();}}catch{}renderAdmin();if($("tab-whatsapp")&&$("tab-whatsapp").classList.contains("active")){refreshWaChats()}if($("tab-ai")&&$("tab-ai").classList.contains("active")){refreshAiBrainAdmin()}if($("tab-broadcast")&&$("tab-broadcast").classList.contains("active")){refreshBroadcastAdmin()}if($("tab-reels")&&$("tab-reels").classList.contains("active")){refreshReelsAdmin()}if($("tab-voice")&&$("tab-voice").classList.contains("active")){refreshVoiceAdmin()}renderBannerAdmin();await cleanup();await recomputeUsage();await clearAllExpiry();await clearBadTranslations();await translateAllCategories();await seedWholesaleIfEmpty()}})}
+if(auth){onAuthStateChanged(auth,async u=>{user=u;isAdmin=!!u&&ADMIN_UIDS.includes(u.uid);$("admin").classList.toggle("hidden",!isAdmin);$("login").classList.toggle("hidden",!!isAdmin);$("logout").classList.toggle("hidden",!isAdmin);if(u&&!isAdmin){await signOut(auth);alert("This account is not an authorized YAGA HOT DEALS administrator.")}if(isAdmin){if(!adminDataReady){adminDataReady=true;onValue(ref(db,"leads"),snap=>{leads=snap.val()||{};renderLeads()},err=>console.warn("leads load failed:",err.code||"error"));onValue(ref(db,"team"),snap=>{team=snap.val()||{};renderTeam();renderLeads()},err=>console.warn("team load failed:",err.code||"error"));onValue(ref(db,"voice/queue"),snap=>{voiceQueueMap=snap.val()||{};renderOrders();if($("tab-voice")&&$("tab-voice").classList.contains("active"))refreshVoiceAdmin()},err=>console.warn("voice queue skipped:",err.code||"error"));onValue(ref(db,"whatsapp/chats"),snap=>{const r=snap.val()||{};if(typeof waApiMode!=="undefined"&&waApiMode){waScheduleRefresh();return}if(Object.keys(r).length||!Object.keys(waChatsCache).length)renderWaChats(r)},err=>console.warn("whatsapp chats skipped:",err.code||"error"))}try{const ytParam=new URLSearchParams(window.location.search).get("yt");if(ytParam){const reelsBtn=document.querySelector('.admin-tab[data-tab="reels"]');if(reelsBtn)reelsBtn.click();}}catch{}renderAdmin();if($("tab-whatsapp")&&$("tab-whatsapp").classList.contains("active")){refreshWaChats()}if($("tab-ai")&&$("tab-ai").classList.contains("active")){refreshAiBrainAdmin()}if($("tab-broadcast")&&$("tab-broadcast").classList.contains("active")){refreshBroadcastAdmin()}if($("tab-reels")&&$("tab-reels").classList.contains("active")){refreshReelsAdmin()}if($("tab-voice")&&$("tab-voice").classList.contains("active")){refreshVoiceAdmin()}if($("tab-demo")&&$("tab-demo").classList.contains("active")){refreshDemoBookingsAdmin()}renderBannerAdmin();await cleanup();await recomputeUsage();await clearAllExpiry();await clearBadTranslations();await translateAllCategories();await seedWholesaleIfEmpty()}})}
 let waChatsCache = {}, waSelectedId = "";
 // true = panel is driven by /api/admin/whatsapp (merged store).
 // false = read-only Firebase snapshot fallback. Gates the live onValue listener
@@ -7056,6 +7083,150 @@ if($("voiceMicBtn")) $("voiceMicBtn").onclick=()=>{
     const k=document.querySelector(".admin-kicker"); if(k)k.textContent="YAGA HOT DEALS";
   }
 })();
+
+// YagaDigiNexus Live Demo Bookings & Google Meet Admin
+let demoBookingsCache = [];
+let demoFilterMode = "all";
+const DEMO_SLOTS = [
+  "10:00 AM - 10:30 AM IST",
+  "11:30 AM - 12:00 PM IST",
+  "02:30 PM - 03:00 PM IST",
+  "04:00 PM - 04:30 PM IST",
+  "05:30 PM - 06:00 PM IST",
+  "07:00 PM - 07:30 PM IST",
+  "Flexible — Confirm on Chat"
+];
+const DEMO_BADGE = {
+  pending_chat: { label: "Pending Chat", bg: "#fef3c7", color: "#92400e" },
+  meet_scheduled: { label: "Meet Scheduled", bg: "#d1fae5", color: "#065f46" },
+  completed: { label: "Completed", bg: "#dbeafe", color: "#1e40af" },
+  cancelled: { label: "Cancelled", bg: "#fee2e2", color: "#991b1b" }
+};
+function escDemo(v){return String(v||"").replace(/[&<>"']/g,m=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[m]));}
+function showDemoNotice(msg, isErr){
+  const el=$("demoNotice");
+  if(!el)return;
+  if(!msg){el.classList.add("hidden");el.textContent="";return;}
+  el.classList.remove("hidden");
+  el.style.background=isErr?"#fef2f2":"#ecfdf5";
+  el.style.borderColor=isErr?"#fca5a5":"#86efac";
+  el.style.color=isErr?"#b91c1c":"#065f46";
+  el.textContent=msg;
+}
+function renderDemoBookings(){
+  const listEl=$("demoBookingsList");
+  if(!listEl)return;
+  const total=demoBookingsCache.length;
+  const pending=demoBookingsCache.filter(b=>b.status==="pending_chat").length;
+  const scheduled=demoBookingsCache.filter(b=>b.status==="meet_scheduled").length;
+  const completed=demoBookingsCache.filter(b=>b.status==="completed").length;
+  if($("demoTotalN"))$("demoTotalN").textContent=String(total);
+  if($("demoPendingN"))$("demoPendingN").textContent=String(pending);
+  if($("demoScheduledN"))$("demoScheduledN").textContent=String(scheduled);
+  if($("demoCompletedN"))$("demoCompletedN").textContent=String(completed);
+
+  const visible=demoFilterMode==="all"?demoBookingsCache:demoBookingsCache.filter(b=>b.status===demoFilterMode);
+  if(!visible.length){
+    listEl.innerHTML='<div class="reel-card">No live demo bookings found in this filter yet.</div>';
+    return;
+  }
+  listEl.innerHTML=visible.map(b=>{
+    const st=DEMO_BADGE[b.status]||DEMO_BADGE.pending_chat;
+    const cDate=b.confirmedDate||b.preferredDate||"";
+    const cSlot=b.confirmedSlot||b.preferredSlot||DEMO_SLOTS[3];
+    const waText=encodeURIComponent(`வணக்கம் ${b.name}! YagaDigiNexus Live Demo (${b.service}) குறித்துப் பேசுகிறோம். உங்கள் ${cDate} (${cSlot}) நேரம் உங்களுக்கு வசதியாக உள்ளதா? உறுதி செய்ததும் Google Meet invite (${b.email}) அனுப்புகிறோம்.`);
+    const slotOpts=DEMO_SLOTS.map(s=>`<option value="${escDemo(s)}"${s===cSlot?" selected":""}>${escDemo(s)}</option>`).join("");
+    return `<div class="reel-card" data-demo-id="${escDemo(b.bookingId)}" style="display:grid;gap:12px">
+      <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:10px;flex-wrap:wrap">
+        <div>
+          <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">
+            <strong style="font-size:15px;color:#0f172a">${escDemo(b.name)}</strong>
+            <span style="padding:3px 9px;border-radius:999px;font-size:11px;font-weight:700;background:${st.bg};color:${st.color}">${st.label}</span>
+            <span style="font-size:11.5px;color:#64748b">via ${escDemo(b.source)} · ${new Date(b.createdAt||Date.now()).toLocaleString("en-IN")}</span>
+          </div>
+          <div style="margin-top:5px;font-size:13px;color:#334155"><b>Service:</b> ${escDemo(b.service)} · <b>Email:</b> ${escDemo(b.email)} · <b>Phone:</b> +${escDemo(b.phone)}</div>
+          <div style="margin-top:2px;font-size:12.5px;color:#64748b"><b>Requested:</b> ${escDemo(b.preferredDate)} (${escDemo(b.preferredSlot)})${b.notes?" · Notes: "+escDemo(b.notes):""}</div>
+        </div>
+        <div style="display:flex;gap:8px;flex-wrap:wrap">
+          <a href="https://wa.me/${escDemo(b.phone)}?text=${waText}" target="_blank" rel="noopener noreferrer" class="btn-secondary" style="padding:7px 11px;font-size:12px;text-decoration:none">💬 Chat on WhatsApp</a>
+          <a href="${escDemo(b.calendarUrl)}" target="_blank" rel="noopener noreferrer" class="btn" style="padding:7px 11px;font-size:12px;text-decoration:none">📅 Open Google Calendar + Meet</a>
+        </div>
+      </div>
+      <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:10px">
+        <label style="display:grid;gap:4px;font-size:12px;font-weight:700">Confirmed Date<input type="date" class="dm-cdate" value="${escDemo(cDate)}"></label>
+        <label style="display:grid;gap:4px;font-size:12px;font-weight:700">Confirmed Time Slot<select class="dm-cslot">${slotOpts}</select></label>
+        <label style="display:grid;gap:4px;font-size:12px;font-weight:700">Status<select class="dm-status">
+          <option value="pending_chat"${b.status==="pending_chat"?" selected":""}>Pending Chat</option>
+          <option value="meet_scheduled"${b.status==="meet_scheduled"?" selected":""}>Meet Scheduled</option>
+          <option value="completed"${b.status==="completed"?" selected":""}>Completed</option>
+          <option value="cancelled"${b.status==="cancelled"?" selected":""}>Cancelled</option>
+        </select></label>
+        <label style="display:grid;gap:4px;font-size:12px;font-weight:700">Google Meet Link<input type="url" class="dm-meet" placeholder="https://meet.google.com/xxx-xxxx-xxx" value="${escDemo(b.meetLink)}"></label>
+      </div>
+      <div style="display:flex;gap:8px;flex-wrap:wrap">
+        <button type="button" class="btn-secondary dm-save" style="padding:7px 12px;font-size:12px">💾 Save Changes</button>
+        <button type="button" class="btn dm-notify" style="padding:7px 12px;font-size:12px">📲 Save &amp; Send Meet Details on WhatsApp</button>
+        <button type="button" class="btn-secondary dm-del" style="padding:7px 12px;font-size:12px;color:#b91c1c;border-color:#fca5a5">🗑 Delete</button>
+      </div>
+    </div>`;
+  }).join("");
+
+  listEl.querySelectorAll("[data-demo-id]").forEach(card=>{
+    const id=card.getAttribute("data-demo-id");
+    const patchBooking=async(notifyCustomer)=>{
+      const confirmedDate=card.querySelector(".dm-cdate").value;
+      const confirmedSlot=card.querySelector(".dm-cslot").value;
+      const status=card.querySelector(".dm-status").value;
+      const meetLink=card.querySelector(".dm-meet").value.trim();
+      showDemoNotice("Saving booking…",false);
+      const res=await fetch("/api/digital-marketing/demo-booking",{
+        method:"PATCH",
+        credentials:"include",
+        headers:Object.assign({"Content-Type":"application/json"},await waAuthHeaders()),
+        body:JSON.stringify({bookingId:id,confirmedDate,confirmedSlot,status,meetLink,notifyCustomer})
+      });
+      const data=await res.json().catch(()=>({}));
+      if(!res.ok||!data.ok){showDemoNotice(data.error||"Failed to update booking.",true);return;}
+      demoBookingsCache=demoBookingsCache.map(x=>x.bookingId===id?data.booking:x);
+      renderDemoBookings();
+      showDemoNotice(notifyCustomer?(data.whatsappNotified?"Saved & sent Google Meet confirmation on WhatsApp!":"Saved booking (WhatsApp send skipped/outside 24h window — use Chat button)."):`Saved booking changes.`,false);
+    };
+    card.querySelector(".dm-save").onclick=()=>patchBooking(false);
+    card.querySelector(".dm-notify").onclick=()=>patchBooking(true);
+    card.querySelector(".dm-del").onclick=async()=>{
+      if(!confirm("Delete this demo booking?"))return;
+      const res=await fetch(`/api/digital-marketing/demo-booking?bookingId=${encodeURIComponent(id)}`,{
+        method:"DELETE",credentials:"include",headers:await waAuthHeaders()
+      });
+      if(res.ok){demoBookingsCache=demoBookingsCache.filter(x=>x.bookingId!==id);renderDemoBookings();showDemoNotice("Booking deleted.",false);}
+    };
+  });
+}
+async function refreshDemoBookingsAdmin(){
+  const listEl=$("demoBookingsList");
+  if(listEl)listEl.innerHTML='<div class="reel-card">Loading live demo bookings…</div>';
+  try{
+    const res=await fetch("/api/digital-marketing/demo-booking",{credentials:"include",cache:"no-store",headers:await waAuthHeaders()});
+    const data=await res.json().catch(()=>({}));
+    if(!res.ok||!data.ok){showDemoNotice(data.error||"Could not load demo bookings.",true);return;}
+    demoBookingsCache=Array.isArray(data.bookings)?data.bookings:[];
+    if($("demoModeDesc")){
+      $("demoModeDesc").textContent=data.autoMeetConfigured
+        ?"Auto Google Meet API is ACTIVE — Meet links and email invites generate automatically."
+        :"1-Click Google Meet Mode active — chat with client on WhatsApp, confirm time, and click 'Open Google Calendar + Meet' to send invite to their Email ID.";
+    }
+    renderDemoBookings();
+  }catch(err){
+    showDemoNotice("Network error loading demo bookings.",true);
+  }
+}
+if($("demoRefreshBtn"))$("demoRefreshBtn").onclick=()=>refreshDemoBookingsAdmin();
+document.querySelectorAll(".demo-filter-btn").forEach(b=>b.onclick=()=>{
+  document.querySelectorAll(".demo-filter-btn").forEach(x=>x.classList.remove("active"));
+  b.classList.add("active");
+  demoFilterMode=b.dataset.filter||"all";
+  renderDemoBookings();
+});
 </script>
 </body>
 </html>
