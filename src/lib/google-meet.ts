@@ -1,3 +1,5 @@
+import { rtdbGet } from "@/lib/whatsapp-bot";
+
 export interface MeetScheduleInput {
   name: string;
   email: string;
@@ -17,6 +19,14 @@ export interface AutoMeetResult {
   calendarUrl: string;
   error?: string;
 }
+
+export interface GoogleCalendarAuthRecord {
+  refreshToken: string;
+  email?: string;
+  connectedAt?: number;
+}
+
+const CALENDAR_AUTH_RTDB_PATH = "digitalMarketing/googleCalendarAuth";
 
 const SLOT_START_HOUR_MAP: Array<{ pattern: RegExp; hour: number; minute: number; durationMin: number }> = [
   { pattern: /10\s*:\s*00\s*AM/i, hour: 10, minute: 0, durationMin: 30 },
@@ -49,7 +59,6 @@ export function parseIstDateTimeRange(dateStr: string, slotStr: string): { start
     }
   }
 
-  // Fallback regex for custom time like "3:15 PM" or "15:30"
   if (!SLOT_START_HOUR_MAP.some((m) => m.pattern.test(slotStr))) {
     const m = slotStr.match(/(\d{1,2})(?::(\d{2}))?\s*(AM|PM)?/i);
     if (m) {
@@ -76,10 +85,6 @@ function toGCalUtcStamp(d: Date): string {
   return d.toISOString().replace(/[-:]/g, "").replace(/\.\d{3}Z$/, "Z");
 }
 
-/**
- * Generates a 1-click Google Calendar template URL pre-filled with the customer's
- * Email ID, confirmed IST date/time, service details, and Google Meet conferencing.
- */
 export function buildGoogleCalendarMeetUrl(input: MeetScheduleInput): string {
   const { start, end } = parseIstDateTimeRange(input.date, input.slot);
   const title = `YagaDigiNexus Live Demo — ${input.name} (${input.service})`;
@@ -106,24 +111,44 @@ export function buildGoogleCalendarMeetUrl(input: MeetScheduleInput): string {
   return `https://calendar.google.com/calendar/render?${params.toString()}`;
 }
 
-export function isAutoGoogleMeetConfigured(): boolean {
-  const refresh = process.env.GOOGLE_CALENDAR_REFRESH_TOKEN?.trim();
-  const clientId = (process.env.GOOGLE_CALENDAR_CLIENT_ID || process.env.YOUTUBE_CLIENT_ID)?.trim();
-  const clientSecret = (process.env.GOOGLE_CALENDAR_CLIENT_SECRET || process.env.YOUTUBE_CLIENT_SECRET)?.trim();
-  return Boolean(refresh && clientId && clientSecret);
+export function getGoogleCalendarOAuthCreds(): { clientId: string; clientSecret: string } {
+  const clientId = (process.env.GOOGLE_CALENDAR_CLIENT_ID || process.env.YOUTUBE_CLIENT_ID || "").trim();
+  const clientSecret = (process.env.GOOGLE_CALENDAR_CLIENT_SECRET || process.env.YOUTUBE_CLIENT_SECRET || "").trim();
+  return { clientId, clientSecret };
+}
+
+export async function getGoogleCalendarStatus(): Promise<{
+  configured: boolean;
+  email: string;
+}> {
+  const { clientId, clientSecret } = getGoogleCalendarOAuthCreds();
+  if (!clientId || !clientSecret) {
+    return { configured: false, email: "" };
+  }
+  const envRefresh = process.env.GOOGLE_CALENDAR_REFRESH_TOKEN?.trim();
+  if (envRefresh) {
+    return { configured: true, email: process.env.GOOGLE_CALENDAR_EMAIL?.trim() || "Configured via Env" };
+  }
+  const saved = await rtdbGet<GoogleCalendarAuthRecord>(CALENDAR_AUTH_RTDB_PATH).catch(() => null);
+  if (saved?.refreshToken) {
+    return { configured: true, email: saved.email || "Connected Google Account" };
+  }
+  return { configured: false, email: "" };
 }
 
 /**
- * Attempts to automatically create a Google Calendar event with a live Google Meet
- * conference link and email invite to the customer. Falls back cleanly to a 1-click
- * Google Calendar URL when Calendar OAuth is not yet connected.
+ * Automatically creates a Google Calendar event with a live Google Meet conference link
+ * and sends an official email invite (sendUpdates=all) to the customer's Email ID.
  */
 export async function createGoogleCalendarMeetEvent(input: MeetScheduleInput): Promise<AutoMeetResult> {
   const calendarUrl = buildGoogleCalendarMeetUrl(input);
+  const { clientId, clientSecret } = getGoogleCalendarOAuthCreds();
 
-  const refresh = process.env.GOOGLE_CALENDAR_REFRESH_TOKEN?.trim();
-  const clientId = (process.env.GOOGLE_CALENDAR_CLIENT_ID || process.env.YOUTUBE_CLIENT_ID)?.trim();
-  const clientSecret = (process.env.GOOGLE_CALENDAR_CLIENT_SECRET || process.env.YOUTUBE_CLIENT_SECRET)?.trim();
+  let refresh = process.env.GOOGLE_CALENDAR_REFRESH_TOKEN?.trim() || "";
+  if (!refresh) {
+    const saved = await rtdbGet<GoogleCalendarAuthRecord>(CALENDAR_AUTH_RTDB_PATH).catch(() => null);
+    refresh = saved?.refreshToken?.trim() || "";
+  }
 
   if (!refresh || !clientId || !clientSecret) {
     return { ok: false, mode: "manual_1click", calendarUrl };
@@ -166,15 +191,24 @@ export async function createGoogleCalendarMeetEvent(input: MeetScheduleInput): P
           description: [
             `Service: ${input.service}`,
             `Client: ${input.name}`,
-            `WhatsApp: ${input.phone}`,
+            `WhatsApp: +${input.phone}`,
             `Email: ${input.email}`,
             input.notes ? `Notes: ${input.notes}` : "",
+            "",
+            "Booked via YagaDigiNexus (https://yagagroup.vercel.app/digital-marketing)",
           ]
             .filter(Boolean)
             .join("\n"),
           start: { dateTime: start.toISOString(), timeZone: "Asia/Kolkata" },
           end: { dateTime: end.toISOString(), timeZone: "Asia/Kolkata" },
           attendees: [{ email: input.email, displayName: input.name }],
+          reminders: {
+            useDefault: false,
+            overrides: [
+              { method: "email", minutes: 30 },
+              { method: "popup", minutes: 10 },
+            ],
+          },
           conferenceData: {
             createRequest: {
               requestId,

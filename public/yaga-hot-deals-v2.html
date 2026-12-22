@@ -2329,9 +2329,15 @@ if (window.self === window.top) {
         <div id="followupsPager" class="ym-pager hidden" style="margin-top:12px"></div>
       </div>
       <div id="tab-demo" class="admin-tab-panel">
-        <div class="admin-page-head">
-          <h2>📅 YagaDigiNexus Live Demo Bookings &amp; Google Meet</h2>
-          <p id="demoModeDesc">Chat with clients on WhatsApp, confirm their preferred time, and send a Google Meet Calendar Invite to their Email ID in 1 click.</p>
+        <div class="admin-page-head" style="display:flex;justify-content:space-between;align-items:flex-start;gap:12px;flex-wrap:wrap">
+          <div>
+            <h2>📅 YagaDigiNexus Live Demo Bookings &amp; Google Meet</h2>
+            <p id="demoModeDesc">Auto-schedule Google Meet &amp; send automated Email Invites to clients, or confirm time via WhatsApp chat.</p>
+          </div>
+          <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">
+            <span id="gcalStatusBadge" style="padding:6px 12px;border-radius:999px;font-size:12px;font-weight:700;background:#fef3c7;color:#92400e">Checking Google Calendar…</span>
+            <button type="button" id="gcalConnectBtn" class="btn" style="padding:8px 13px;font-size:12px">🔗 Connect Google Calendar (Auto Meet &amp; Email)</button>
+          </div>
         </div>
         <div id="demoNotice" class="admin-warning hidden" style="margin-bottom:12px"></div>
         <div class="admin-stats" style="margin-bottom:16px">
@@ -7165,6 +7171,7 @@ function renderDemoBookings(){
       </div>
       <div style="display:flex;gap:8px;flex-wrap:wrap">
         <button type="button" class="btn-secondary dm-save" style="padding:7px 12px;font-size:12px">💾 Save Changes</button>
+        <button type="button" class="btn dm-automeet" style="padding:7px 12px;font-size:12px">⚡ Auto-Create Meet &amp; Email</button>
         <button type="button" class="btn dm-notify" style="padding:7px 12px;font-size:12px">📲 Save &amp; Send Meet Details on WhatsApp</button>
         <button type="button" class="btn-secondary dm-del" style="padding:7px 12px;font-size:12px;color:#b91c1c;border-color:#fca5a5">🗑 Delete</button>
       </div>
@@ -7173,25 +7180,34 @@ function renderDemoBookings(){
 
   listEl.querySelectorAll("[data-demo-id]").forEach(card=>{
     const id=card.getAttribute("data-demo-id");
-    const patchBooking=async(notifyCustomer)=>{
+    const patchBooking=async(notifyCustomer, action)=>{
       const confirmedDate=card.querySelector(".dm-cdate").value;
       const confirmedSlot=card.querySelector(".dm-cslot").value;
       const status=card.querySelector(".dm-status").value;
       const meetLink=card.querySelector(".dm-meet").value.trim();
-      showDemoNotice("Saving booking…",false);
+      showDemoNotice(action==="create_meet"?"Creating Google Meet & sending automated email invite…":"Saving booking…",false);
       const res=await fetch("/api/digital-marketing/demo-booking",{
         method:"PATCH",
         credentials:"include",
         headers:Object.assign({"Content-Type":"application/json"},await waAuthHeaders()),
-        body:JSON.stringify({bookingId:id,confirmedDate,confirmedSlot,status,meetLink,notifyCustomer})
+        body:JSON.stringify({bookingId:id,confirmedDate,confirmedSlot,status,meetLink,notifyCustomer,action})
       });
       const data=await res.json().catch(()=>({}));
       if(!res.ok||!data.ok){showDemoNotice(data.error||"Failed to update booking.",true);return;}
       demoBookingsCache=demoBookingsCache.map(x=>x.bookingId===id?data.booking:x);
       renderDemoBookings();
+      if(action==="create_meet"){
+        if(data.booking&&data.booking.meetLink){
+          showDemoNotice(`✅ Google Meet created (${data.booking.meetLink}) & automated Email Invite sent to ${data.booking.email}!`,false);
+        }else{
+          showDemoNotice(data.autoMeetError?`Could not auto-create Meet: ${data.autoMeetError}`:"Connect Google Calendar first using '🔗 Connect Google Calendar' above (or use 'Open Google Calendar + Meet').",true);
+        }
+        return;
+      }
       showDemoNotice(notifyCustomer?(data.whatsappNotified?"Saved & sent Google Meet confirmation on WhatsApp!":"Saved booking (WhatsApp send skipped/outside 24h window — use Chat button)."):`Saved booking changes.`,false);
     };
     card.querySelector(".dm-save").onclick=()=>patchBooking(false);
+    card.querySelector(".dm-automeet").onclick=()=>patchBooking(true,"create_meet");
     card.querySelector(".dm-notify").onclick=()=>patchBooking(true);
     card.querySelector(".dm-del").onclick=async()=>{
       if(!confirm("Delete this demo booking?"))return;
@@ -7212,14 +7228,43 @@ async function refreshDemoBookingsAdmin(){
     demoBookingsCache=Array.isArray(data.bookings)?data.bookings:[];
     if($("demoModeDesc")){
       $("demoModeDesc").textContent=data.autoMeetConfigured
-        ?"Auto Google Meet API is ACTIVE — Meet links and email invites generate automatically."
-        :"1-Click Google Meet Mode active — chat with client on WhatsApp, confirm time, and click 'Open Google Calendar + Meet' to send invite to their Email ID.";
+        ?`✅ Auto Google Meet & Automated Email ACTIVE (${data.connectedEmail||"Google Calendar"}) — new bookings auto-create a Meet link & email invite!`
+        :"Click '🔗 Connect Google Calendar' to turn on 100% Automatic Google Meet + Email Invites (or use 1-Click Open Google Calendar + Meet).";
+    }
+    const badge=$("gcalStatusBadge");
+    if(badge){
+      if(data.autoMeetConfigured){
+        badge.style.background="#d1fae5";badge.style.color="#065f46";
+        badge.textContent=`✅ Auto Meet & Email: ${data.connectedEmail||"Connected"}`;
+      }else{
+        badge.style.background="#fef3c7";badge.style.color="#92400e";
+        badge.textContent="⚠️ Calendar Not Connected";
+      }
     }
     renderDemoBookings();
   }catch(err){
     showDemoNotice("Network error loading demo bookings.",true);
   }
 }
+if($("gcalConnectBtn")){
+  $("gcalConnectBtn").onclick=async()=>{
+    showDemoNotice("Opening Google Calendar authorization…",false);
+    try{
+      const res=await fetch("/api/digital-marketing/google-calendar/auth",{credentials:"include",headers:await waAuthHeaders()});
+      const data=await res.json().catch(()=>({}));
+      if(!res.ok||!data.authUrl){showDemoNotice(data.error||"Could not start Google Calendar OAuth.",true);return;}
+      window.open(data.authUrl,"yagaGcalOAuth","width=540,height=680");
+    }catch(err){
+      showDemoNotice("Network error starting Google Calendar OAuth.",true);
+    }
+  };
+}
+window.addEventListener("message",ev=>{
+  if(ev.origin===window.location.origin&&ev.data&&ev.data.type==="yaga_gcal_oauth"){
+    if(ev.data.ok){showDemoNotice(`✅ ${ev.data.message}`,false);refreshDemoBookingsAdmin();}
+    else{showDemoNotice(ev.data.message||"Google Calendar connection failed.",true);}
+  }
+});
 if($("demoRefreshBtn"))$("demoRefreshBtn").onclick=()=>refreshDemoBookingsAdmin();
 document.querySelectorAll(".demo-filter-btn").forEach(b=>b.onclick=()=>{
   document.querySelectorAll(".demo-filter-btn").forEach(x=>x.classList.remove("active"));

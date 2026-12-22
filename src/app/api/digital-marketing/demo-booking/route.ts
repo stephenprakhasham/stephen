@@ -6,7 +6,7 @@ import { sendWhatsAppText } from "@/lib/whatsapp-cloud";
 import {
   buildGoogleCalendarMeetUrl,
   createGoogleCalendarMeetEvent,
-  isAutoGoogleMeetConfigured,
+  getGoogleCalendarStatus,
 } from "@/lib/google-meet";
 
 export const runtime = "nodejs";
@@ -65,9 +65,12 @@ export async function GET(req: NextRequest) {
       .filter((b): b is DemoBookingRecord => Boolean(b && b.bookingId))
       .sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0));
 
+    const calStatus = await getGoogleCalendarStatus();
+
     return NextResponse.json({
       ok: true,
-      autoMeetConfigured: isAutoGoogleMeetConfigured(),
+      autoMeetConfigured: calStatus.configured,
+      connectedEmail: calStatus.email,
       bookings,
     });
   } catch (err) {
@@ -243,6 +246,7 @@ export async function PATCH(req: NextRequest) {
       notes,
     });
 
+    let autoMeetError = "";
     if (body.action === "create_meet" && !meetLink) {
       const auto = await createGoogleCalendarMeetEvent({
         name: existing.name,
@@ -256,6 +260,8 @@ export async function PATCH(req: NextRequest) {
       if (auto.meetLink) {
         meetLink = auto.meetLink;
         status = "meet_scheduled";
+      } else if (auto.error) {
+        autoMeetError = auto.error;
       }
     }
 
@@ -293,6 +299,7 @@ export async function PATCH(req: NextRequest) {
       booking: { ...existing, ...patchData },
       calendarUrl,
       whatsappNotified,
+      autoMeetError,
     });
   } catch (err) {
     return unauthorizedOrError(err);
