@@ -7260,7 +7260,7 @@ if($("gcalConnectBtn")){
   };
 }
 window.addEventListener("message",ev=>{
-  if(ev.origin===window.location.origin&&ev.data&&ev.data.type==="yaga_gcal_oauth"){
+  if((ev.origin===window.location.origin||ev.origin==="https://yagagroup.vercel.app"||ev.origin==="https://yaga-group-website.vercel.app")&&ev.data&&ev.data.type==="yaga_gcal_oauth"){
     if(ev.data.ok){showDemoNotice(`✅ ${ev.data.message}`,false);refreshDemoBookingsAdmin();}
     else{showDemoNotice(ev.data.message||"Google Calendar connection failed.",true);}
   }

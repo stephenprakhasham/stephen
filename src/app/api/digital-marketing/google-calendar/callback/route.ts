@@ -69,8 +69,9 @@ export async function GET(req: NextRequest) {
   const state = req.nextUrl.searchParams.get("state") || "";
 
   const verified = verifyCalendarOAuthState(state);
-  const origin = verified.ok ? verified.origin : req.nextUrl.origin;
-  const redirectUrl = `${origin}${verified.ok ? verified.returnTo : "/yaga-hot-deals"}`;
+  const callerOrigin = verified.ok ? verified.origin : req.nextUrl.origin;
+  const canonicalOrigin = (process.env.NEXT_PUBLIC_SITE_URL || "https://yagagroup.vercel.app").replace(/\/+$/, "");
+  const redirectUrl = `${callerOrigin}${verified.ok ? verified.returnTo : "/yaga-hot-deals"}`;
 
   if (!verified.ok) {
     return htmlResult({
@@ -91,7 +92,7 @@ export async function GET(req: NextRequest) {
   }
 
   const { clientId, clientSecret } = getGoogleCalendarOAuthCreds();
-  const redirectUri = `${origin}/api/digital-marketing/google-calendar/callback`;
+  const redirectUri = `${canonicalOrigin}/api/digital-marketing/google-calendar/callback`;
 
   try {
     const tokenRes = await fetch("https://oauth2.googleapis.com/token", {

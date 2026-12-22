@@ -67,9 +67,10 @@ export async function GET(req: NextRequest) {
     );
   }
 
-  const origin = req.nextUrl.origin;
-  const redirectUri = `${origin}/api/digital-marketing/google-calendar/callback`;
-  const state = signCalendarOAuthState(origin, "/yaga-hot-deals");
+  const callerOrigin = req.nextUrl.origin;
+  const canonicalOrigin = (process.env.NEXT_PUBLIC_SITE_URL || "https://yagagroup.vercel.app").replace(/\/+$/, "");
+  const redirectUri = `${canonicalOrigin}/api/digital-marketing/google-calendar/callback`;
+  const state = signCalendarOAuthState(callerOrigin, "/yaga-hot-deals");
   const status = await getGoogleCalendarStatus();
 
   const authUrl = new URL("https://accounts.google.com/o/oauth2/v2/auth");
