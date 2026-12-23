@@ -7315,6 +7315,32 @@ if($("demoRefreshBtn"))$("demoRefreshBtn").onclick=()=>refreshDemoBookingsAdmin(
     dEl.min=tod;
     dEl.value=tod;
   }
+  const SVC_NOTES={
+    "WhatsApp API Bot (Starting ₹4,999)":"Live walkthrough of 24/7 Tamil & English WhatsApp AI Sales Concierge, auto-catalog replies, 4h follow-ups & instant order capture.",
+    "AI Video & Offer Creative (₹499)":"Live preview of 30s 1080p AI promo reels, Tamil/English voiceover, kinetic typography & high-converting offer posters.",
+    "Automated Social Publishing":"Walkthrough of twice-daily 6AM/4PM autopilot publishing across Instagram Reels, Facebook, YouTube Shorts & WhatsApp Status.",
+    "Social & YouTube Retainers (₹2,500 / ₹4,999)":"Monthly AI Reels + Brand Posts growth plan, YouTube Shorts auto-posting & consistent daily reach roadmap.",
+    "Owner WhatsApp BI & Command Center":"Live demo of Owner WhatsApp Command Center — real-time revenue, pending COD, stock alerts & lead pipeline in 1 chat.",
+    "AI Voice Sales Agents":"Live Tamil & English AI Voice Agent call demo for instant lead qualification, COD order confirmation & automated follow-up calls.",
+    "Meta Ads, CAPI & Auto-DM":"Full-funnel Meta Ads + Server-Side CAPI tracking + Instagram Comment-to-DM & Click-to-WhatsApp lead automation demo.",
+    "Google Ads & SEO Setup (₹4,499)":"High-intent Google Search Ads + Local SEO + conversion tracking blueprint to capture ready-to-buy customers daily.",
+    "Websites & Starter Store (₹2,999 / ₹6,999)":"Modern mobile-first business website & starter store demo with WhatsApp checkout, speed optimization & lead capture.",
+    "Enterprise D2C & B2B Store (₹14,999+)":"Full D2C storefront + OTP Wholesale B2B portal, multi-warehouse inventory admin, GST invoicing & PDF catalog demo."
+  };
+  const svcEl=$("dmNewService"), notesEl=$("dmNewNotes");
+  const syncDemoNotes=()=>{
+    if(!svcEl||!notesEl)return;
+    const autoVal=SVC_NOTES[svcEl.value]||`Live personalized walkthrough of ${svcEl.value} for your business.`;
+    if(!notesEl.value.trim()||notesEl.dataset.auto==="1"){
+      notesEl.value=autoVal;
+      notesEl.dataset.auto="1";
+    }
+  };
+  if(svcEl&&notesEl){
+    notesEl.addEventListener("input",()=>{ notesEl.dataset.auto=notesEl.value.trim()?"0":"1"; });
+    svcEl.addEventListener("change",syncDemoNotes);
+    syncDemoNotes();
+  }
 })();
 if($("dmNewSubmitBtn")){
   $("dmNewSubmitBtn").onclick=async()=>{

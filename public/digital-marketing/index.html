@@ -737,6 +737,29 @@ const WA="919787608569";
     dEl.min=tod;
     if(!dEl.value)dEl.value=tom;
   }
+  const SVC_NOTES={
+    "AI Video & Offer Creative (₹499)":"Want to see 30s AI Promo Reels, Tamil/English voiceover & high-converting offer creatives for our brand.",
+    "Automated Social Publishing":"Interested in twice-daily autopilot reels & posts across Instagram, Facebook, YouTube & WhatsApp.",
+    "Social & YouTube Retainers (₹2,500 / ₹4,999)":"Looking for monthly AI Reels + Brand Posts retainer & YouTube Shorts growth plan.",
+    "WhatsApp API Bot (Starting ₹4,999)":"Want a live demo of 24/7 Tamil & English WhatsApp Cloud AI Sales Bot + 4h automated follow-ups.",
+    "Owner WhatsApp BI & Command Center":"Want to see Owner WhatsApp BI reports for live sales, pending COD & inventory alerts.",
+    "AI Voice Sales Agents":"Interested in live Tamil/English AI Voice Calling demo for lead qualification & order confirmation.",
+    "Meta Ads, CAPI & Auto-DM":"Want to scale leads via Meta Ads, Server-Side CAPI & Instagram Comment-to-DM automation.",
+    "Google Ads & SEO Setup (₹4,499)":"Looking to capture high-intent Google Search leads & boost local SEO rankings.",
+    "Websites & Starter Store (₹2,999 / ₹6,999)":"Need a fast, mobile-first business website / starter store with WhatsApp order integration.",
+    "Enterprise D2C & B2B Store (₹14,999+)":"Interested in full D2C + OTP Wholesale B2B portal, inventory admin & PDF catalog system."
+  };
+  const sEl=document.getElementById("fService"), nEl=document.getElementById("fNotes");
+  const syncCustNotes=()=>{
+    if(!sEl||!nEl)return;
+    const v=SVC_NOTES[sEl.value]||("Interested in a live demo for "+sEl.value);
+    if(!nEl.value.trim()||nEl.dataset.auto==="1"){nEl.value=v;nEl.dataset.auto="1";}
+  };
+  if(sEl&&nEl){
+    nEl.addEventListener("input",()=>{nEl.dataset.auto=nEl.value.trim()?"0":"1";});
+    sEl.addEventListener("change",syncCustNotes);
+    syncCustNotes();
+  }
 })();
 document.getElementById("enquiryForm").addEventListener("submit",async e=>{
   e.preventDefault();
