@@ -29,11 +29,13 @@ const load = <T,>(key: string, fallback: T): T => { try { return JSON.parse(loca
 const normalizeProducts = (items: unknown): Product[] => Array.isArray(items) ? items.map((item) => {
   const product = item as Product & { name?: string };
   if (Array.isArray(product.translations)) return product;
+  const sample = seedProducts.find((seed) => seed.id === product.id);
+  if (sample) return { ...product, primaryLanguage: sample.primaryLanguage, translations: sample.translations };
   return { ...product, primaryLanguage: "en", translations: [{ languageCode: "en", name: product.name || "New product", status: "verified", source: "manual" }] };
 }) : seedProducts;
 
 export default function App() {
-  const [language, setLanguage] = useState<Language>(() => load("yaga.language", "en"));
+  const [language, setLanguage] = useState<Language>(() => load("yaga.language", "ta"));
   const [role, setRole] = useState<Role>(() => load("yaga.role", "cashier"));
   const [screen, setScreen] = useState<Screen>("pos");
   const [products, setProducts] = useState<Product[]>(() => normalizeProducts(load("yaga.products", seedProducts)));
