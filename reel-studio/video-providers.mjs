@@ -255,6 +255,96 @@ async function callHfGradioSpace({
  * using free Hugging Face ZeroGPU Image-to-Image models (FLUX.1-Kontext -> Qwen-Image-Edit).
  * Used to generate non-repetitive middle scenes so the raw source appears only at Hook & Finale.
  */
+async function recreateWithFalKontext({
+  refImageUrl,
+  prompt,
+  workDir,
+  shotIdx,
+  seed = 42,
+}) {
+  const falKey = process.env.FAL_KEY?.trim();
+  if (!falKey) {
+    return { ok: false, skipped: true, reason: "FAL_KEY not set" };
+  }
+  const model = (process.env.FAL_IMAGE_MODEL || "fal-ai/flux-pro/kontext").trim();
+  let imageInput = refImageUrl;
+  if (!/^https?:\/\//i.test(refImageUrl) && !/^data:/i.test(refImageUrl)) {
+    const buf = await fs.readFile(refImageUrl);
+    imageInput = `data:image/jpeg;base64,${buf.toString("base64")}`;
+  }
+
+  const enrichedPrompt = `${prompt}. Treat the input image strictly as a product reference: preserve the exact product identity, shape, colors, and details, place it in a brand-new photorealistic 9:16 vertical commercial studio or lifestyle scene with cinematic lighting, and do not copy any promotional text, price tags, or borders from the reference image.`;
+
+  const submitRes = await fetch(`https://queue.fal.run/${model}`, {
+    method: "POST",
+    headers: {
+      Authorization: `Key ${falKey}`,
+      "Content-Type": "application/json",
+    },
+    body: JSON.stringify({
+      prompt: enrichedPrompt,
+      image_url: imageInput,
+      aspect_ratio: "9:16",
+      seed,
+      output_format: "jpeg",
+      safety_tolerance: "4",
+    }),
+    signal: AbortSignal.timeout(20000),
+  });
+  if (!submitRes.ok) {
+    const txt = await submitRes.text().catch(() => "");
+    return { ok: false, reason: `fal kontext submit ${submitRes.status}: ${txt.slice(0, 180)}` };
+  }
+
+  const queued = await submitRes.json();
+  const statusUrl = queued.status_url || `https://queue.fal.run/${model}/requests/${queued.request_id}/status`;
+  const responseUrl = queued.response_url || `https://queue.fal.run/${model}/requests/${queued.request_id}`;
+
+  for (let i = 0; i < 36; i++) {
+    await sleep(2500);
+    const stRes = await fetch(statusUrl, {
+      headers: { Authorization: `Key ${falKey}` },
+      signal: AbortSignal.timeout(10000),
+    }).catch(() => null);
+    if (!stRes || !stRes.ok) continue;
+    const st = await stRes.json().catch(() => ({}));
+    if (st.status === "COMPLETED") {
+      const outRes = await fetch(responseUrl, {
+        headers: { Authorization: `Key ${falKey}` },
+        signal: AbortSignal.timeout(15000),
+      });
+      if (!outRes.ok) {
+        return { ok: false, reason: `fal kontext response ${outRes.status}` };
+      }
+      const outJson = await outRes.json().catch(() => ({}));
+      const imgUrl = outJson?.images?.[0]?.url || outJson?.image?.url || outJson?.output?.url;
+      if (!imgUrl) {
+        return { ok: false, reason: "fal kontext returned no image url" };
+      }
+      const dlRes = await fetch(imgUrl, { signal: AbortSignal.timeout(25000) });
+      if (!dlRes.ok) {
+        return { ok: false, reason: `fal kontext download ${dlRes.status}` };
+      }
+      const outPath = path.join(workDir, `ai_recreated_${shotIdx}_fal_kontext.jpg`);
+      const outBuf = await sharp(Buffer.from(await dlRes.arrayBuffer()))
+        .resize(1080, 1920, { fit: "cover" })
+        .jpeg({ quality: 94 })
+        .toBuffer();
+      await fs.writeFile(outPath, outBuf);
+      return {
+        ok: true,
+        providerId: "fal_kontext",
+        localImagePath: outPath,
+        dataUrl: `data:image/jpeg;base64,${outBuf.toString("base64")}`,
+      };
+    }
+    if (st.status === "FAILED") {
+      return { ok: false, reason: st.error || "fal kontext failed" };
+    }
+  }
+  return { ok: false, reason: "fal kontext poll timeout" };
+}
+
 export async function recreateCommercialSceneImage({
   refImageUrl,
   prompt,
@@ -262,6 +352,18 @@ export async function recreateCommercialSceneImage({
   shotIdx,
   seed = 42,
 }) {
+  if (process.env.FAL_KEY?.trim()) {
+    const falRes = await recreateWithFalKontext({
+      refImageUrl,
+      prompt,
+      workDir,
+      shotIdx,
+      seed,
+    }).catch((err) => ({ ok: false, reason: err?.message || "fal kontext exception" }));
+    if (falRes.ok) return falRes;
+    console.warn(`⚠️ fal.ai Kontext recreation failed for shot ${shotIdx}: ${falRes.reason}`);
+  }
+
   if (process.env.AI_VIDEO_ENABLE_FREE_HF === "0") {
     return { ok: false, skipped: true, reason: "Free HF recreation disabled by AI_VIDEO_ENABLE_FREE_HF=0" };
   }

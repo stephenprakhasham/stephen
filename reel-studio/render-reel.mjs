@@ -526,9 +526,11 @@ async function main() {
       const bp = recreationBlueprints[bi];
       let seedForVideo = refHeroSourceDataUri;
 
-      // Step 1: Recreate brand-new AI commercial studio image ONLY for clean non-banner product photos.
-      // Text-heavy promotional banners get smeared by hf_kontext, so keep crisp high-res studio crops for banners.
-      const recImgRes = isBannerSrc
+      // Step 1: Recreate brand-new AI commercial studio image.
+      // When FAL_KEY is configured, always run Flux Pro Kontext (even on banner sources) using the image strictly as reference.
+      // Otherwise skip free hf_kontext on text-heavy banners to avoid smeared typography.
+      const hasFalKey = Boolean(process.env.FAL_KEY?.trim());
+      const recImgRes = isBannerSrc && !hasFalKey
         ? { ok: false, reason: "skipped hf_kontext on text banner to preserve crisp typography" }
         : await recreateCommercialSceneImage({
             refImageUrl: rawSourceUrl,
