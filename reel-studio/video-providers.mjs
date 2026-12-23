@@ -345,87 +345,8 @@ async function recreateWithFalKontext({
   return { ok: false, reason: "fal kontext poll timeout" };
 }
 
-async function generatePollinationsStudioScene({
-  prompt,
-  cutoutDataUrl,
-  refImageUrl,
-  workDir,
-  shotIdx,
-  seed = 42,
-}) {
-  try {
-    const bgPrompt = `${prompt}, luxury empty commercial studio stage, dramatic volumetric spotlights, reflective dark obsidian pedestal, shallow depth of field, vertical 9:16, ultra detailed, no text, no watermark, no products`;
-    const url = `https://image.pollinations.ai/prompt/${encodeURIComponent(bgPrompt)}?width=720&height=1280&nologo=true&seed=${encodeURIComponent(String(seed))}`;
-    const bgRes = await fetch(url, { signal: AbortSignal.timeout(30000) });
-    if (!bgRes.ok) {
-      return { ok: false, reason: `pollinations HTTP ${bgRes.status}` };
-    }
-    const bgBuf = await sharp(Buffer.from(await bgRes.arrayBuffer()))
-      .resize(1080, 1920, { fit: "cover" })
-      .modulate({ brightness: 0.88, saturation: 1.12 })
-      .toBuffer();
-
-    let fgBuf = null;
-    if (cutoutDataUrl && cutoutDataUrl.startsWith("data:")) {
-      const rawCutout = Buffer.from(cutoutDataUrl.split(",")[1], "base64");
-      fgBuf = await sharp(rawCutout)
-        .resize(860, 1080, { fit: "inside", withoutEnlargement: false })
-        .png()
-        .toBuffer();
-    } else {
-      const rawSrc = await fetchImageBytes(refImageUrl);
-      const cardW = 840;
-      const cardH = 980;
-      const roundedMask = Buffer.from(
-        `<svg width="${cardW}" height="${cardH}"><rect x="0" y="0" width="${cardW}" height="${cardH}" rx="48" ry="48" fill="#fff"/></svg>`
-      );
-      const borderGlow = Buffer.from(
-        `<svg width="${cardW}" height="${cardH}"><rect x="3" y="3" width="${cardW - 6}" height="${cardH - 6}" rx="46" ry="46" fill="none" stroke="rgba(253,224,71,0.55)" stroke-width="6"/></svg>`
-      );
-      fgBuf = await sharp(rawSrc)
-        .resize(cardW, cardH, { fit: "cover", position: "centre" })
-        .ensureAlpha()
-        .composite([
-          { input: roundedMask, blend: "dest-in" },
-          { input: borderGlow, blend: "over" },
-        ])
-        .png()
-        .toBuffer();
-    }
-
-    const fgMeta = await sharp(fgBuf).metadata();
-    const fw = fgMeta.width || 840;
-    const fh = fgMeta.height || 980;
-    const left = Math.max(0, Math.round((1080 - fw) / 2));
-    const top = Math.max(220, Math.round(920 - fh / 2));
-
-    const shadowSvg = Buffer.from(
-      `<svg width="1080" height="1920"><defs><radialGradient id="sh" cx="50%" cy="50%" r="50%"><stop offset="0%" stop-color="rgba(0,0,0,0.72)"/><stop offset="100%" stop-color="rgba(0,0,0,0)"/></radialGradient></defs><ellipse cx="540" cy="${Math.min(1760, top + fh + 25)}" rx="${Math.round(fw * 0.48)}" ry="68" fill="url(#sh)"/></svg>`
-    );
-
-    const outPath = path.join(workDir, `ai_recreated_${shotIdx}_pollinations_free.jpg`);
-    const outBuf = await sharp(bgBuf)
-      .composite([
-        { input: shadowSvg, blend: "over" },
-        { input: fgBuf, left, top, blend: "over" },
-      ])
-      .jpeg({ quality: 94 })
-      .toBuffer();
-    await fs.writeFile(outPath, outBuf);
-    return {
-      ok: true,
-      providerId: "pollinations_free_studio",
-      localImagePath: outPath,
-      dataUrl: `data:image/jpeg;base64,${outBuf.toString("base64")}`,
-    };
-  } catch (err) {
-    return { ok: false, reason: err?.message || "pollinations failed" };
-  }
-}
-
 export async function recreateCommercialSceneImage({
   refImageUrl,
-  cutoutDataUrl,
   prompt,
   workDir,
   shotIdx,
@@ -563,26 +484,8 @@ export async function recreateCommercialSceneImage({
         dataUrl: `data:image/jpeg;base64,${outBuf.toString("base64")}`,
       };
     }
-    const polRes = await generatePollinationsStudioScene({
-      prompt,
-      cutoutDataUrl,
-      refImageUrl,
-      workDir,
-      shotIdx,
-      seed,
-    });
-    if (polRes.ok) return polRes;
-    return { ok: false, providerId: "deterministic_webgl", reason: `${reasons.join(" | ")} | ${polRes.reason}` };
+    return { ok: false, providerId: "deterministic_webgl", reason: reasons.join(" | ") };
   } catch (err) {
-    const polRes = await generatePollinationsStudioScene({
-      prompt,
-      cutoutDataUrl,
-      refImageUrl,
-      workDir,
-      shotIdx,
-      seed,
-    }).catch(() => ({ ok: false, reason: "pollinations exception" }));
-    if (polRes.ok) return polRes;
     return { ok: false, providerId: "deterministic_webgl", reason: err?.message || "recreate failed" };
   }
 }

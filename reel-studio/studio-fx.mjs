@@ -143,7 +143,7 @@ async function extractCutout(rawImg) {
 
   const stats = analyzeCutoutAlpha(out.data, out.width, out.height);
   // Guard against erasing the hero subject in the middle of the frame!
-  if (stats.fgRatio < 0.22 || stats.fgRatio > 0.86 || stats.centerRatio < 0.68) {
+  if (stats.fgRatio < 0.16 || stats.fgRatio > 0.86 || stats.centerRatio < 0.34) {
     return { hasCutout: false, ...stats };
   }
 
