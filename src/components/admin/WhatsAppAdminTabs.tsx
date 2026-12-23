@@ -7,9 +7,10 @@ import { WhatsAppBulkBroadcastPanel } from "@/components/admin/WhatsAppBulkBroad
 import { AiBrainAdminPanel } from "@/components/admin/AiBrainAdminPanel";
 import { SocialCommentsPanel } from "@/components/admin/SocialCommentsPanel";
 import { QuickPostComposerPanel } from "@/components/admin/QuickPostComposerPanel";
+import { SocialDmsPanel } from "@/components/admin/SocialDmsPanel";
 
 export function WhatsAppAdminTabs() {
-  const [tab, setTab] = useState<"whatsapp" | "ai" | "broadcast" | "reels" | "comments" | "quickpost">("whatsapp");
+  const [tab, setTab] = useState<"whatsapp" | "ai" | "broadcast" | "reels" | "comments" | "dms" | "quickpost">("whatsapp");
 
   return (
     <div style={{ display: "grid", gap: "16px" }}>
@@ -59,6 +60,13 @@ export function WhatsAppAdminTabs() {
         </button>
         <button
           type="button"
+          className={tab === "dms" ? "btn" : "btn outline"}
+          onClick={() => setTab("dms")}
+        >
+          📩 IG &amp; FB DMs
+        </button>
+        <button
+          type="button"
           className={tab === "quickpost" ? "btn" : "btn outline"}
           onClick={() => setTab("quickpost")}
         >
@@ -76,6 +84,8 @@ export function WhatsAppAdminTabs() {
         <ReelsAutoPostPanel />
       ) : tab === "comments" ? (
         <SocialCommentsPanel />
+      ) : tab === "dms" ? (
+        <SocialDmsPanel />
       ) : (
         <QuickPostComposerPanel />
       )}

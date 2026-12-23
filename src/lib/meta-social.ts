@@ -1,5 +1,6 @@
 import { enqueueLeadForVoiceCall } from "@/lib/voice-sales";
 import { detectCommentLeadIntent, saveSocialCommentRecord } from "@/lib/social-comments";
+import { saveIncomingDmMessage } from "@/lib/social-dms";
 
 const GRAPH_VERSION = process.env.WHATSAPP_GRAPH_VERSION || "v21.0";
 const SITE_ORIGIN = process.env.NEXT_PUBLIC_SITE_URL || "https://yagagroup.vercel.app";
@@ -842,6 +843,12 @@ export async function handleMetaSocialWebhookPayload(
     dryRun?: boolean;
     entry?: Array<{
       id?: string;
+      messaging?: Array<{
+        sender?: { id?: string };
+        recipient?: { id?: string };
+        timestamp?: number;
+        message?: { mid?: string; text?: string; is_echo?: boolean };
+      }>;
       changes?: Array<{
         field?: string;
         value?: Record<string, unknown>;
@@ -866,6 +873,26 @@ export async function handleMetaSocialWebhookPayload(
 
   for (const entry of body.entry || []) {
     const entryId = String(entry.id || "").trim();
+    for (const msgEv of entry.messaging || []) {
+      const senderId = String(msgEv.sender?.id || "").trim();
+      const recipientId = String(msgEv.recipient?.id || entryId || "").trim();
+      const msgText = String(msgEv.message?.text || "").trim();
+      const isEcho = Boolean(msgEv.message?.is_echo);
+      if (!senderId || !msgText || isEcho) continue;
+      if (ownIgIds.includes(senderId) || ownPageIds.includes(senderId)) continue;
+      const platform: "instagram" | "facebook" = obj === "instagram" ? "instagram" : "facebook";
+      if (!dryRun) {
+        await saveIncomingDmMessage({
+          platform,
+          accountId: recipientId || entryId,
+          participantId: senderId,
+          messageId: String(msgEv.message?.mid || `dm_${Date.now()}`),
+          text: msgText,
+          direction: "in",
+          createdAt: msgEv.timestamp ? new Date(msgEv.timestamp).toISOString() : undefined,
+        }).catch(() => null);
+      }
+    }
     for (const change of entry.changes || []) {
       const field = String(change.field || "").toLowerCase();
       const val = (change.value || {}) as Record<string, unknown>;
