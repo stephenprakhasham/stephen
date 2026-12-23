@@ -2,34 +2,41 @@ import { ChangeEvent, useEffect, useMemo, useState } from "react";
 
 type Role = "owner" | "manager" | "cashier";
 type Screen = "pos" | "products" | "reports" | "settings";
-type Language = "en" | "ta";
+type Language = "en" | "ta" | "hi";
 type PaymentMethod = "cash" | "upi" | "card" | "credit";
 
-type Product = { id: string; name: string; sku: string; barcode: string; price: number; gst: number; stock: number; unit: string; active: boolean };
+type ProductTranslation = { languageCode: Language; name: string; status: "verified" | "draft"; source: "manual" | "translated" };
+type Product = { id: string; primaryLanguage: Language; translations: ProductTranslation[]; sku: string; barcode: string; price: number; gst: number; stock: number; unit: string; active: boolean };
 type CartLine = { product: Product; quantity: number; discount: number };
 type Sale = { id: string; invoice: string; createdAt: string; lines: CartLine[]; customer: string; payments: Record<PaymentMethod, number>; subtotal: number; discount: number; tax: number; total: number; status: "completed" | "held" | "voided" | "returned" };
 
 const seedProducts: Product[] = [
-  { id: "p-001", name: "Aavin Milk 500 ml", sku: "MILK-500", barcode: "890100000001", price: 28, gst: 0, stock: 40, unit: "piece", active: true },
-  { id: "p-002", name: "Britannia Bread", sku: "BREAD-400", barcode: "890100000002", price: 45, gst: 5, stock: 22, unit: "piece", active: true },
-  { id: "p-003", name: "Mobile Charger 20W", sku: "MOB-CH-20", barcode: "890100000003", price: 699, gst: 18, stock: 9, unit: "piece", active: true },
-  { id: "p-004", name: "Tea Powder 250 g", sku: "TEA-250", barcode: "890100000004", price: 145, gst: 5, stock: 18, unit: "piece", active: true },
+  { id: "p-001", primaryLanguage: "en", translations: [{ languageCode: "en", name: "Aavin Milk 500 ml", status: "verified", source: "manual" }, { languageCode: "ta", name: "ஆவின் பால் 500 மி.லி.", status: "verified", source: "manual" }, { languageCode: "hi", name: "आविन दूध 500 मि.ली.", status: "draft", source: "translated" }], sku: "MILK-500", barcode: "890100000001", price: 28, gst: 0, stock: 40, unit: "piece", active: true },
+  { id: "p-002", primaryLanguage: "en", translations: [{ languageCode: "en", name: "Britannia Bread", status: "verified", source: "manual" }, { languageCode: "ta", name: "பிரிட்டானியா பிரெட்", status: "verified", source: "manual" }], sku: "BREAD-400", barcode: "890100000002", price: 45, gst: 5, stock: 22, unit: "piece", active: true },
+  { id: "p-003", primaryLanguage: "en", translations: [{ languageCode: "en", name: "Mobile Charger 20W", status: "verified", source: "manual" }, { languageCode: "ta", name: "மொபைல் சார்ஜர் 20W", status: "verified", source: "manual" }], sku: "MOB-CH-20", barcode: "890100000003", price: 699, gst: 18, stock: 9, unit: "piece", active: true },
+  { id: "p-004", primaryLanguage: "en", translations: [{ languageCode: "en", name: "Tea Powder 250 g", status: "verified", source: "manual" }, { languageCode: "ta", name: "தேயிலைத் தூள் 250 கிராம்", status: "verified", source: "manual" }], sku: "TEA-250", barcode: "890100000004", price: 145, gst: 5, stock: 18, unit: "piece", active: true },
 ];
 
 const copy = {
   en: { pos: "Billing", products: "Products", reports: "Reports", settings: "Settings", search: "Scan barcode or search products", cart: "Current bill", customer: "Customer name / mobile", subtotal: "Subtotal", discount: "Discount", tax: "GST", total: "Grand total", hold: "Hold bill", complete: "Complete sale", print: "Print receipt", addProduct: "Add product", today: "Today's sales", sync: "Offline • pending sync", language: "தமிழ்", noItems: "Add products to start a bill", payment: "Payment", role: "Role", stock: "Stock", price: "Price", gst: "GST", quantity: "Qty", save: "Save", import: "Import CSV", sales: "Sales", bills: "Bills", cash: "Cash", upi: "UPI", card: "Card", credit: "Credit", held: "Held bills", void: "Void", returnSale: "Return" },
   ta: { pos: "பில்லிங்", products: "பொருட்கள்", reports: "அறிக்கைகள்", settings: "அமைப்புகள்", search: "பார்கோடு ஸ்கேன் செய்யவும் அல்லது பொருளைத் தேடவும்", cart: "தற்போதைய பில்", customer: "வாடிக்கையாளர் பெயர் / மொபைல்", subtotal: "துணைத்தொகை", discount: "தள்ளுபடி", tax: "GST", total: "மொத்தம்", hold: "பில் வைத்திரு", complete: "விற்பனையை முடி", print: "ரசீதை அச்சிடு", addProduct: "பொருள் சேர்", today: "இன்றைய விற்பனை", sync: "ஆஃப்லைன் • ஒத்திசைவு நிலுவையில்", language: "English", noItems: "பில்லைத் தொடங்க பொருட்களைச் சேர்க்கவும்", payment: "பணம் செலுத்துதல்", role: "பங்கு", stock: "இருப்பு", price: "விலை", gst: "GST", quantity: "அளவு", save: "சேமி", import: "CSV இறக்குமதி", sales: "விற்பனை", bills: "பில்கள்", cash: "ரொக்கம்", upi: "UPI", card: "கார்டு", credit: "கடன்", held: "நிலுவை பில்கள்", void: "ரத்து", returnSale: "திருப்பி எடு" },
+  hi: { pos: "बिलिंग", products: "उत्पाद", reports: "रिपोर्ट", settings: "सेटिंग्स", search: "बारकोड स्कैन करें या उत्पाद खोजें", cart: "वर्तमान बिल", customer: "ग्राहक नाम / मोबाइल", subtotal: "उप-योग", discount: "छूट", tax: "GST", total: "कुल", hold: "बिल रोकें", complete: "बिक्री पूरी करें", print: "रसीद प्रिंट करें", addProduct: "उत्पाद जोड़ें", today: "आज की बिक्री", sync: "ऑफ़लाइन • सिंक बाकी", language: "தமிழ்", noItems: "बिल शुरू करने के लिए उत्पाद जोड़ें", payment: "भुगतान", role: "भूमिका", stock: "स्टॉक", price: "कीमत", gst: "GST", quantity: "मात्रा", save: "सहेजें", import: "CSV आयात", sales: "बिक्री", bills: "बिल", cash: "नकद", upi: "UPI", card: "कार्ड", credit: "उधार", held: "रखे हुए बिल", void: "रद्द", returnSale: "वापसी" },
 } as const;
 
 const money = (value: number) => new Intl.NumberFormat("en-IN", { style: "currency", currency: "INR", maximumFractionDigits: 2 }).format(value);
 const id = (prefix: string) => `${prefix}-${crypto.randomUUID()}`;
 const load = <T,>(key: string, fallback: T): T => { try { return JSON.parse(localStorage.getItem(key) ?? "") as T; } catch { return fallback; } };
+const normalizeProducts = (items: unknown): Product[] => Array.isArray(items) ? items.map((item) => {
+  const product = item as Product & { name?: string };
+  if (Array.isArray(product.translations)) return product;
+  return { ...product, primaryLanguage: "en", translations: [{ languageCode: "en", name: product.name || "New product", status: "verified", source: "manual" }] };
+}) : seedProducts;
 
 export default function App() {
   const [language, setLanguage] = useState<Language>(() => load("yaga.language", "en"));
   const [role, setRole] = useState<Role>(() => load("yaga.role", "cashier"));
   const [screen, setScreen] = useState<Screen>("pos");
-  const [products, setProducts] = useState<Product[]>(() => load("yaga.products", seedProducts));
+  const [products, setProducts] = useState<Product[]>(() => normalizeProducts(load("yaga.products", seedProducts)));
   const [sales, setSales] = useState<Sale[]>(() => load("yaga.sales", []));
   const [cart, setCart] = useState<CartLine[]>([]);
   const [customer, setCustomer] = useState("");
@@ -39,6 +46,18 @@ export default function App() {
   const [held, setHeld] = useState<Sale[]>(() => load("yaga.held", []));
   const [notice, setNotice] = useState("Ready for offline billing");
   const t = copy[language];
+  const productName = (product: Product, requestedLanguage = language) => product.translations.find((translation) => translation.languageCode === requestedLanguage)?.name
+    || product.translations.find((translation) => translation.languageCode === product.primaryLanguage)?.name
+    || product.translations[0]?.name
+    || "Unnamed product";
+  const setTranslation = (productId: string, languageCode: Language, name: string) => setProducts((current) => current.map((product) => {
+    if (product.id !== productId) return product;
+    const existing = product.translations.find((translation) => translation.languageCode === languageCode);
+    const translations: ProductTranslation[] = existing
+      ? product.translations.map((translation) => translation.languageCode === languageCode ? { ...translation, name } : translation)
+      : [...product.translations, { languageCode, name, status: "draft", source: "manual" }];
+    return { ...product, translations };
+  }));
 
   useEffect(() => localStorage.setItem("yaga.language", JSON.stringify(language)), [language]);
   useEffect(() => localStorage.setItem("yaga.role", JSON.stringify(role)), [role]);
@@ -61,7 +80,7 @@ export default function App() {
 
   const addProduct = (product: Product) => {
     if (!product.active) return;
-    if (product.stock <= 0) { setNotice(`${product.name} is out of stock`); return; }
+    if (product.stock <= 0) { setNotice(`${productName(product)} is out of stock`); return; }
     setCart((current) => {
       const existing = current.find((line) => line.product.id === product.id);
       return existing ? current.map((line) => line.product.id === product.id ? { ...line, quantity: Math.min(line.quantity + 1, product.stock) } : line) : [...current, { product, quantity: 1, discount: 0 }];
@@ -105,14 +124,24 @@ export default function App() {
     const reader = new FileReader();
     reader.onload = () => {
       const rows = String(reader.result).split(/\r?\n/).slice(1).filter(Boolean);
-      const imported = rows.map((row, index) => { const [name, sku, barcode, price, gst, stock, unit = "piece"] = row.split(",").map((cell) => cell.trim()); return { id: id(`csv${index}`), name, sku, barcode, price: Number(price), gst: Number(gst), stock: Number(stock), unit, active: true } as Product; }).filter((product) => product.name && product.sku && Number.isFinite(product.price));
+      const [headers, ...dataRows] = String(reader.result).split(/\r?\n/).filter(Boolean);
+      const fields = headers.split(",").map((header) => header.trim().toLowerCase());
+      const imported = dataRows.map((row, index) => {
+        const values = row.split(",").map((cell) => cell.trim());
+        const value = (field: string) => values[fields.indexOf(field)] || "";
+        const name = value("name"); const tamil = value("name_ta"); const hindi = value("name_hi");
+        const translations: ProductTranslation[] = [{ languageCode: "en", name, status: "verified", source: "manual" }];
+        if (tamil) translations.push({ languageCode: "ta", name: tamil, status: "draft", source: "manual" });
+        if (hindi) translations.push({ languageCode: "hi", name: hindi, status: "draft", source: "manual" });
+        return { id: id(`csv${index}`), primaryLanguage: "en" as Language, translations, sku: value("sku"), barcode: value("barcode"), price: Number(value("price")), gst: Number(value("gst")), stock: Number(value("stock")), unit: value("unit") || "piece", active: true } as Product;
+      }).filter((product) => productName(product, "en") && product.sku && Number.isFinite(product.price));
       setProducts((current) => [...current, ...imported]); setNotice(`${imported.length} products imported`);
     }; reader.readAsText(file); event.target.value = "";
   };
-  const addCatalogueProduct = () => setProducts((current) => [...current, { id: id("product"), name: "New product", sku: `SKU-${current.length + 1}`, barcode: "", price: 0, gst: 0, stock: 0, unit: "piece", active: true }]);
-  const updateProduct = (productId: string, field: keyof Product, value: string | number | boolean) => setProducts((current) => current.map((product) => product.id === productId ? { ...product, [field]: value } : product));
+  const addCatalogueProduct = () => setProducts((current) => [...current, { id: id("product"), primaryLanguage: "en", translations: [{ languageCode: "en", name: "New product", status: "draft", source: "manual" }], sku: `SKU-${current.length + 1}`, barcode: "", price: 0, gst: 0, stock: 0, unit: "piece", active: true }]);
+  const updateProduct = (productId: string, field: Exclude<keyof Product, "translations" | "primaryLanguage">, value: string | number | boolean) => setProducts((current) => current.map((product) => product.id === productId ? { ...product, [field]: value } : product));
 
-  const filtered = products.filter((product) => `${product.name} ${product.sku} ${product.barcode}`.toLowerCase().includes(query.toLowerCase()));
+  const filtered = products.filter((product) => `${product.translations.map((translation) => translation.name).join(" ")} ${product.sku} ${product.barcode}`.toLowerCase().includes(query.toLowerCase()));
   const todaySales = sales.filter((sale) => sale.createdAt.slice(0, 10) === new Date().toISOString().slice(0, 10) && sale.status === "completed");
   const todayTotal = todaySales.reduce((sum, sale) => sum + sale.total, 0);
   const canManage = role !== "cashier";
@@ -120,16 +149,16 @@ export default function App() {
   return <div className="app-shell">
     <aside className="sidebar"><div className="brand"><span>Y</span><div><strong>YAGA</strong><small>Universal Retail POS</small></div></div>
       {(["pos", "products", "reports", "settings"] as Screen[]).map((item) => <button key={item} className={screen === item ? "nav active" : "nav"} disabled={!canManage && (item === "settings")} onClick={() => setScreen(item)}>{t[item]}</button>)}
-      <div className="sidebar-footer"><span className="status-dot" /> {t.sync}<button className="language" onClick={() => setLanguage(language === "en" ? "ta" : "en")}>{t.language}</button></div>
+      <div className="sidebar-footer"><span className="status-dot" /> {t.sync}<button className="language" onClick={() => setLanguage(language === "en" ? "ta" : language === "ta" ? "hi" : "en")}>{t.language}</button></div>
     </aside>
     <main><header><div><h1>{t[screen]}</h1><p>{notice}</p></div><label>{t.role}<select value={role} onChange={(event) => setRole(event.target.value as Role)}><option value="cashier">Cashier</option><option value="manager">Manager</option><option value="owner">Owner</option></select></label></header>
-      {screen === "pos" && <section className="pos-grid"><div className="catalogue"><input autoFocus placeholder={t.search} value={query} onChange={(event) => setQuery(event.target.value)} /> <div className="product-grid">{filtered.map((product) => <button className="product-card" key={product.id} onClick={() => addProduct(product)}><strong>{product.name}</strong><small>{product.sku} · {product.stock} {product.unit}</small><b>{money(product.price)}</b><em>{product.gst}% GST</em></button>)}</div></div>
-        <div className="bill"><h2>{t.cart}</h2><input placeholder={t.customer} value={customer} onChange={(event) => setCustomer(event.target.value)} />{cart.length === 0 ? <div className="empty">{t.noItems}</div> : <><div className="lines">{cart.map((line) => <div className="line" key={line.product.id}><div><strong>{line.product.name}</strong><small>{money(line.product.price)} · {line.product.gst}% GST</small></div><div className="line-controls"><button onClick={() => updateLine(line.product.id, { quantity: Math.max(1, line.quantity - 1) })}>−</button><span>{line.quantity}</span><button onClick={() => updateLine(line.product.id, { quantity: Math.min(line.product.stock, line.quantity + 1) })}>+</button></div><b>{money(line.product.price * line.quantity - line.discount)}</b><button className="remove" onClick={() => setCart((current) => current.filter((item) => item.product.id !== line.product.id))}>×</button></div>)}</div>
+      {screen === "pos" && <section className="pos-grid"><div className="catalogue"><input autoFocus placeholder={t.search} value={query} onChange={(event) => setQuery(event.target.value)} /> <div className="product-grid">{filtered.map((product) => <button className="product-card" key={product.id} onClick={() => addProduct(product)}><strong>{productName(product)}</strong><small>{product.sku} · {product.stock} {product.unit}</small><b>{money(product.price)}</b><em>{product.gst}% GST</em></button>)}</div></div>
+        <div className="bill"><h2>{t.cart}</h2><input placeholder={t.customer} value={customer} onChange={(event) => setCustomer(event.target.value)} />{cart.length === 0 ? <div className="empty">{t.noItems}</div> : <><div className="lines">{cart.map((line) => <div className="line" key={line.product.id}><div><strong>{productName(line.product)}</strong><small>{money(line.product.price)} · {line.product.gst}% GST</small></div><div className="line-controls"><button onClick={() => updateLine(line.product.id, { quantity: Math.max(1, line.quantity - 1) })}>−</button><span>{line.quantity}</span><button onClick={() => updateLine(line.product.id, { quantity: Math.min(line.product.stock, line.quantity + 1) })}>+</button></div><b>{money(line.product.price * line.quantity - line.discount)}</b><button className="remove" onClick={() => setCart((current) => current.filter((item) => item.product.id !== line.product.id))}>×</button></div>)}</div>
           <label className="discount-input">{t.discount}<input type="number" min="0" value={billDiscount} onChange={(event) => setBillDiscount(Number(event.target.value))} /></label>
           <div className="totals"><span>{t.subtotal}<b>{money(totals.subtotal)}</b></span><span>{t.discount}<b>−{money(totals.discount)}</b></span><span>{t.tax}<b>{money(totals.tax)}</b></span><strong>{t.total}<b>{money(totals.total)}</b></strong></div>
           <div className="payments"><h3>{t.payment}</h3>{(["cash", "upi", "card", "credit"] as PaymentMethod[]).map((method) => <label key={method}>{t[method]}<input type="number" min="0" value={payments[method] || ""} onChange={(event) => setPayments((current) => ({ ...current, [method]: Number(event.target.value) }))} /></label>)}</div>
           <div className="actions"><button onClick={holdBill} className="secondary">{t.hold}</button><button onClick={completeSale} className="primary">{t.complete}</button></div></>}</div></section>}
-      {screen === "products" && <section className="panel"><div className="toolbar"><button className="primary" onClick={addCatalogueProduct}>{t.addProduct}</button><label className="secondary file">{t.import}<input type="file" accept=".csv,text/csv" onChange={importCsv} /></label></div><p className="hint">CSV headers: name, sku, barcode, price, gst, stock, unit</p><div className="table-wrap"><table><thead><tr><th>Name</th><th>SKU</th><th>{t.price}</th><th>{t.gst}</th><th>{t.stock}</th><th>Unit</th></tr></thead><tbody>{products.map((product) => <tr key={product.id}>{(["name", "sku", "price", "gst", "stock", "unit"] as (keyof Product)[]).map((field) => <td key={field}><input disabled={!canManage} value={String(product[field])} onChange={(event) => updateProduct(product.id, field, ["price", "gst", "stock"].includes(field) ? Number(event.target.value) : event.target.value)} /></td>)}</tr>)}</tbody></table></div></section>}
+      {screen === "products" && <section className="panel"><div className="toolbar"><button className="primary" onClick={addCatalogueProduct}>{t.addProduct}</button><label className="secondary file">{t.import}<input type="file" accept=".csv,text/csv" onChange={importCsv} /></label></div><p className="hint">One product has one stock/price record. Names are optional translations. CSV headers: name, name_ta, name_hi, sku, barcode, price, gst, stock, unit</p><div className="table-wrap"><table><thead><tr><th>Primary name</th><th>தமிழ்</th><th>हिंदी</th><th>SKU</th><th>{t.price}</th><th>{t.gst}</th><th>{t.stock}</th><th>Unit</th></tr></thead><tbody>{products.map((product) => <tr key={product.id}><td><input disabled={!canManage} value={productName(product, product.primaryLanguage)} onChange={(event) => setTranslation(product.id, product.primaryLanguage, event.target.value)} /></td><td><input disabled={!canManage} value={product.translations.find((translation) => translation.languageCode === "ta")?.name || ""} placeholder="Optional Tamil name" onChange={(event) => setTranslation(product.id, "ta", event.target.value)} /></td><td><input disabled={!canManage} value={product.translations.find((translation) => translation.languageCode === "hi")?.name || ""} placeholder="Optional Hindi name" onChange={(event) => setTranslation(product.id, "hi", event.target.value)} /></td>{(["sku", "price", "gst", "stock", "unit"] as Exclude<keyof Product, "translations" | "primaryLanguage">[]).map((field) => <td key={field}><input disabled={!canManage} value={String(product[field])} onChange={(event) => updateProduct(product.id, field, ["price", "gst", "stock"].includes(field) ? Number(event.target.value) : event.target.value)} /></td>)}</tr>)}</tbody></table></div></section>}
       {screen === "reports" && <section className="reports"><div className="metric"><small>{t.today}</small><strong>{money(todayTotal)}</strong></div><div className="metric"><small>{t.bills}</small><strong>{todaySales.length}</strong></div><div className="metric"><small>{t.held}</small><strong>{held.length}</strong></div><div className="panel"><h2>{t.sales}</h2>{sales.length === 0 ? <p>No completed sales yet.</p> : <table><thead><tr><th>Invoice</th><th>Customer</th><th>Time</th><th>Total</th><th>Status</th><th /></tr></thead><tbody>{sales.map((sale) => <tr key={sale.id}><td>{sale.invoice}</td><td>{sale.customer || "Walk-in"}</td><td>{new Date(sale.createdAt).toLocaleTimeString()}</td><td>{money(sale.total)}</td><td>{sale.status}</td><td><button onClick={() => { window.print(); }}>{t.print}</button>{sale.status === "completed" && <><button onClick={() => reverseSale(sale, "returned")}>{t.returnSale}</button><button onClick={() => reverseSale(sale, "voided")}>{t.void}</button></>}</td></tr>)}</tbody></table>}</div><div className="panel"><h2>{t.held}</h2>{held.map((sale) => <button className="held-bill" key={sale.id} onClick={() => resumeBill(sale)}>{sale.invoice} · {money(sale.total)}</button>)}</div></section>}
       {screen === "settings" && <section className="panel"><h2>Store configuration</h2><p>Phase 2 keeps branding and store settings on-device. Cloud provisioning, tenant activation and device licensing are Phase 3 work.</p><label className="settings-row">Store name <input defaultValue="YAGA Demo Store" /></label><label className="settings-row">GSTIN <input placeholder="Enter GSTIN" /></label><label className="settings-row">Receipt footer <input defaultValue="Thank you. Visit again!" /></label></section>}
     </main>
