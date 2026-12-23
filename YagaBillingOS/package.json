@@ -1,0 +1,14 @@
+{
+  "name": "yaga-billing-os",
+  "private": true,
+  "version": "0.1.0",
+  "description": "Offline-first, white-label retail POS for India",
+  "workspaces": ["apps/*", "packages/*"],
+  "scripts": {
+    "typecheck": "npm run typecheck --workspaces --if-present",
+    "test": "npm run test --workspaces --if-present"
+  },
+  "engines": {
+    "node": ">=20"
+  }
+}
