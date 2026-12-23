@@ -5,6 +5,8 @@
   "description": "Offline-first, white-label retail POS for India",
   "workspaces": ["apps/*", "packages/*"],
   "scripts": {
+    "dev:pos": "npm run dev --workspace=@yaga/pos-desktop",
+    "build": "npm run build --workspace=@yaga/pos-desktop",
     "typecheck": "npm run typecheck --workspaces --if-present",
     "test": "npm run test --workspaces --if-present"
   },
