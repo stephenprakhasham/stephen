@@ -2340,6 +2340,48 @@ if (window.self === window.top) {
           </div>
         </div>
         <div id="demoNotice" class="admin-warning hidden" style="margin-bottom:12px"></div>
+        <div class="reel-card" style="margin-bottom:14px;border:1.5px solid #cbd5e1;background:#fffdf9">
+          <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:10px">
+            <strong style="font-size:14px;color:#0f172a">➕ Create New Google Meet Demo (Same Screen)</strong>
+            <span style="font-size:12px;color:#64748b">Enter customer details to save, auto-create Google Meet + Email Invite, &amp; notify on WhatsApp</span>
+          </div>
+          <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(175px,1fr));gap:10px;margin-bottom:10px">
+            <label style="display:grid;gap:4px;font-size:12px;font-weight:700">Customer Name *<input id="dmNewName" placeholder="e.g. Karthik"></label>
+            <label style="display:grid;gap:4px;font-size:12px;font-weight:700">WhatsApp Number *<input id="dmNewPhone" type="tel" placeholder="10-digit mobile"></label>
+            <label style="display:grid;gap:4px;font-size:12px;font-weight:700">Customer Email ID *<input id="dmNewEmail" type="email" placeholder="client@gmail.com"></label>
+            <label style="display:grid;gap:4px;font-size:12px;font-weight:700">Service
+              <select id="dmNewService">
+                <option>WhatsApp API Bot (Starting ₹4,999)</option>
+                <option>AI Video &amp; Offer Creative (₹499)</option>
+                <option>Automated Social Publishing</option>
+                <option>Social &amp; YouTube Retainers (₹2,500 / ₹4,999)</option>
+                <option>Owner WhatsApp BI &amp; Command Center</option>
+                <option>AI Voice Sales Agents</option>
+                <option>Meta Ads, CAPI &amp; Auto-DM</option>
+                <option>Google Ads &amp; SEO Setup (₹4,499)</option>
+                <option>Websites &amp; Starter Store (₹2,999 / ₹6,999)</option>
+                <option>Enterprise D2C &amp; B2B Store (₹14,999+)</option>
+              </select>
+            </label>
+            <label style="display:grid;gap:4px;font-size:12px;font-weight:700">Demo Date *<input id="dmNewDate" type="date"></label>
+            <label style="display:grid;gap:4px;font-size:12px;font-weight:700">Time Slot (IST) *
+              <select id="dmNewSlot">
+                <option value="10:00 AM - 10:30 AM IST">10:00 AM - 10:30 AM IST</option>
+                <option value="11:30 AM - 12:00 PM IST">11:30 AM - 12:00 PM IST</option>
+                <option value="02:30 PM - 03:00 PM IST">02:30 PM - 03:00 PM IST</option>
+                <option value="04:00 PM - 04:30 PM IST" selected>04:00 PM - 04:30 PM IST</option>
+                <option value="05:30 PM - 06:00 PM IST">05:30 PM - 06:00 PM IST</option>
+                <option value="07:00 PM - 07:30 PM IST">07:00 PM - 07:30 PM IST</option>
+                <option value="Flexible — Confirm on Chat">Flexible — Confirm on Chat</option>
+              </select>
+            </label>
+          </div>
+          <div style="display:flex;gap:10px;flex-wrap:wrap;align-items:center">
+            <input id="dmNewNotes" placeholder="Optional notes (e.g. Wants WhatsApp bot + Meta Ads demo)" style="flex:1;min-width:220px">
+            <button type="button" id="dmNewSubmitBtn" class="btn" style="padding:9px 16px;font-size:13px">📅 Create Google Meet &amp; Send Invite</button>
+          </div>
+          <div id="dmNewResult" style="margin-top:8px;font-size:12.5px"></div>
+        </div>
         <div class="admin-stats" style="margin-bottom:16px">
           <div class="admin-stat"><small>Total Bookings</small><b id="demoTotalN">0</b></div>
           <div class="admin-stat"><small>⏳ Pending Chat</small><b id="demoPendingN" style="color:#d97706">0</b></div>
@@ -7266,6 +7308,64 @@ window.addEventListener("message",ev=>{
   }
 });
 if($("demoRefreshBtn"))$("demoRefreshBtn").onclick=()=>refreshDemoBookingsAdmin();
+(function(){
+  const dEl=$("dmNewDate");
+  if(dEl&&!dEl.value){
+    const tod=new Date().toISOString().slice(0,10);
+    dEl.min=tod;
+    dEl.value=tod;
+  }
+})();
+if($("dmNewSubmitBtn")){
+  $("dmNewSubmitBtn").onclick=async()=>{
+    const name=($("dmNewName")?.value||"").trim();
+    const phone=($("dmNewPhone")?.value||"").trim();
+    const email=($("dmNewEmail")?.value||"").trim();
+    const service=$("dmNewService")?.value||"YagaDigiNexus Live Demo";
+    const preferredDate=$("dmNewDate")?.value||new Date().toISOString().slice(0,10);
+    const preferredSlot=$("dmNewSlot")?.value||"04:00 PM - 04:30 PM IST";
+    const notes=($("dmNewNotes")?.value||"").trim();
+    const resEl=$("dmNewResult");
+    const btn=$("dmNewSubmitBtn");
+    if(!name||phone.replace(/\D/g,"").length<10){
+      if(resEl){resEl.style.color="#b91c1c";resEl.textContent="Please enter Customer Name and valid 10-digit WhatsApp number.";}
+      return;
+    }
+    if(!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)){
+      if(resEl){resEl.style.color="#b91c1c";resEl.textContent="Please enter a valid Customer Email ID for the Google Meet invite.";}
+      return;
+    }
+    btn.disabled=true;btn.textContent="Creating Google Meet…";
+    if(resEl){resEl.style.color="#475569";resEl.textContent="Saving booking, creating Google Meet & sending notifications…";}
+    try{
+      const r=await fetch("/api/digital-marketing/demo-booking",{
+        method:"POST",
+        headers:{"Content-Type":"application/json"},
+        body:JSON.stringify({name,phone,email,service,preferredDate,preferredSlot,notes,source:"admin_manual"})
+      });
+      const d=await r.json().catch(()=>({}));
+      btn.disabled=false;btn.textContent="📅 Create Google Meet & Send Invite";
+      if(!r.ok||!d.ok){
+        if(resEl){resEl.style.color="#b91c1c";resEl.textContent=d.error||"Failed to create booking.";}
+        return;
+      }
+      if($("dmNewName"))$("dmNewName").value="";
+      if($("dmNewPhone"))$("dmNewPhone").value="";
+      if($("dmNewEmail"))$("dmNewEmail").value="";
+      if($("dmNewNotes"))$("dmNewNotes").value="";
+      if(resEl){
+        resEl.style.color="#065f46";
+        resEl.innerHTML=d.meetLink
+          ? `✅ <b>Google Meet Created &amp; Email Invite Sent to ${escDemo(email)}!</b> <a href="${escDemo(d.meetLink)}" target="_blank" rel="noopener noreferrer" style="color:#1d4ed8;text-decoration:underline;margin-left:6px">Join Meet (${escDemo(d.meetLink)}) ↗</a>`
+          : `✅ <b>Booking Saved &amp; WhatsApp Alert Sent!</b> Click <a href="${escDemo(d.calendarUrl)}" target="_blank" rel="noopener noreferrer" style="color:#1d4ed8;text-decoration:underline;font-weight:700">📅 Open Pre-Filled Google Calendar + Meet ↗</a> to send the email invite to <b>${escDemo(email)}</b> (or connect Google Calendar above for 100% auto).`;
+      }
+      await refreshDemoBookingsAdmin();
+    }catch(err){
+      btn.disabled=false;btn.textContent="📅 Create Google Meet & Send Invite";
+      if(resEl){resEl.style.color="#b91c1c";resEl.textContent="Network error creating Google Meet demo.";}
+    }
+  };
+}
 document.querySelectorAll(".demo-filter-btn").forEach(b=>b.onclick=()=>{
   document.querySelectorAll(".demo-filter-btn").forEach(x=>x.classList.remove("active"));
   b.classList.add("active");

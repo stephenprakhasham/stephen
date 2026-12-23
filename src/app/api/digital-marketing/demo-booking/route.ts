@@ -28,7 +28,7 @@ export interface DemoBookingRecord {
   calendarUrl: string;
   meetMode: "auto_api" | "manual_1click";
   status: DemoBookingStatus;
-  source: "website_form" | "website_chat" | "whatsapp";
+  source: "website_form" | "website_chat" | "whatsapp" | "admin_manual";
   notes: string;
   createdAt: number;
   updatedAt: number;
@@ -87,7 +87,7 @@ export async function POST(req: NextRequest) {
       service?: string;
       preferredDate?: string;
       preferredSlot?: string;
-      source?: "website_form" | "website_chat" | "whatsapp";
+      source?: "website_form" | "website_chat" | "whatsapp" | "admin_manual";
       notes?: string;
     };
 
