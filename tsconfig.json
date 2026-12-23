@@ -36,6 +36,7 @@
   ],
   "exclude": [
     "node_modules",
-    "backup-pre-3d"
+    "backup-pre-3d",
+    "YagaBillingOS"
   ]
 }
