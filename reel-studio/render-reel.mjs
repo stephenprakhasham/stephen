@@ -765,7 +765,7 @@ async function main() {
         "-f",
         "image2pipe",
         "-vcodec",
-        "png",
+        "mjpeg",
         "-framerate",
         String(fps),
         "-i",
@@ -830,7 +830,9 @@ async function main() {
         window.__RENDER_FRAME__(timeSec);
       }, t);
       const { data: jpgB64 } = await cdp.send("Page.captureScreenshot", {
-        format: "png",
+        format: "jpeg",
+        quality: 99,
+        optimizeForSpeed: false,
         fromSurface: true,
       });
       if (f > 0 && f % 144 === 0) {
