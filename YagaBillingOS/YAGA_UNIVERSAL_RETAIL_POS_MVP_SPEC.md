@@ -212,3 +212,32 @@ If a day slips, retain the complete billing flow, tenant isolation, receipts, in
 
 **Definition of done for the seven-day MVP:** a pilot retailer can configure their own YAGA-branded store, create/import stock, safely bill and return items, print a legible English or Tamil receipt, and reconcile the day’s sales without data crossing to another white-label customer.
 
+## 13. Confirmed delivery model (implementation agreement)
+
+The product is one YAGA application with two deployment modes—not two separate codebases.
+
+| Mode | Intended customer | Billing/data behaviour | Provisioning |
+|---|---|---|---|
+| Offline-only | Single shop with unreliable/no internet | All data is stored and processed locally in SQLite; no cloud reporting until migration | Windows installer + digitally signed `.lic` file |
+| Hybrid | Most shops and multi-counter/branch customers | Billing always commits locally first; a durable sync queue sends changes to the cloud whenever the internet is available | Windows installer + cloud activation code |
+
+### Local-first sync contract
+
+- A completed bill is committed to the local database first, including its immutable line snapshots, payments, stock movements and audit event.
+- The app adds an idempotent sync event to a local queue. Network failure never deletes or rolls back a completed bill.
+- On reconnection, the app uploads queued events. The cloud uses the event/bill ID to accept a change once, even when the app retries.
+- Cloud-to-device changes include catalogue, pricing, tax, branding, translation packs, users and permissions. Completed historical bills are never overwritten by later product changes.
+- The UI always exposes `Offline`, `Pending sync`, `Syncing`, `Synced`, or `Sync needs attention` status, plus a last successful sync time.
+
+### Licence and provisioning contract
+
+- A **tenant licence** defines the customer plan: enabled modules, store/device/user limits, branding, deployment mode and expiry/grace policy.
+- A **device activation** registers a specific billing computer under that tenant/store.
+- Hybrid activation codes are opaque, server-validated, limited-use tokens. They do not embed database credentials or private customer data.
+- Offline licences are signed files verified locally with YAGA's embedded public key. A modified file must fail verification.
+- Resellers can create and renew licences only for their assigned tenants; a master admin can administer the full hierarchy.
+- Device replacement is handled by admin deactivation followed by new-device activation—never by permanently binding a licence to a fragile hardware fingerprint.
+
+### First implementation priority
+
+The first build phase implements the local domain model, tenant boundaries, local sale transaction, inventory movement ledger, queued sync envelope, translation structure and licence interfaces. Cloud sync, reseller portal, payment integrations and vertical-specific workflows follow in the phase order recorded in `YAGA_PROJECT_EXECUTION_PLAN.md`.
