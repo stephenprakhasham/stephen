@@ -54,8 +54,10 @@ import {
 import { listLocalChats } from "@/lib/whatsapp-store";
 import {
   listVideoEditingSkills,
+  selectUniqueReelArchetype,
   selectVideoEditingSkill,
   type BrandLogoVariant,
+  type ReelArchetypeId,
   type SelectedVideoSkill,
   type VideoEditingSkillId,
 } from "@/lib/video-skills";
@@ -208,6 +210,8 @@ export interface PreparedReel {
   songTitle?: string;
   durationSec?: number;
   themeId?: string;
+  archetypeId?: ReelArchetypeId;
+  scriptAngleIndex?: number;
   skillId?: Exclude<VideoEditingSkillId, "auto" | "random">;
   skillName?: string;
   layoutArch?: ReelLayoutArchitecture;
@@ -282,6 +286,8 @@ export interface ReelHistoryEntry {
   caption: string;
   durationSec?: number;
   themeId?: string;
+  archetypeId?: ReelArchetypeId;
+  scriptAngleIndex?: number;
   skillId?: Exclude<VideoEditingSkillId, "auto">;
   layoutArch?: ReelLayoutArchitecture;
   captionStyle?: ReelCaptionStyleId;
@@ -1506,8 +1512,8 @@ export function resolveReelVoiceForRun(
   configured: ReelVoiceName | undefined,
   history: ReelHistoryEntry[]
 ): { voiceName: Exclude<ReelVoiceName, "auto_alternate" | "attractive_mix">; voiceGender: "male" | "female" } {
-  const mode = configured || "auto_alternate";
-  if (mode === "attractive_mix") {
+  const mode = configured || "attractive_mix";
+  if (mode === "attractive_mix" || mode === "auto_alternate") {
     const live = history.filter((h) => !h.dryRun);
     const lastUsed = String(live[0]?.voiceName || "").replace(/^ta-IN-Chirp3-HD-/i, "");
     const lastIdx = ATTRACTIVE_CHIRP3_ROTATION.findIndex(
@@ -1519,24 +1525,8 @@ export function resolveReelVoiceForRun(
         : ATTRACTIVE_CHIRP3_ROTATION[live.length % ATTRACTIVE_CHIRP3_ROTATION.length];
     return { voiceName: chosen, voiceGender: isMaleReelVoice(chosen) ? "male" : "female" };
   }
-  if (mode !== "auto_alternate") {
-    const male = isMaleReelVoice(mode);
-    return { voiceName: mode, voiceGender: male ? "male" : "female" };
-  }
-  const live = history.filter((h) => !h.dryRun);
-  const last = live[0];
-  const lastWasMale = last
-    ? last.voiceGender
-      ? last.voiceGender === "male"
-      : last.voiceName
-      ? isMaleReelVoice(last.voiceName)
-      : live.length % 2 === 1
-    : true; // start with crisp Female if no history, then alternate Male -> Female
-  const nextMale = !lastWasMale;
-  return {
-    voiceName: nextMale ? "tamil_male" : "tamil_female",
-    voiceGender: nextMale ? "male" : "female",
-  };
+  const male = isMaleReelVoice(mode);
+  return { voiceName: mode, voiceGender: male ? "male" : "female" };
 }
 
 export async function prepareDailyReel(
@@ -2796,6 +2786,8 @@ export async function runDailyReelsPipeline(
     durationSec: prepared.durationSec,
     themeId: prepared.themeId,
     skillId: prepared.skillId,
+    archetypeId: prepared.archetypeId,
+    scriptAngleIndex: prepared.scriptAngleIndex,
     layoutArch: prepared.layoutArch,
     captionStyle: prepared.captionStyle,
     songPublicId: prepared.songPublicId,
@@ -3030,6 +3022,8 @@ export interface StudioRenderJob {
   timedCaptions?: TimedCaptionSegment[];
   captionStyle?: ReelCaptionStyleId;
   layoutArch?: ReelLayoutArchitecture;
+  archetypeId?: ReelArchetypeId;
+  scriptAngleIndex?: number;
   featureCallouts?: string[];
   focalPoint?: { x: number; y: number };
   voiceDurationSec?: number;
@@ -3374,13 +3368,21 @@ export async function buildStudioRenderJob(
     visualDetails: vision?.visualDetails || candidate.subtitle,
   };
 
+  const recentArchetypes = history
+    .filter((h) => !h.dryRun && h.archetypeId)
+    .slice(0, 3)
+    .map((h) => h.archetypeId as string);
+  const archetype = selectUniqueReelArchetype(recentArchetypes);
+  const lastAngle = history.find((h) => !h.dryRun && typeof h.scriptAngleIndex === "number")?.scriptAngleIndex;
+  const scriptAngleIndex = typeof lastAngle === "number" ? (lastAngle + 1) % 6 : Math.floor(Math.random() * 6);
+
   const [caption, voiceScript, tamilScript] = await Promise.all([
     generateReelCaption(candidate, dryRun),
     voiceEnabled
       ? generatePromoVoiceScript(heroScriptSummary, extraHighlights, dryRun, durationSec)
       : Promise.resolve(""),
     voiceEnabled
-      ? generateRichTamilReelScript(heroScriptSummary, extraHighlights, dryRun, durationSec)
+      ? generateRichTamilReelScript(heroScriptSummary, extraHighlights, dryRun, durationSec, scriptAngleIndex)
       : Promise.resolve(""),
   ]);
 
@@ -3495,6 +3497,8 @@ export async function buildStudioRenderJob(
       timedCaptions,
       captionStyle,
       layoutArch,
+      archetypeId: archetype.id,
+      scriptAngleIndex,
       featureCallouts,
       focalPoint,
       customHookLine: editOverride?.customHookLine?.trim() || undefined,

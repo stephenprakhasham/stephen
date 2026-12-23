@@ -311,7 +311,8 @@ export async function generateRichTamilReelScript(
   hero: ScriptProductSummary,
   highlights: ScriptProductSummary[],
   dryRun = false,
-  durationSec?: number
+  durationSec?: number,
+  angleIndex?: number
 ): Promise<string> {
   const apiKey = process.env.GEMINI_API_KEY?.trim();
   // Root cause of the thin, drone-like voiceover: this gate used to return the
@@ -334,13 +335,19 @@ export async function generateRichTamilReelScript(
       ? Number(durationSec)
       : 31;
   const hookSuggestion = pickAttractiveHookAngle(hero).ta;
+  const resolvedAngle =
+    typeof angleIndex === "number" && Number.isFinite(angleIndex)
+      ? Math.abs(Math.floor(angleIndex)) % REEL_SCRIPT_ANGLES.length
+      : Math.abs(hero.title.length + Math.floor(Date.now() / 3_600_000)) % REEL_SCRIPT_ANGLES.length;
+  const angle = REEL_SCRIPT_ANGLES[resolvedAngle];
 
   const prompt = [
-    `Write a high-converting, charismatic ${reelSec}-second Tamil Instagram Reels voiceover script of ${budget}–${Math.round(budget * 1.12)} words WRITTEN IN CLEAN TAMIL SCRIPT (தமிழ் எழுத்துக்களில், natural energetic Chennai Reels creator tone — keep English product/brand words clean).`,
-    `SCROLL-STOPPING HOOK RULE: Open the FIRST sentence with an irresistible curiosity, surprise, or visual contrast hook inspired by: "${hookSuggestion}". NEVER start with boring greetings like "ஹலோ ஃப்ரெண்ட்ஸ்", "ஹேய் மச்சான்ஸ்", or "வணக்கம் நண்பர்களே".`,
+    `Write a high-converting, charismatic ${reelSec}-second Tamil Instagram Reels voiceover script of ${budget}–${Math.round(budget * 1.12)} words WRITTEN IN CLEAN TAMIL SCRIPT (தமிழ் எழுத்துக்களில்).`,
+    `CREATIVE ANGLE FOR THIS REEL (MUST BE UNIQUE): ${angle.name} — ${angle.direction}`,
+    `SCROLL-STOPPING HOOK RULE: Open the FIRST sentence with an irresistible hook matching "${angle.name}" (or inspired by: "${hookSuggestion}"). NEVER start with boring greetings like "ஹலோ ஃப்ரெண்ட்ஸ்", "ஹேய் மச்சான்ஸ்", or "வணக்கம் நண்பர்களே".`,
     `ZERO REPETITION RULE: NEVER repeat the same sentence, idea, price, 'ஸ்டாக்', 'கேஷ் ஆன் டெலிவரி', or WhatsApp number twice. State the offer price ONCE, describe visual look/gifting/everyday use-cases in the rich middle beats, and give the single COD + WhatsApp ${STORE_PHONE_SPEECH} CTA ONLY AT THE VERY END.`,
     `HARD LENGTH RULE: the spoken audio MUST fill ${reelSec} seconds naturally (no filler loops, write rich distinct lines across the middle beats!).`,
-    buildReelVoiceBeatScaffold(durationSec),
+    buildReelVoiceBeatScaffold(durationSec, resolvedAngle),
     "STRICT RULE 1: Talk ONLY about the exact product and offer rate provided below. Never invent a different product or price.",
     "STRICT RULE 2: Do NOT mention MRP or crossed-out price, and NEVER mention Sendurai / செந்துறை.",
     "STRICT RULE 3: Use the Visual Image Observation below to vividly describe what viewers see on screen.",
@@ -366,7 +373,7 @@ export async function generateRichTamilReelScript(
         body: JSON.stringify({
           contents: [{ role: "user", parts: [{ text: prompt }] }],
           generationConfig: {
-            temperature: 0.55,
+            temperature: 0.78,
             maxOutputTokens: 1600,
           },
         }),
@@ -412,21 +419,55 @@ export function reelVoiceWordBudget(durationSec?: number): number {
   return Math.round(safe * REEL_WORDS_PER_SEC);
 }
 
+export const REEL_SCRIPT_ANGLES: Array<{ id: string; name: string; direction: string }> = [
+  {
+    id: "curiosity_hook",
+    name: "Curiosity & Visual Mystery",
+    direction: "Start with a surprising visual question ('இதைப் பார்த்திருக்கீங்களா?'), tease the reveal, then explain why people love it.",
+  },
+  {
+    id: "problem_solution",
+    name: "Problem -> Instant Fix",
+    direction: "Open with a relatable daily frustration in Tamil Nadu homes/commutes, then show how this exact product solves it effortlessly.",
+  },
+  {
+    id: "value_shock",
+    name: "Value & Price Shock",
+    direction: "Highlight premium build and look first, then drop the offer price as an unbelievable steal for this quality.",
+  },
+  {
+    id: "top3_reasons",
+    name: "Top 3 Reasons Countdown",
+    direction: "Structure the middle as 3 crisp, punchy reasons ('முதல் காரணம்... இரண்டாவது... மூன்றாவது...') in energetic creator style.",
+  },
+  {
+    id: "gift_lifestyle",
+    name: "Warm Lifestyle & Gifting Story",
+    direction: "Speak like a friendly lifestyle reviewer recommending a thoughtful gift or smart upgrade for family and friends.",
+  },
+  {
+    id: "flash_urgency",
+    name: "Breaking Deal Alert",
+    direction: "Fast-paced newsroom/RJ promo energy announcing today's fresh batch drop before quantities run out.",
+  },
+];
+
 /**
- * Locks the voiceover to a 5-beat structure mapped onto the actual reel
- * duration so the copy is punchy and every second is accounted for.
+ * Maps the voiceover to the reel duration using the selected creative angle
+ * so consecutive reels never share the same repetitive 5-beat rhythm.
  */
-export function buildReelVoiceBeatScaffold(durationSec?: number): string {
+export function buildReelVoiceBeatScaffold(durationSec?: number, angleIndex = 0): string {
   const dur = Number(durationSec);
   const total = Number.isFinite(dur) && dur >= 10 && dur <= 60 ? dur : 31;
   const at = (fraction: number) => `${(total * fraction).toFixed(1)}s`;
+  const angle = REEL_SCRIPT_ANGLES[Math.abs(angleIndex) % REEL_SCRIPT_ANGLES.length];
   return [
-    `STRUCTURE (must hit every beat, total ${total}s):`,
-    `1. HOOK ${at(0)}-${at(0.1)} — pattern-interrupt question or "miss pannidathinga" urgency.`,
-    `2. REVEAL ${at(0.1)}-${at(0.3)} — exact product name + what is visibly in the image.`,
-    `3. PRICE SHOCK ${at(0.3)}-${at(0.5)} — the single direct offer rate only.`,
-    `4. PROOF ${at(0.5)}-${at(0.72)} — 2 extras at best rate + ready stock / limited quantity.`,
-    `5. CTA ${at(0.72)}-${at(1)} — Cash on Delivery + WhatsApp number, repeat the urgency.`,
+    `STRUCTURE (${angle.name}, total ${total}s):`,
+    `1. HOOK ${at(0)}-${at(0.12)} — ${angle.direction}`,
+    `2. VISUAL REVEAL ${at(0.12)}-${at(0.34)} — exact product name + vivid description of what is on screen.`,
+    `3. VALUE & USE-CASE ${at(0.34)}-${at(0.62)} — real-life benefits, gifting/usage moments, and the single verified offer price.`,
+    `4. TRUST & BONUS ${at(0.62)}-${at(0.8)} — highlight ready stock, quality check, and fast Tamil Nadu dispatch.`,
+    `5. CTA ${at(0.8)}-${at(1)} — Cash on Delivery + WhatsApp ${STORE_PHONE_SPEECH} once at the end.`,
   ].join("\n");
 }
 
@@ -666,7 +707,7 @@ export async function generatePromoVoiceScript(
         body: JSON.stringify({
           contents: [{ role: "user", parts: [{ text: prompt }] }],
           generationConfig: {
-            temperature: 0.55,
+            temperature: 0.78,
             maxOutputTokens: 1600,
           },
         }),
@@ -1280,12 +1321,14 @@ export async function synthesizeEdgeNeuralTamilMp3(
   voice: TamilNeuralVoiceName = "ta-IN-PallaviNeural",
   rate = "+28%",
   timeoutMs = 8500,
-  skipRemainingEnglish = false
+  skipRemainingEnglish = false,
+  pitch = "+0Hz"
 ): Promise<Buffer | null> {
   const spoken = prepareNativeTamilNeuralText(text, { skipRemainingEnglish });
   if (!spoken) return null;
 
   const safeRate = /^[+-]?\d{1,2}%$/.test(rate) ? rate : "+28%";
+  const safePitch = /^[+-]?\d{1,2}Hz$/i.test(pitch) ? pitch : "+0Hz";
   const safeVoice: TamilNeuralVoiceName =
     voice === "ta-IN-ValluvarNeural" ? "ta-IN-ValluvarNeural" : "ta-IN-PallaviNeural";
 
@@ -1317,7 +1360,7 @@ export async function synthesizeEdgeNeuralTamilMp3(
       };
 
       const timer = setTimeout(() => finish(null), timeoutMs);
-      const { audioStream } = instance.toStream(spoken, { rate: safeRate });
+      const { audioStream } = instance.toStream(spoken, { rate: safeRate, pitch: safePitch });
       audioStream.on("data", (c: Buffer) => {
         if (Buffer.isBuffer(c) && c.length > 0) chunks.push(c);
       });

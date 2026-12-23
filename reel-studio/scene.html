@@ -130,6 +130,17 @@
   #cineBarTop { top: 0; }
   #cineBarBot { bottom: 0; }
 
+  /* 6 Distinct Visual Reel Archetypes (Video #1 != Video #2) */
+  #stage.archetype-split_comparison #fgCanvas { clip-path: inset(8% 4% 24% 4% round 34px); filter: drop-shadow(0 28px 60px rgba(0,0,0,0.75)); }
+  #stage.archetype-luxury_lookbook #mainTitle { font-family: Georgia, "Times New Roman", serif; letter-spacing: 0.04em; text-transform: uppercase; }
+  #stage.archetype-luxury_lookbook #fgCanvas { clip-path: inset(6% 7% 14% 7% round 46px); filter: contrast(1.06) saturate(1.08); }
+  #stage.archetype-hyper_checklist #topProgressTrack { height: 8px; border-radius: 4px; }
+  #stage.archetype-hyper_checklist #fgCanvas { clip-path: polygon(4% 4%, 96% 2%, 98% 86%, 2% 88%); }
+  #stage.archetype-cinematic_story #cineBarTop,
+  #stage.archetype-cinematic_story #cineBarBot { height: 112px !important; }
+  #stage.archetype-bento_3d_grid #fgCanvas { clip-path: inset(9% 6% 20% 6% round 28px); transform: perspective(1200px) rotateY(-2deg); }
+  #stage.archetype-flash_urgency_slam #fgCanvas { clip-path: inset(3% 2% 16% 2% round 18px); filter: saturate(1.18) contrast(1.08); }
+
   /* Minimal Editorial Commercial HUD */
   #hudLayer {
     position: absolute;
@@ -2104,11 +2115,18 @@
     JOB.__layoutArch = layoutArch;
 
     const stageEl = document.getElementById("stage");
+    const archetypeList = ["split_comparison", "luxury_lookbook", "hyper_checklist", "cinematic_story", "bento_3d_grid", "flash_urgency_slam"];
+    const activeArchetype = archetypeList.includes(job.archetypeId)
+      ? job.archetypeId
+      : archetypeList[Math.floor(Math.random() * archetypeList.length)];
+    JOB.__archetypeId = activeArchetype;
     if (stageEl) {
       capStyles.forEach((s) => stageEl.classList.remove("cap-" + s));
       archList.forEach((a) => stageEl.classList.remove("arch-" + a));
+      archetypeList.forEach((ar) => stageEl.classList.remove("archetype-" + ar));
       stageEl.classList.add("cap-" + capStyle);
       stageEl.classList.add("arch-" + layoutArch);
+      stageEl.classList.add("archetype-" + activeArchetype);
     }
     const titleElInit = document.getElementById("mainTitle");
     if (titleElInit) {

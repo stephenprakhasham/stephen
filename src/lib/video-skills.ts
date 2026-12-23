@@ -415,3 +415,39 @@ export function selectVideoEditingSkill(
     selectionReason,
   };
 }
+
+export type ReelArchetypeId =
+  | "split_comparison"
+  | "luxury_lookbook"
+  | "hyper_checklist"
+  | "cinematic_story"
+  | "bento_3d_grid"
+  | "flash_urgency_slam";
+
+export const REEL_ARCHETYPES: ReadonlyArray<{
+  id: ReelArchetypeId;
+  name: string;
+  captionStyle: "karaoke_gold" | "neon_pill" | "editorial_box" | "bold_pop";
+}> = [
+  { id: "split_comparison", name: "Split-Screen Problem vs Solution", captionStyle: "neon_pill" },
+  { id: "luxury_lookbook", name: "Luxury Editorial Lookbook", captionStyle: "editorial_box" },
+  { id: "hyper_checklist", name: "Hyper-Cut Feature Checklist", captionStyle: "bold_pop" },
+  { id: "cinematic_story", name: "Cinematic Letterbox Story", captionStyle: "karaoke_gold" },
+  { id: "bento_3d_grid", name: "3D Floating Bento Showcase", captionStyle: "neon_pill" },
+  { id: "flash_urgency_slam", name: "Flash Deal Urgency Slam", captionStyle: "bold_pop" },
+];
+
+/**
+ * Selects a distinct visual archetype that was NOT used in the most recent reels
+ * so consecutive 6AM/4PM videos never share the same layout or animation pattern.
+ */
+export function selectUniqueReelArchetype(recentArchetypes: string[] = []): {
+  id: ReelArchetypeId;
+  name: string;
+  captionStyle: "karaoke_gold" | "neon_pill" | "editorial_box" | "bold_pop";
+} {
+  const recentSet = new Set(recentArchetypes.filter(Boolean).slice(0, 3));
+  const fresh = REEL_ARCHETYPES.filter((a) => !recentSet.has(a.id));
+  const pool = fresh.length > 0 ? fresh : REEL_ARCHETYPES;
+  return pool[Math.floor(Math.random() * pool.length)];
+}
