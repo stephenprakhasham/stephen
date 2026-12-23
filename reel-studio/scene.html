@@ -130,16 +130,16 @@
   #cineBarTop { top: 0; }
   #cineBarBot { bottom: 0; }
 
-  /* 6 Distinct Visual Reel Archetypes (Video #1 != Video #2) */
-  #stage.archetype-split_comparison #fgCanvas { clip-path: inset(8% 4% 24% 4% round 34px); filter: drop-shadow(0 28px 60px rgba(0,0,0,0.75)); }
+  /* 6 Distinct Visual Reel Archetypes (Full-Bleed 9:16 Edge-to-Edge) */
+  #stage.archetype-split_comparison #fgCanvas { filter: drop-shadow(0 28px 60px rgba(0,0,0,0.75)) contrast(1.04); }
   #stage.archetype-luxury_lookbook #mainTitle { font-family: Georgia, "Times New Roman", serif; letter-spacing: 0.04em; text-transform: uppercase; }
-  #stage.archetype-luxury_lookbook #fgCanvas { clip-path: inset(6% 7% 14% 7% round 46px); filter: contrast(1.06) saturate(1.08); }
+  #stage.archetype-luxury_lookbook #fgCanvas { filter: contrast(1.07) saturate(1.08); }
   #stage.archetype-hyper_checklist #topProgressTrack { height: 8px; border-radius: 4px; }
-  #stage.archetype-hyper_checklist #fgCanvas { clip-path: polygon(4% 4%, 96% 2%, 98% 86%, 2% 88%); }
+  #stage.archetype-hyper_checklist #fgCanvas { filter: saturate(1.12) contrast(1.05); }
   #stage.archetype-cinematic_story #cineBarTop,
-  #stage.archetype-cinematic_story #cineBarBot { height: 112px !important; }
-  #stage.archetype-bento_3d_grid #fgCanvas { clip-path: inset(9% 6% 20% 6% round 28px); transform: perspective(1200px) rotateY(-2deg); }
-  #stage.archetype-flash_urgency_slam #fgCanvas { clip-path: inset(3% 2% 16% 2% round 18px); filter: saturate(1.18) contrast(1.08); }
+  #stage.archetype-cinematic_story #cineBarBot { height: 76px !important; }
+  #stage.archetype-bento_3d_grid #fgCanvas { filter: drop-shadow(0 20px 50px rgba(0,0,0,0.65)); }
+  #stage.archetype-flash_urgency_slam #fgCanvas { filter: saturate(1.18) contrast(1.08); }
 
   /* Minimal Editorial Commercial HUD */
   #hudLayer {
@@ -1447,54 +1447,54 @@
     const safeH = imgH > 0 ? imgH : 720;
     const imgAspect = safeW / safeH;
 
-    // Non-cutout full-scene photos & wide banners fill the showcase stage cleanly and jump cleanly between
-    // distinct focal product zones across cuts (Left Box -> Center Hero -> Right Box -> Full Reveal)
+    // Non-cutout full-scene photos, videos & wide banners fill the full 9:16 vertical frame edge-to-edge
+    // and perform crisp horizontal/vertical cinema pans across distinct hero zones.
     if (!hasCutout) {
-      const boxW = Math.min(960, 940 * scaleMul);
-      const boxH = imgAspect > 1.25 ? 920 * scaleMul : 1020 * scaleMul;
-      const clampedH = Math.min(1040, boxH);
+      const boxW = Math.min(1080, Math.round(1080 * Math.max(1.0, scaleMul)));
+      const boxH = Math.round(1680 * Math.max(1.0, scaleMul));
+      const clampedH = Math.min(1920, boxH);
       const boxAspect = boxW / clampedH;
       let uvScaleX = 1.0;
       let uvScaleY = 1.0;
       let offsetX = 0.0;
       let offsetY = 0.0;
 
-      if (imgAspect > boxAspect * 1.06) {
-        // Jump distinctly between left / center / right focal zones per cut with slow drift inside each zone
-        const baseScale = Math.max(0.30, Math.min(1.0, boxAspect / imgAspect));
-        const tightZoom = (sceneCutIdx >= 2 && sceneCutIdx <= 4) ? 0.82 : 1.0;
-        uvScaleX = Math.max(0.26, baseScale * tightZoom);
+      if (imgAspect > boxAspect * 1.04) {
+        // Fill full 9:16 height with wide 16:9 / banner media and pan smoothly across Left -> Center -> Right
+        const baseScale = Math.max(0.28, Math.min(1.0, boxAspect / imgAspect));
+        const tightZoom = (sceneCutIdx >= 2 && sceneCutIdx <= 4) ? 0.86 : 0.98;
+        uvScaleX = Math.max(0.25, baseScale * tightZoom);
         uvScaleY = tightZoom;
-        offsetY = (1.0 - uvScaleY) * 0.48;
-        const zoneAnchors = [0.50, 0.14, 0.44, 0.78, 0.28, 0.50];
+        offsetY = (1.0 - uvScaleY) * 0.50;
+        const zoneAnchors = [0.50, 0.12, 0.48, 0.85, 0.28, 0.50];
         const zTarget = zoneAnchors[sceneCutIdx % zoneAnchors.length] ?? 0.5;
         const dir = sceneCutIdx % 2 === 0 ? 1 : -1;
-        const zonePos = clamp(zTarget + dir * (sceneCutU - 0.5) * 0.16);
+        const zonePos = clamp(zTarget + dir * (sceneCutU - 0.5) * 0.18);
         offsetX = (1.0 - uvScaleX) * zonePos;
-      } else if (boxAspect > imgAspect * 1.06) {
-        uvScaleY = Math.max(0.45, Math.min(1.0, imgAspect / boxAspect));
+      } else if (boxAspect > imgAspect * 1.04) {
+        uvScaleY = Math.max(0.48, Math.min(1.0, imgAspect / boxAspect));
         const zoneAnchorsY = [0.50, 0.22, 0.56, 0.78, 0.42];
         const zy = zoneAnchorsY[sceneCutIdx % zoneAnchorsY.length] ?? 0.5;
         offsetY = (1.0 - uvScaleY) * clamp(zy + (sceneCutU - 0.5) * 0.14);
       }
 
-      const stageMidY = 910;
+      const stageMidY = 950;
       const left = (W - boxW) * 0.5 + centerShiftX;
-      const top = Math.max(326, stageMidY - clampedH * 0.5 + yOffset);
+      const top = Math.max(0, stageMidY - clampedH * 0.5 + yOffset * 0.35);
       return {
         rect: [left, top, boxW, clampedH],
         panTransform: [uvScaleX, uvScaleY, offsetX, offsetY],
       };
     }
 
-    // Transparent cutout subject framing: enlarge cleanly to fill stage from y=348 down to obsidian floor (FLOOR_Y=1418)
-    const maxW = 1050 * scaleMul;
-    const maxH = 1060 * scaleMul;
+    // Transparent cutout subject framing: enlarge cleanly to fill stage from y=210 down to obsidian floor
+    const maxW = 1060 * Math.max(1.0, scaleMul);
+    const maxH = 1340 * Math.max(1.0, scaleMul);
     const fit = Math.min(maxW / safeW, maxH / safeH);
     let drawW = safeW * fit;
     let drawH = safeH * fit;
     const clampedBottom = Math.max(0.45, Math.min(1.0, Number(bottomY) || 0.95));
-    const TOP_SAFE_Y = 348;
+    const TOP_SAFE_Y = 210;
     const maxHForTitle = (FLOOR_Y + 8 + yOffset - TOP_SAFE_Y) / clampedBottom;
     if (drawH > maxHForTitle) {
       const shrink = maxHForTitle / drawH;
@@ -3036,8 +3036,8 @@
         setText(
           document.getElementById("midFeatureHeadline"),
           cutIdx === 3
-            ? (Number(hero.price) > 0 ? `SPECIAL ₹${hero.price}` : String(hero.title || "MEGA OFFER").slice(0, 26))
-            : String(hero.title || "FEATURED PICK").slice(0, 26)
+            ? (Number(hero.price) > 0 ? `SPECIAL ₹${hero.price}` : String(hero.title || "MEGA OFFER").slice(0, 44))
+            : String(hero.title || "FEATURED PICK").slice(0, 44)
         );
         setText(document.getElementById("midFeatureSub"), "100% CASH ON DELIVERY · DM TO ORDER");
         const mP = easeOutBack(clamp(dtCut / 0.36));

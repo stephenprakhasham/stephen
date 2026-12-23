@@ -525,14 +525,17 @@ async function main() {
       const bp = recreationBlueprints[bi];
       let seedForVideo = refHeroSourceDataUri;
 
-      // Step 1: Recreate brand-new AI commercial studio image (removes flat banner clutter & creates fresh angle)
-      const recImgRes = await recreateCommercialSceneImage({
-        refImageUrl: rawSourceUrl,
-        prompt: bp.prompt,
-        workDir,
-        shotIdx: bp.sceneIndex,
-        seed: bp.seed,
-      }).catch((e) => ({ ok: false, reason: e?.message || "recreate exception" }));
+      // Step 1: Recreate brand-new AI commercial studio image ONLY for clean non-banner product photos.
+      // Text-heavy promotional banners get smeared by hf_kontext, so keep crisp high-res studio crops for banners.
+      const recImgRes = isBannerSrc
+        ? { ok: false, reason: "skipped hf_kontext on text banner to preserve crisp typography" }
+        : await recreateCommercialSceneImage({
+            refImageUrl: rawSourceUrl,
+            prompt: bp.prompt,
+            workDir,
+            shotIdx: bp.sceneIndex,
+            seed: bp.seed,
+          }).catch((e) => ({ ok: false, reason: e?.message || "recreate exception" }));
 
       if (recImgRes.ok && recImgRes.dataUrl) {
         seedForVideo = recImgRes.dataUrl;
