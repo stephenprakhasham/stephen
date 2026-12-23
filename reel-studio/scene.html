@@ -187,34 +187,48 @@
     overflow: hidden;
     display: inline-flex;
     align-items: center;
-    gap: 14px;
-    padding: 11px 24px 11px 15px;
+    gap: 16px;
+    padding: 14px 28px 14px 18px;
     border-radius: 999px;
-    background: rgba(10, 8, 20, 0.90);
-    border: 1.5px solid rgba(253, 224, 71, 0.52);
-    box-shadow: 0 12px 32px rgba(0, 0, 0, 0.65), 0 0 22px rgba(253, 224, 71, 0.18);
+    background: rgba(10, 8, 22, 0.92);
+    border: 2px solid rgba(253, 224, 71, 0.72);
+    box-shadow: 0 14px 36px rgba(0, 0, 0, 0.72), 0 0 28px rgba(253, 224, 71, 0.25);
+    animation: brandPulse 2.8s ease-in-out infinite;
+  }
+  @keyframes brandPulse {
+    0%, 100% { transform: scale(1); }
+    50% { transform: scale(1.035); }
   }
   #cornerBrandSheen {
     position: absolute;
     top: -10px;
     bottom: -10px;
-    width: 70px;
-    left: -90px;
-    background: linear-gradient(105deg, transparent, rgba(255,255,255,0.28), transparent);
+    width: 90px;
+    left: -100px;
+    background: linear-gradient(105deg, transparent, rgba(255,255,255,0.38), transparent);
     pointer-events: none;
+    animation: sheenSweep 3.2s ease-in-out infinite;
+  }
+  @keyframes sheenSweep {
+    0% { left: -110px; }
+    55%, 100% { left: 115%; }
   }
   #cornerBrandWord {
-    font-size: 23px;
+    font-family: 'Cinzel', 'Syne', 'Montserrat', sans-serif;
+    font-size: 30px;
     font-weight: 900;
-    letter-spacing: 2.4px;
-    color: #fffef0;
-    text-shadow: 0 2px 10px rgba(0,0,0,0.8);
+    letter-spacing: 3px;
+    background: linear-gradient(115deg, #ffffff 10%, #fde047 50%, #f59e0b 90%);
+    -webkit-background-clip: text;
+    background-clip: text;
+    color: transparent;
+    filter: drop-shadow(0 3px 12px rgba(0,0,0,0.85));
   }
   #cornerBrandSub {
-    font-size: 13px;
+    font-size: 15px;
     font-weight: 800;
-    letter-spacing: 1.5px;
-    color: var(--highlight, #fde047);
+    letter-spacing: 1.8px;
+    color: #fffef0;
     margin-top: 2px;
   }
   #midFeatureStack {
@@ -306,12 +320,12 @@
   }
   #mainTitle {
     font-family: 'Playfair Display', 'Montserrat', 'Noto Sans Tamil', serif;
-    font-size: 48px;
+    font-size: 62px;
     line-height: 1.08;
     font-weight: 900;
-    letter-spacing: 0.4px;
+    letter-spacing: 0.5px;
     color: #ffffff;
-    text-shadow: 0 10px 36px rgba(0, 0, 0, 0.92), 0 2px 10px rgba(0, 0, 0, 0.8);
+    text-shadow: 0 12px 40px rgba(0, 0, 0, 0.95), 0 3px 12px rgba(0, 0, 0, 0.85);
     display: -webkit-box;
     -webkit-line-clamp: 2;
     -webkit-box-orient: vertical;
@@ -347,36 +361,38 @@
     flex-wrap: wrap;
     justify-content: center;
     align-items: center;
-    gap: 8px 11px;
-    padding: 11px 24px;
+    gap: 10px 14px;
+    padding: 16px 30px;
     border-radius: 999px;
-    background: rgba(10, 8, 18, 0.84);
-    border: 1px solid rgba(255, 255, 255, 0.18);
+    background: rgba(8, 6, 18, 0.90);
+    border: 2px solid rgba(253, 224, 71, 0.42);
+    box-shadow: 0 16px 42px rgba(0, 0, 0, 0.78);
     font-family: 'Anek Tamil', 'Noto Sans Tamil', 'Outfit', 'Montserrat', sans-serif;
-    font-size: 30px;
-    line-height: 1.32;
-    font-weight: 800;
-    letter-spacing: 0.4px;
-    color: rgba(255, 255, 255, 0.92);
-    text-shadow: 0 3px 14px rgba(0, 0, 0, 0.88);
-    max-width: 960px;
+    font-size: 42px;
+    line-height: 1.3;
+    font-weight: 900;
+    letter-spacing: 0.5px;
+    color: rgba(255, 255, 255, 0.96);
+    text-shadow: 0 4px 16px rgba(0, 0, 0, 0.92);
+    max-width: 980px;
   }
   .kWord {
     display: inline-block;
-    padding: 2px 6px;
-    border-radius: 10px;
+    padding: 3px 8px;
+    border-radius: 12px;
     transform-origin: center bottom;
+    transition: transform 0.14s ease, color 0.14s ease;
   }
   .kWord.hot {
     color: var(--highlight, #fde047);
-    text-shadow: 0 0 22px var(--accentGlow, rgba(255,140,0,0.75));
-    transform: scale(1.1) translateY(-2px);
+    text-shadow: 0 0 26px var(--accentGlow, rgba(255,140,0,0.85));
+    transform: scale(1.18) translateY(-4px);
   }
 
   /* Style 1: Viral CapCut Word-Pop (Floating bold letters + bright highlight pill) */
   #stage.cap-viral_pop #mainTitle {
     font-family: 'Outfit', 'Anek Tamil', 'Noto Sans Tamil', sans-serif;
-    font-size: 50px;
+    font-size: 64px;
     letter-spacing: -0.4px;
   }
   #stage.cap-viral_pop #kineticPopSpan {
@@ -419,7 +435,7 @@
   /* Style 3: Neon Dual-Tone Impact */
   #stage.cap-neon_impact #mainTitle {
     font-family: 'Syne', 'Anek Tamil', 'Noto Sans Tamil', sans-serif;
-    font-size: 48px;
+    font-size: 62px;
     letter-spacing: -0.5px;
   }
   #stage.cap-neon_impact #kineticPopSpan {
@@ -442,7 +458,7 @@
   /* Style 4: Royal Editorial Serif + Tamil Luxury */
   #stage.cap-editorial_luxe #mainTitle {
     font-family: 'Cinzel', 'Playfair Display', 'Noto Sans Tamil', serif;
-    font-size: 47px;
+    font-size: 60px;
     letter-spacing: 0.8px;
   }
   #stage.cap-editorial_luxe #kineticPopSpan {
@@ -460,7 +476,7 @@
   /* Style 5: Modern Broadcast Ribbon Card */
   #stage.cap-headline_card #mainTitle {
     font-family: 'Space Grotesk', 'Anek Tamil', 'Noto Sans Tamil', sans-serif;
-    font-size: 49px;
+    font-size: 62px;
   }
   #stage.cap-headline_card #kineticPopSpan {
     border-radius: 16px;
@@ -582,7 +598,7 @@
     z-index: 10;
   }
   #offerEyebrow {
-    font-size: 16px;
+    font-size: 20px;
     font-weight: 800;
     letter-spacing: 3px;
     color: var(--highlight, #fde047);
@@ -590,17 +606,17 @@
   }
   #mrpText {
     margin-top: 4px;
-    font-size: 20px;
-    font-weight: 600;
-    color: rgba(255, 255, 255, 0.74);
+    font-size: 24px;
+    font-weight: 700;
+    color: rgba(255, 255, 255, 0.82);
   }
   #offerPriceText {
     font-family: 'Space Grotesk', 'Montserrat', sans-serif;
-    font-size: 56px;
-    font-weight: 800;
+    font-size: 68px;
+    font-weight: 900;
     letter-spacing: -1px;
     color: #fff;
-    text-shadow: 0 0 28px var(--accentGlow, rgba(255,140,0,0.55));
+    text-shadow: 0 0 32px var(--accentGlow, rgba(255,140,0,0.65));
     white-space: nowrap;
   }
   #waBar {
@@ -1460,22 +1476,24 @@
       let offsetY = 0.0;
 
       if (imgAspect > boxAspect * 1.04) {
-        // Fill full 9:16 height with wide 16:9 / banner media and pan smoothly across Left -> Center -> Right
-        const baseScale = Math.max(0.28, Math.min(1.0, boxAspect / imgAspect));
-        const tightZoom = (sceneCutIdx >= 2 && sceneCutIdx <= 4) ? 0.86 : 0.98;
-        uvScaleX = Math.max(0.25, baseScale * tightZoom);
+        // Cut 0 & 1: Show full centered image cleanly first; Cuts 2+: smooth centered zoom into product details
+        const baseScale = Math.max(0.32, Math.min(1.0, boxAspect / imgAspect));
+        const showFullFirst = sceneCutIdx <= 1;
+        const tightZoom = showFullFirst ? 1.0 : 0.88;
+        uvScaleX = Math.max(0.30, baseScale * tightZoom);
         uvScaleY = tightZoom;
         offsetY = (1.0 - uvScaleY) * 0.50;
-        const zoneAnchors = [0.50, 0.12, 0.48, 0.85, 0.28, 0.50];
+        const zoneAnchors = [0.50, 0.50, 0.42, 0.58, 0.50, 0.50];
         const zTarget = zoneAnchors[sceneCutIdx % zoneAnchors.length] ?? 0.5;
         const dir = sceneCutIdx % 2 === 0 ? 1 : -1;
-        const zonePos = clamp(zTarget + dir * (sceneCutU - 0.5) * 0.18);
+        const driftAmp = showFullFirst ? 0.04 : 0.10;
+        const zonePos = clamp(zTarget + dir * (sceneCutU - 0.5) * driftAmp);
         offsetX = (1.0 - uvScaleX) * zonePos;
       } else if (boxAspect > imgAspect * 1.04) {
-        uvScaleY = Math.max(0.48, Math.min(1.0, imgAspect / boxAspect));
-        const zoneAnchorsY = [0.50, 0.22, 0.56, 0.78, 0.42];
+        uvScaleY = Math.max(0.54, Math.min(1.0, imgAspect / boxAspect));
+        const zoneAnchorsY = [0.50, 0.50, 0.45, 0.55, 0.50];
         const zy = zoneAnchorsY[sceneCutIdx % zoneAnchorsY.length] ?? 0.5;
-        offsetY = (1.0 - uvScaleY) * clamp(zy + (sceneCutU - 0.5) * 0.14);
+        offsetY = (1.0 - uvScaleY) * clamp(zy + (sceneCutU - 0.5) * 0.08);
       }
 
       const stageMidY = 950;
@@ -2626,9 +2644,9 @@
           ? lerp(-0.45, 0.35, easedU)
           : Math.cos(t * 0.55) * 0.32;
 
-      const lensScaleBoost = camSpec.focalLengthMm === 85 ? 1.12 : camSpec.focalLengthMm === 24 ? 0.98 : 1.04;
-      const zStart = Number(camSpec.zoomStart) || (isMacroShot ? 1.48 : 1.06);
-      const zEnd = Number(camSpec.zoomEnd) || (isMacroShot ? 1.72 : 1.22);
+      const lensScaleBoost = camSpec.focalLengthMm === 85 ? 1.05 : 1.0;
+      const zStart = cutIdx <= 1 ? 1.0 : (Number(camSpec.zoomStart) || (isMacroShot ? 1.12 : 1.02));
+      const zEnd = cutIdx <= 1 ? 1.04 : (Number(camSpec.zoomEnd) || (isMacroShot ? 1.24 : 1.12));
       let baseZoom = lerp(zStart, zEnd, easedU) * lensScaleBoost + breathZoom;
       if (camMotion === "dolly_zoom_vertigo") {
         baseZoom *= 1.0 + Math.sin(u * Math.PI) * 0.14;
@@ -2930,8 +2948,9 @@
     } else {
       const showMidStack = isMiddleRecreationAct && !inKineticCard && (cutIdx === 3 || useFullVideo);
       const hideChromeForFullBleed = !inFinale && (cutIdx === 2 || cutIdx === 4 || showMidStack);
-      headEl.style.opacity = (t < 1.65 || inKineticCard || hideChromeForFullBleed) ? "0" : String(clamp(dtCut / 0.28 + 0.35));
-      headEl.style.transform = `translateY(${lerp(12, 0, easeOutQuart(clamp(dtCut / 0.38))).toFixed(1)}px)`;
+      const headIn = easeOutBack(clamp(dtCut / 0.34));
+      headEl.style.opacity = (t < 1.65 || inKineticCard || hideChromeForFullBleed) ? "0" : headIn.toFixed(3);
+      headEl.style.transform = `translateY(${lerp(28, 0, headIn).toFixed(1)}px) scale(${lerp(0.88, 1 + 0.025 * beatPulse, headIn).toFixed(3)})`;
     }
 
     const phrases = (JOB.captionBeats && JOB.captionBeats.length) ? JOB.captionBeats : [
