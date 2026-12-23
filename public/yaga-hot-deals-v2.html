@@ -1429,6 +1429,7 @@ if (window.self === window.top) {
         <button class="admin-tab" type="button" data-tab="voice">📞 <span>AI Voice</span></button>
         <button class="admin-tab" type="button" data-tab="demo">📅 <span>Demo Bookings</span></button>
         <button class="admin-tab" type="button" data-tab="comments">💬 <span>IG &amp; FB Comments</span></button>
+        <button class="admin-tab" type="button" data-tab="quickpost">📸 <span>Quick Post / Story</span></button>
         <button id="logout" type="button" class="admin-logout">🚪 Logout</button>
       </nav>
     </aside>
@@ -2422,6 +2423,45 @@ if (window.self === window.top) {
           </div>
         </div>
         <div id="scList" style="display:grid;gap:12px;font-size:13px;color:#475569">Click <strong>Sync Live Comments</strong> or open this tab to load comments…</div>
+      </div>
+      <div id="tab-quickpost" class="admin-tab-panel">
+        <div class="admin-page-head">
+          <h2>📸 One-Click Image / Carousel / Story Post Composer</h2>
+          <p>Upload 1–10 images (or paste URLs) and publish directly to Instagram Feed/Carousel, Instagram Story, Facebook Page Post, and Facebook Story.</p>
+        </div>
+        <div id="qpNotice" class="admin-warning hidden" style="margin-bottom:12px"></div>
+        <div class="reel-card" style="display:grid;gap:12px">
+          <div>
+            <label style="display:block;font-size:12px;font-weight:700;margin-bottom:4px">Upload Images (1–10 JPG/PNG files)</label>
+            <input id="qpFiles" type="file" accept="image/*" multiple>
+            <div id="qpFileInfo" style="font-size:12px;color:#64748b;margin-top:4px"></div>
+          </div>
+          <div>
+            <label style="display:block;font-size:12px;font-weight:700;margin-bottom:4px">Or Paste Image URLs (one per line)</label>
+            <textarea id="qpUrls" rows="2" placeholder="https://res.cloudinary.com/.../offer.jpg" style="width:100%"></textarea>
+          </div>
+          <div>
+            <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:4px">
+              <label style="font-size:12px;font-weight:700">Tamil / English Caption</label>
+              <div style="display:flex;gap:6px;flex-wrap:wrap">
+                <button type="button" class="btn-secondary qp-tpl-btn" data-tpl="wholesale" style="padding:4px 9px;font-size:11px">🔥 Wholesale Offer</button>
+                <button type="button" class="btn-secondary qp-tpl-btn" data-tpl="festival" style="padding:4px 9px;font-size:11px">✨ Festival Special</button>
+                <button type="button" class="btn-secondary qp-tpl-btn" data-tpl="arrival" style="padding:4px 9px;font-size:11px">🆕 New Arrival</button>
+              </div>
+            </div>
+            <textarea id="qpCaption" rows="4" placeholder="Write your Tamil / English offer caption with WhatsApp link..." style="width:100%"></textarea>
+          </div>
+          <div style="display:flex;gap:14px;flex-wrap:wrap;font-size:13px">
+            <label><input id="qpIgFeed" type="checkbox" checked> Instagram Feed / Carousel</label>
+            <label><input id="qpIgStory" type="checkbox"> Instagram Story</label>
+            <label><input id="qpFbFeed" type="checkbox" checked> Facebook Page Post</label>
+            <label><input id="qpFbStory" type="checkbox"> Facebook Page Story</label>
+          </div>
+          <div>
+            <button type="button" id="qpPublishBtn" class="btn">🚀 Publish Now to Selected Channels</button>
+          </div>
+          <div id="qpResults" style="display:grid;gap:6px;font-size:12px"></div>
+        </div>
       </div>
       <div id="tab-voice" class="admin-tab-panel">
         <div class="admin-page-head">
@@ -7529,6 +7569,63 @@ document.querySelectorAll(".sc-filter-btn").forEach(b=>b.onclick=()=>{
   scFilterMode = b.dataset.filter || "all";
   renderSocialComments();
 });
+
+// One-Click Quick Post / Carousel / Story Composer
+const QP_TEMPLATES = {
+  wholesale: "🔥 YAGA WHOLESALE MEGA OFFER!\n📱 Mobile Accessories & Gadgets — Direct Wholesale Price!\n✅ MOQ: 5 Pcs | Free Delivery All Over Tamil Nadu\n📲 WhatsApp Order: +91 97876 08569\n🌐 https://yagagroup.vercel.app/yagawholesale",
+  festival: "✨ YAGA'S MART சிறப்பு சலுகை! 🎉\n🎁 Best Quality · Best Price · 100% Cash on Delivery\n📲 Order on WhatsApp: +91 97876 08569\n🌐 https://yagagroup.vercel.app/yaga-hot-deals",
+  arrival: "🆕 JUST LANDED AT YAGA'S MART!\n💥 Limited Stock — Book Yours Today!\n📲 DM or WhatsApp: +91 97876 08569"
+};
+document.querySelectorAll(".qp-tpl-btn").forEach(b=>b.onclick=()=>{
+  const t = QP_TEMPLATES[b.dataset.tpl];
+  if(t && $("qpCaption")) $("qpCaption").value = t;
+});
+if($("qpFiles")){
+  $("qpFiles").onchange = ()=>{
+    const fl = Array.from($("qpFiles").files||[]).slice(0,10);
+    if($("qpFileInfo")) $("qpFileInfo").textContent = fl.length ? `Selected ${fl.length} file(s): ${fl.map(f=>f.name).join(", ")}` : "";
+  };
+}
+if($("qpPublishBtn")){
+  $("qpPublishBtn").onclick = async ()=>{
+    const btn = $("qpPublishBtn");
+    const notice = $("qpNotice");
+    const resEl = $("qpResults");
+    const fl = Array.from($("qpFiles")?.files||[]).slice(0,10);
+    const urls = ($("qpUrls")?.value||"").trim();
+    if(!fl.length && !urls){
+      if(notice){ notice.textContent="Please upload at least 1 image or paste an image URL."; notice.classList.remove("hidden"); }
+      return;
+    }
+    btn.disabled = true; btn.textContent = "Publishing to Meta…";
+    if(notice) notice.classList.add("hidden");
+    if(resEl) resEl.innerHTML = "";
+    try{
+      const form = new FormData();
+      form.append("caption", ($("qpCaption")?.value||"").trim());
+      form.append("imageUrls", urls);
+      form.append("postToIgFeed", String(Boolean($("qpIgFeed")?.checked)));
+      form.append("postToIgStory", String(Boolean($("qpIgStory")?.checked)));
+      form.append("postToFbFeed", String(Boolean($("qpFbFeed")?.checked)));
+      form.append("postToFbStory", String(Boolean($("qpFbStory")?.checked)));
+      fl.forEach(f=>form.append("files", f));
+      const res = await fetch("/api/admin/social/quick-post",{
+        method:"POST", credentials:"include", headers: await waAuthHeaders(), body: form
+      });
+      const data = await res.json().catch(()=>({}));
+      if(!res.ok) throw new Error(data.error||"Publish failed");
+      if(resEl && Array.isArray(data.results)){
+        resEl.innerHTML = data.results.map(r=>`<div style="padding:6px 10px;border-radius:6px;background:${r.ok?"#f0fdf4":"#fef2f2"};color:${r.ok?"#166534":"#991b1b"}">${r.ok?"✅":"❌"} <strong>${esc(r.target)}</strong> (${esc(r.accountId)}): ${r.ok?(r.permalink?`<a href="${esc(r.permalink)}" target="_blank" rel="noreferrer">View Post ↗</a>`:`Published (${esc(r.id||"ok")})`):esc(r.reason||"failed")}</div>`).join("");
+      }
+      if($("qpFiles")) $("qpFiles").value="";
+      if($("qpFileInfo")) $("qpFileInfo").textContent="";
+    }catch(e){
+      if(notice){ notice.textContent = e.message||"Quick post failed."; notice.classList.remove("hidden"); }
+    }finally{
+      btn.disabled = false; btn.textContent = "🚀 Publish Now to Selected Channels";
+    }
+  };
+}
 </script>
 </body>
 </html>

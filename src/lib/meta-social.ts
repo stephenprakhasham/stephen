@@ -401,6 +401,286 @@ export async function publishFacebookReel(
   }
 }
 
+export async function publishInstagramImageOrCarousel(input: {
+  igUserId: string;
+  accessToken: string;
+  imageUrls: string[];
+  caption: string;
+  asStory?: boolean;
+  dryRun?: boolean;
+}): Promise<MetaSocialPublishResult> {
+  const urls = input.imageUrls.map((u) => u.trim()).filter(Boolean).slice(0, 10);
+  if (!urls.length) return { ok: false, reason: "No image URLs provided" };
+  if (input.dryRun || !input.igUserId || !input.accessToken) {
+    return {
+      ok: true,
+      skipped: true,
+      id: `dry_ig_img_${Date.now()}`,
+      reason: input.dryRun ? "dryRun enabled" : "IG_USER_ID or META_SOCIAL_TOKEN missing",
+    };
+  }
+
+  try {
+    let creationId = "";
+    if (urls.length === 1 || input.asStory) {
+      const params = new URLSearchParams({
+        image_url: urls[0],
+        access_token: input.accessToken,
+      });
+      if (input.asStory) {
+        params.set("media_type", "STORIES");
+      } else {
+        params.set("caption", input.caption.slice(0, 2200));
+      }
+      const cRes = await fetch(
+        `https://graph.facebook.com/${GRAPH_VERSION}/${encodeURIComponent(input.igUserId)}/media`,
+        { method: "POST", body: params }
+      );
+      const cData = (await cRes.json().catch(() => ({}))) as {
+        id?: string;
+        error?: { message?: string };
+      };
+      if (!cRes.ok || !cData.id) {
+        return { ok: false, reason: cData.error?.message || `IG container failed (${cRes.status})`, raw: cData };
+      }
+      creationId = cData.id;
+    } else {
+      const childIds: string[] = [];
+      for (const u of urls) {
+        const cRes = await fetch(
+          `https://graph.facebook.com/${GRAPH_VERSION}/${encodeURIComponent(input.igUserId)}/media`,
+          {
+            method: "POST",
+            body: new URLSearchParams({
+              image_url: u,
+              is_carousel_item: "true",
+              access_token: input.accessToken,
+            }),
+          }
+        );
+        const cData = (await cRes.json().catch(() => ({}))) as {
+          id?: string;
+          error?: { message?: string };
+        };
+        if (!cRes.ok || !cData.id) {
+          return { ok: false, reason: cData.error?.message || `IG carousel item failed (${cRes.status})`, raw: cData };
+        }
+        childIds.push(cData.id);
+      }
+      const parentRes = await fetch(
+        `https://graph.facebook.com/${GRAPH_VERSION}/${encodeURIComponent(input.igUserId)}/media`,
+        {
+          method: "POST",
+          body: new URLSearchParams({
+            media_type: "CAROUSEL",
+            children: childIds.join(","),
+            caption: input.caption.slice(0, 2200),
+            access_token: input.accessToken,
+          }),
+        }
+      );
+      const parentData = (await parentRes.json().catch(() => ({}))) as {
+        id?: string;
+        error?: { message?: string };
+      };
+      if (!parentRes.ok || !parentData.id) {
+        return {
+          ok: false,
+          reason: parentData.error?.message || `IG carousel parent failed (${parentRes.status})`,
+          raw: parentData,
+        };
+      }
+      creationId = parentData.id;
+    }
+
+    await sleep(1500);
+    const pubRes = await fetch(
+      `https://graph.facebook.com/${GRAPH_VERSION}/${encodeURIComponent(input.igUserId)}/media_publish`,
+      {
+        method: "POST",
+        body: new URLSearchParams({
+          creation_id: creationId,
+          access_token: input.accessToken,
+        }),
+      }
+    );
+    const pubData = (await pubRes.json().catch(() => ({}))) as {
+      id?: string;
+      error?: { message?: string };
+    };
+    if (!pubRes.ok || !pubData.id) {
+      return {
+        ok: false,
+        containerId: creationId,
+        reason: pubData.error?.message || `IG publish failed (${pubRes.status})`,
+        raw: pubData,
+      };
+    }
+
+    const permRes = await fetch(
+      `https://graph.facebook.com/${GRAPH_VERSION}/${encodeURIComponent(
+        pubData.id
+      )}?fields=permalink&access_token=${encodeURIComponent(input.accessToken)}`
+    ).catch(() => null);
+    const permData = permRes && permRes.ok ? ((await permRes.json().catch(() => ({}))) as { permalink?: string }) : {};
+
+    return {
+      ok: true,
+      id: pubData.id,
+      containerId: creationId,
+      permalink: permData.permalink,
+      raw: pubData,
+    };
+  } catch (err) {
+    return {
+      ok: false,
+      reason: err instanceof Error ? err.message : "Instagram image publish failed",
+    };
+  }
+}
+
+export async function publishFacebookPhotosOrStory(input: {
+  fbPageId: string;
+  accessToken: string;
+  imageUrls: string[];
+  caption: string;
+  asStory?: boolean;
+  dryRun?: boolean;
+}): Promise<MetaSocialPublishResult> {
+  const urls = input.imageUrls.map((u) => u.trim()).filter(Boolean).slice(0, 10);
+  if (!urls.length) return { ok: false, reason: "No image URLs provided" };
+  if (input.dryRun || !input.fbPageId || !input.accessToken) {
+    return {
+      ok: true,
+      skipped: true,
+      id: `dry_fb_img_${Date.now()}`,
+      reason: input.dryRun ? "dryRun enabled" : "FB_PAGE_ID or META_SOCIAL_TOKEN missing",
+    };
+  }
+
+  try {
+    const pageToken = await resolveFacebookPageToken(input.fbPageId, input.accessToken, false);
+
+    if (input.asStory) {
+      const upRes = await fetch(
+        `https://graph.facebook.com/${GRAPH_VERSION}/${encodeURIComponent(input.fbPageId)}/photos`,
+        {
+          method: "POST",
+          body: new URLSearchParams({
+            url: urls[0],
+            published: "false",
+            access_token: pageToken,
+          }),
+        }
+      );
+      const upData = (await upRes.json().catch(() => ({}))) as { id?: string; error?: { message?: string } };
+      if (!upRes.ok || !upData.id) {
+        return { ok: false, reason: upData.error?.message || `FB story upload failed (${upRes.status})`, raw: upData };
+      }
+      const stRes = await fetch(
+        `https://graph.facebook.com/${GRAPH_VERSION}/${encodeURIComponent(input.fbPageId)}/photo_stories`,
+        {
+          method: "POST",
+          body: new URLSearchParams({
+            photo_id: upData.id,
+            access_token: pageToken,
+          }),
+        }
+      );
+      const stData = (await stRes.json().catch(() => ({}))) as {
+        success?: boolean;
+        post_id?: string;
+        error?: { message?: string };
+      };
+      if (!stRes.ok || stData.error) {
+        return { ok: false, reason: stData.error?.message || `FB story publish failed (${stRes.status})`, raw: stData };
+      }
+      return { ok: true, id: stData.post_id || upData.id, raw: stData };
+    }
+
+    if (urls.length === 1) {
+      const res = await fetch(
+        `https://graph.facebook.com/${GRAPH_VERSION}/${encodeURIComponent(input.fbPageId)}/photos`,
+        {
+          method: "POST",
+          body: new URLSearchParams({
+            url: urls[0],
+            message: input.caption.slice(0, 2200),
+            published: "true",
+            access_token: pageToken,
+          }),
+        }
+      );
+      const data = (await res.json().catch(() => ({}))) as {
+        id?: string;
+        post_id?: string;
+        error?: { message?: string };
+      };
+      if (!res.ok || data.error) {
+        return { ok: false, reason: data.error?.message || `FB photo publish failed (${res.status})`, raw: data };
+      }
+      const postId = data.post_id || data.id;
+      return {
+        ok: true,
+        id: postId,
+        permalink: postId ? `https://www.facebook.com/${encodeURIComponent(postId)}` : undefined,
+        raw: data,
+      };
+    }
+
+    const mediaFbIds: Array<{ media_fbid: string }> = [];
+    for (const u of urls) {
+      const upRes = await fetch(
+        `https://graph.facebook.com/${GRAPH_VERSION}/${encodeURIComponent(input.fbPageId)}/photos`,
+        {
+          method: "POST",
+          body: new URLSearchParams({
+            url: u,
+            published: "false",
+            access_token: pageToken,
+          }),
+        }
+      );
+      const upData = (await upRes.json().catch(() => ({}))) as { id?: string; error?: { message?: string } };
+      if (!upRes.ok || !upData.id) {
+        return { ok: false, reason: upData.error?.message || `FB multi-photo upload failed (${upRes.status})`, raw: upData };
+      }
+      mediaFbIds.push({ media_fbid: upData.id });
+    }
+
+    const feedRes = await fetch(
+      `https://graph.facebook.com/${GRAPH_VERSION}/${encodeURIComponent(input.fbPageId)}/feed`,
+      {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          message: input.caption.slice(0, 2200),
+          attached_media: mediaFbIds,
+          access_token: pageToken,
+        }),
+      }
+    );
+    const feedData = (await feedRes.json().catch(() => ({}))) as {
+      id?: string;
+      error?: { message?: string };
+    };
+    if (!feedRes.ok || feedData.error || !feedData.id) {
+      return { ok: false, reason: feedData.error?.message || `FB carousel post failed (${feedRes.status})`, raw: feedData };
+    }
+    return {
+      ok: true,
+      id: feedData.id,
+      permalink: `https://www.facebook.com/${encodeURIComponent(feedData.id)}`,
+      raw: feedData,
+    };
+  } catch (err) {
+    return {
+      ok: false,
+      reason: err instanceof Error ? err.message : "Facebook photo publish failed",
+    };
+  }
+}
+
 export function shouldAutoReplyToSocialComment(text: string): {
   match: boolean;
   isWholesale: boolean;
