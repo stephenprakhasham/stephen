@@ -8,7 +8,11 @@ const PUBLIC_ADMIN_PATHS = ["/admin/login"];
  * Firebase ID token), so the middleware must NOT pre-empt them with a
  * Supabase-only 401 — doing so broke every button in the hot-deals admin panel.
  */
-const SELF_AUTH_API_PATHS = ["/api/admin/whatsapp", "/api/admin/social/reels"];
+const SELF_AUTH_API_PATHS = [
+  "/api/admin/whatsapp",
+  "/api/admin/social/reels",
+  "/api/admin/social/comments",
+];
 
 function isSelfAuthApi(pathname: string): boolean {
   return SELF_AUTH_API_PATHS.some(
