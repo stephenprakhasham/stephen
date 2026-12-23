@@ -1708,7 +1708,7 @@
     // 4. Subtle Ambient Studio Floor Glow (clean full-bleed look without repetitive wireframe grid/rings)
     const cx = rect ? rect[0] + rect[2] * 0.5 : 540;
     const rx = rect ? Math.max(290, rect[2] * 0.44) : 390;
-    if (hasCutout) {
+    if (item && item.cutoutCanvas) {
       ctx.save();
       ctx.translate(cx, FLOOR_Y + 18);
       ctx.scale(1, 0.22);

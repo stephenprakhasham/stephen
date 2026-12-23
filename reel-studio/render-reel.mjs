@@ -366,7 +366,7 @@ async function main() {
       job.song ? job.song.title : "Procedural Beat"
     }" Voice=${
       job.voiceEnabled
-        ? `${job.settings.voiceName || "Kore"} (${job.voiceEngineUsed || "ready"})`
+        ? `${job.voiceName || job.settings.voiceName || "Kore"} (${job.voiceEngineUsed || "ready"})`
         : "OFF"
     }`
   );
