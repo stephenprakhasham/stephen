@@ -465,7 +465,7 @@ async function main() {
       videoPrompt: `Smooth 24mm orbital camera push-in around ${job.candidate.title} on a reflective dark obsidian studio table with dramatic golden rim light rays and slow drifting bokeh dust, photorealistic commercial film, no text`,
       negativePrompt: "text, words, letters, typography, price tag, phone number, watermark, distorted shape, static frame",
       tintRgb: { r: 220, g: 245, b: 235 },
-      cropRegion: { leftFrac: 0.14, topFrac: 0.18, wFrac: 0.72, hFrac: 0.62 },
+      cropRegion: { leftFrac: 0.04, topFrac: 0.14, wFrac: 0.56, hFrac: 0.54 },
     },
     {
       slot: "recreation_b",
@@ -477,11 +477,11 @@ async function main() {
       videoPrompt: `Dynamic 85mm slow horizontal dolly arc across ${job.candidate.title} glowing with warm amber and cyan anamorphic lens flare reflections against deep bokeh darkness, crisp luxury film look, no text`,
       negativePrompt: "text, letters, distorted label, extra objects, collage, watermark, low resolution",
       tintRgb: { r: 255, g: 232, b: 196 },
-      cropRegion: { leftFrac: 0.22, topFrac: 0.24, wFrac: 0.56, hFrac: 0.52 },
+      cropRegion: { leftFrac: 0.34, topFrac: 0.38, wFrac: 0.60, hFrac: 0.52 },
     },
   ];
 
-  // Build clean procedural studio variants locally so even without remote GPU quota, Cuts 2 & 4 differ from raw Cut 1/Finale
+  // Build crisp, genuinely distinct multi-focus studio crops so Cuts 2..4 differ sharply from Cut 1/Finale
   for (let bi = 0; bi < recreationBlueprints.length; bi++) {
     const bp = recreationBlueprints[bi];
     try {
@@ -491,15 +491,15 @@ async function main() {
       const meta = await sharp(rawBuf).metadata();
       const iw = meta.width || 720;
       const ih = meta.height || 720;
-      const left = Math.max(0, Math.round(iw * Math.min(0.14, bp.cropRegion.leftFrac)));
-      const top = Math.max(0, Math.round(ih * Math.min(0.14, bp.cropRegion.topFrac)));
-      const width = Math.max(64, Math.min(iw - left, Math.round(iw * Math.max(0.76, bp.cropRegion.wFrac))));
-      const height = Math.max(64, Math.min(ih - top, Math.round(ih * Math.max(0.76, bp.cropRegion.hFrac))));
+      const left = Math.max(0, Math.min(iw - 64, Math.round(iw * bp.cropRegion.leftFrac)));
+      const top = Math.max(0, Math.min(ih - 64, Math.round(ih * bp.cropRegion.topFrac)));
+      const width = Math.max(64, Math.min(iw - left, Math.round(iw * bp.cropRegion.wFrac)));
+      const height = Math.max(64, Math.min(ih - top, Math.round(ih * bp.cropRegion.hFrac)));
       const detailBuf = await sharp(rawBuf)
         .extract({ left, top, width, height })
-        .resize(1080, 1480, { fit: "cover", position: "centre" })
-        .sharpen({ sigma: 0.9 })
-        .modulate({ brightness: 1.02, saturation: 1.14 })
+        .resize(1080, 1480, { fit: "cover", position: "centre", kernel: sharp.kernel.lanczos3 })
+        .sharpen({ sigma: 1.1 })
+        .modulate({ brightness: bi === 0 ? 1.04 : 1.03, saturation: bi === 0 ? 1.18 : 1.24 })
         .jpeg({ quality: 98 })
         .toBuffer();
       const fallbackUrl = `data:image/jpeg;base64,${detailBuf.toString("base64")}`;
@@ -526,19 +526,15 @@ async function main() {
       const bp = recreationBlueprints[bi];
       let seedForVideo = refHeroSourceDataUri;
 
-      // Step 1: Recreate brand-new AI commercial studio image.
-      // When FAL_KEY is configured, always run Flux Pro Kontext (even on banner sources) using the image strictly as reference.
-      // Otherwise skip free hf_kontext on text-heavy banners to avoid smeared typography.
-      const hasFalKey = Boolean(process.env.FAL_KEY?.trim());
-      const recImgRes = isBannerSrc && !hasFalKey
-        ? { ok: false, reason: "skipped hf_kontext on text banner to preserve crisp typography" }
-        : await recreateCommercialSceneImage({
-            refImageUrl: rawSourceUrl,
-            prompt: bp.prompt,
-            workDir,
-            shotIdx: bp.sceneIndex,
-            seed: bp.seed,
-          }).catch((e) => ({ ok: false, reason: e?.message || "recreate exception" }));
+      // Step 1: Recreate brand-new AI commercial studio image (FAL Flux Pro Kontext -> free HF -> free Pollinations Studio Composite).
+      const recImgRes = await recreateCommercialSceneImage({
+        refImageUrl: rawSourceUrl,
+        cutoutDataUrl: refHeroItem.cutoutDataUrl,
+        prompt: bp.prompt,
+        workDir,
+        shotIdx: bp.sceneIndex,
+        seed: bp.seed,
+      }).catch((e) => ({ ok: false, reason: e?.message || "recreate exception" }));
 
       if (recImgRes.ok && recImgRes.dataUrl) {
         seedForVideo = recImgRes.dataUrl;

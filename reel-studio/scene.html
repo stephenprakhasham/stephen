@@ -303,10 +303,17 @@
 
   #headlineWrap {
     position: absolute;
-    left: 48px;
-    right: 48px;
-    top: 150px;
+    left: 44px;
+    right: 44px;
+    top: 144px;
     text-align: center;
+    background: linear-gradient(180deg, rgba(6, 9, 18, 0.84), rgba(6, 9, 18, 0.56));
+    backdrop-filter: blur(12px);
+    -webkit-backdrop-filter: blur(12px);
+    border: 1px solid rgba(255, 255, 255, 0.16);
+    border-radius: 24px;
+    padding: 14px 22px 16px;
+    box-shadow: 0 18px 46px rgba(0, 0, 0, 0.62);
   }
   #kickerBadge {
     display: inline-block;
@@ -1954,6 +1961,76 @@
     const iw = img.naturalWidth || img.width || 720;
     const ih = img.naturalHeight || img.height || 720;
 
+    // Cut 1: Animated Neon Laser Scanline across Hero Reveal
+    if (cutIdx === 1) {
+      const scanY = 260 + ((t * 420) % 1220);
+      ctx.save();
+      const beamGrad = ctx.createLinearGradient(0, scanY - 70, 0, scanY + 70);
+      beamGrad.addColorStop(0, "transparent");
+      beamGrad.addColorStop(0.5, highlight + "66");
+      beamGrad.addColorStop(1, "transparent");
+      ctx.fillStyle = beamGrad;
+      ctx.fillRect(0, scanY - 70, W, 140);
+      ctx.strokeStyle = highlight;
+      ctx.lineWidth = 3;
+      ctx.globalAlpha = 0.88;
+      ctx.beginPath();
+      ctx.moveTo(40, scanY);
+      ctx.lineTo(W - 40, scanY);
+      ctx.stroke();
+      ctx.restore();
+    }
+
+    // Cut 2: 3-Panel Vertical Split-Screen Editorial Collage (distinct layout & motion!)
+    if (cutIdx === 2) {
+      const splitImg = (typeof hero !== "undefined" && hero?.img) ? hero.img : img;
+      const siw = splitImg.naturalWidth || splitImg.width || iw;
+      const sih = splitImg.naturalHeight || splitImg.height || ih;
+      ctx.save();
+      ctx.fillStyle = "rgba(5, 7, 15, 0.72)";
+      ctx.fillRect(0, 0, W, H);
+      const panelDefs = [
+        { x: 54, w: 306, sx: 0.02, sy: 0.14, sw: 0.48, sh: 0.72, dir: 1, tint: accent },
+        { x: 387, w: 306, sx: 0.24, sy: 0.18, sw: 0.52, sh: 0.68, dir: -1, tint: highlight },
+        { x: 720, w: 306, sx: 0.48, sy: 0.24, sw: 0.48, sh: 0.68, dir: 1, tint: accent },
+      ];
+      panelDefs.forEach((pd, pi) => {
+        const slideY = 390 + Math.sin(t * 2.4 + pi * 1.4) * 32 * pd.dir;
+        const ph = 1040;
+        ctx.save();
+        ctx.shadowColor = "rgba(0,0,0,0.85)";
+        ctx.shadowBlur = 28;
+        ctx.beginPath();
+        ctx.roundRect(pd.x, slideY, pd.w, ph, 26);
+        ctx.fillStyle = "#0b0e18";
+        ctx.fill();
+        ctx.shadowBlur = 0;
+        ctx.clip();
+        const csx = Math.max(0, Math.round(siw * pd.sx));
+        const csy = Math.max(0, Math.round(sih * pd.sy));
+        const csw = Math.max(64, Math.min(siw - csx, Math.round(siw * pd.sw)));
+        const csh = Math.max(64, Math.min(sih - csy, Math.round(sih * pd.sh)));
+        ctx.drawImage(splitImg, csx, csy, csw, csh, pd.x, slideY, pd.w, ph);
+        const ovGrad = ctx.createLinearGradient(pd.x, slideY, pd.x, slideY + ph);
+        ovGrad.addColorStop(0, "rgba(0,0,0,0.18)");
+        ovGrad.addColorStop(0.5, "transparent");
+        ovGrad.addColorStop(1, "rgba(0,0,0,0.35)");
+        ctx.fillStyle = ovGrad;
+        ctx.fillRect(pd.x, slideY, pd.w, ph);
+        ctx.restore();
+
+        ctx.save();
+        ctx.strokeStyle = pd.tint;
+        ctx.lineWidth = 3.5;
+        ctx.globalAlpha = 0.85;
+        ctx.beginPath();
+        ctx.roundRect(pd.x, slideY, pd.w, ph, 26);
+        ctx.stroke();
+        ctx.restore();
+      });
+      ctx.restore();
+    }
+
     // Arch: Circular Optical Macro Magnifier Lens (2.25x focal detail tracking — disabled on pre-printed banners so text never collides)
     if (arch === "macro_hud_loupe" && JOB?.candidate?.kind !== "banner" && activeItem.kind !== "banner") {
       const fp = (JOB && JOB.focalPoint) ? JOB.focalPoint : { x: 0.5, y: 0.44 };
@@ -2506,12 +2583,13 @@
 
     // Full-screen Kinetic Typography Impact Interludes (V9.0: break up visual rhythm + celebrate YAGA'S MART)
     const inKineticInterludeA = t >= 5.20 && t < 6.65;
-    const inKineticInterludeB = t >= 16.80 && t < 18.25;
-    const inKineticCard = inKineticInterludeA || inKineticInterludeB;
+    const inKineticInterludeB = t >= 11.10 && t < 12.45;
+    const inKineticInterludeC = t >= 16.80 && t < 18.25;
+    const inKineticCard = inKineticInterludeA || inKineticInterludeB || inKineticInterludeC;
     const kcEl = document.getElementById("kineticCardLayer");
     if (kcEl) {
       if (inKineticCard) {
-        const kcStart = inKineticInterludeA ? 5.20 : 16.80;
+        const kcStart = inKineticInterludeA ? 5.20 : (inKineticInterludeB ? 11.10 : 16.80);
         const kcP = clamp((t - kcStart) / 1.45);
         const slamIn = easeOutBack(clamp((t - kcStart) / 0.34));
         const slamOut = kcP > 0.84 ? 1.0 - clamp((kcP - 0.84) / 0.16) : 1.0;
@@ -2784,7 +2862,7 @@
     }
     const maxFlash = activeTlScene?.qualityConstraints?.maxFlashOpacity ?? 0.35;
     document.getElementById("flashOverlay").style.opacity =
-      (inTr && (trId === "white_flash" || trId === "scale_match_cut")) || (inKineticCard && (t - (inKineticInterludeA ? 5.05 : 16.25)) < 0.25)
+      (inTr && (trId === "white_flash" || trId === "scale_match_cut")) || (inKineticCard && (t - (inKineticInterludeA ? 5.20 : (inKineticInterludeB ? 11.10 : 16.80))) < 0.25)
         ? Math.min(0.45, Math.max(maxFlash, 0.34) * (1 - trP * 0.65)).toFixed(3)
         : "0";
 
