@@ -3336,17 +3336,18 @@ export async function buildStudioRenderJob(
     recentSkillIds,
     hasCustomVideo,
   });
-  const theme = selectReelThemePalette(
-    editOverride?.themeId && editOverride.themeId !== "auto_rotate"
-      ? editOverride.themeId
-      : settings.themePreset && settings.themePreset !== "auto_rotate"
-        ? settings.themePreset
-        : "auto_rotate",
-    Math.floor(Math.random() * 100)
-  );
+  const theme = selectReelThemePalette("auto_rotate", Math.floor(Math.random() * 100));
   const song = pickNextReelSong(songs, settings, history);
   const durationSec = Math.min(45, Math.max(30, Number(settings.durationSec) || 31));
-  const voiceEnabled = settings.voiceEnabled !== false;
+  // Randomly alternate between Voiceover + Music and Pure Trending Song-Only reels
+  // so every video isn't the same voiceover format.
+  const lastLiveVoice = history.find((h) => !h.dryRun)?.voiceEnabled;
+  const voiceEnabled =
+    settings.voiceEnabled === false
+      ? false
+      : typeof lastLiveVoice === "boolean"
+        ? !lastLiveVoice
+        : Math.random() >= 0.45;
   const resolvedVoice = resolveReelVoiceForRun(editOverride?.voiceName || settings.voiceName, history);
 
   const extraHighlights = hasCustomMedia
