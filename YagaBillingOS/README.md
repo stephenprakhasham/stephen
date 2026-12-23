@@ -21,3 +21,9 @@ YAGA bills and prints receipts even when the internet is unavailable. Each POS d
 4. Phase 4: Reporting, QA, pilot deployment and operational tooling.
 
 See [the execution plan](docs/YAGA_PROJECT_EXECUTION_PLAN.md) before changing product scope.
+
+## Run the Phase 2 POS client
+
+From the project root, run `npm install` once and then `npm run dev:pos`. The browser client runs at `http://127.0.0.1:5173` and retains its demo/store data locally in the browser while offline.
+
+The current UI is intentionally storage-adapter-ready: Phase 3 replaces browser persistence with the Tauri/SQLite desktop store and adds tenant activation plus cloud synchronization. Do not use the Phase 2 browser build as a production system of record yet.
