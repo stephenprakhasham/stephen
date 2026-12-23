@@ -1513,7 +1513,7 @@ export function resolveReelVoiceForRun(
   history: ReelHistoryEntry[]
 ): { voiceName: Exclude<ReelVoiceName, "auto_alternate" | "attractive_mix">; voiceGender: "male" | "female" } {
   const mode = configured || "attractive_mix";
-  if (mode === "attractive_mix" || mode === "auto_alternate") {
+  if (mode === "attractive_mix" || mode === "auto_alternate" || mode === "tamil_female" || mode === "tamil_male") {
     const live = history.filter((h) => !h.dryRun);
     const lastUsed = String(live[0]?.voiceName || "").replace(/^ta-IN-Chirp3-HD-/i, "");
     const lastIdx = ATTRACTIVE_CHIRP3_ROTATION.findIndex(
@@ -1522,7 +1522,7 @@ export function resolveReelVoiceForRun(
     const chosen =
       lastIdx >= 0
         ? ATTRACTIVE_CHIRP3_ROTATION[(lastIdx + 1) % ATTRACTIVE_CHIRP3_ROTATION.length]
-        : ATTRACTIVE_CHIRP3_ROTATION[live.length % ATTRACTIVE_CHIRP3_ROTATION.length];
+        : ATTRACTIVE_CHIRP3_ROTATION[Math.floor(Math.random() * ATTRACTIVE_CHIRP3_ROTATION.length)];
     return { voiceName: chosen, voiceGender: isMaleReelVoice(chosen) ? "male" : "female" };
   }
   const male = isMaleReelVoice(mode);

@@ -362,11 +362,11 @@
     justify-content: center;
     align-items: center;
     gap: 10px 14px;
-    padding: 16px 30px;
-    border-radius: 999px;
-    background: rgba(8, 6, 18, 0.90);
-    border: 2px solid rgba(253, 224, 71, 0.42);
-    box-shadow: 0 16px 42px rgba(0, 0, 0, 0.78);
+    padding: 16px 32px;
+    border-radius: 26px;
+    background: linear-gradient(135deg, rgba(10, 10, 22, 0.92), rgba(24, 14, 38, 0.90));
+    border: 1.5px solid rgba(255, 255, 255, 0.28);
+    box-shadow: 0 18px 46px rgba(0, 0, 0, 0.82);
     font-family: 'Anek Tamil', 'Noto Sans Tamil', 'Outfit', 'Montserrat', sans-serif;
     font-size: 42px;
     line-height: 1.3;
@@ -378,15 +378,17 @@
   }
   .kWord {
     display: inline-block;
-    padding: 3px 8px;
+    padding: 3px 9px;
     border-radius: 12px;
     transform-origin: center bottom;
     transition: transform 0.14s ease, color 0.14s ease;
   }
   .kWord.hot {
-    color: var(--highlight, #fde047);
-    text-shadow: 0 0 26px var(--accentGlow, rgba(255,140,0,0.85));
-    transform: scale(1.18) translateY(-4px);
+    background: linear-gradient(120deg, #fde047, #fb923c, #f43f5e);
+    color: #0b0714;
+    text-shadow: none;
+    box-shadow: 0 6px 22px rgba(253, 224, 71, 0.55);
+    transform: scale(1.16) translateY(-4px);
   }
 
   /* Style 1: Viral CapCut Word-Pop (Floating bold letters + bright highlight pill) */
@@ -1703,11 +1705,24 @@
     ctx.fillStyle = horGrad;
     ctx.fillRect(0, FLOOR_Y - 1, W, 2);
 
-    // 4. Perspective Cyber-Studio Floor Grid + Illuminated 3D Turntable Rings + Beat Spectrum + Mirror Reflection
+    // 4. Subtle Ambient Studio Floor Glow (clean full-bleed look without repetitive wireframe grid/rings)
     const cx = rect ? rect[0] + rect[2] * 0.5 : 540;
     const rx = rect ? Math.max(290, rect[2] * 0.44) : 390;
-
-    // Perspective converging studio floor grid (gives unmistakable 3D spatial depth on every device)
+    if (hasCutout) {
+      ctx.save();
+      ctx.translate(cx, FLOOR_Y + 18);
+      ctx.scale(1, 0.22);
+      const ringGrad = ctx.createRadialGradient(0, 0, rx * 0.15, 0, 0, rx * 1.15);
+      ringGrad.addColorStop(0, "rgba(255,255,255,0.22)");
+      ringGrad.addColorStop(0.55, accent + "45");
+      ringGrad.addColorStop(1, "transparent");
+      ctx.fillStyle = ringGrad;
+      ctx.beginPath();
+      ctx.arc(0, 0, rx * 1.15, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.restore();
+    }
+    if (false) {
     ctx.save();
     ctx.beginPath();
     ctx.rect(0, FLOOR_Y, W, H - FLOOR_Y);
@@ -1772,6 +1787,7 @@
       ctx.fill();
     }
     ctx.restore();
+    }
 
     // Beat-synced Audio Spectrum Bars along top of horizon rim (visual rhythm indicator)
     ctx.save();
@@ -3000,6 +3016,21 @@
         activeWordIdx = Math.min(wCount - 1, Math.floor(u * wCount));
       }
       updateKineticCaption(phrase, activeWordIdx);
+      const cutPalette = [
+        ["#fde047", "#fb923c", "#f43f5e"],
+        ["#38bdf8", "#818cf8", "#c084fc"],
+        ["#fb7185", "#f43f5e", "#fde047"],
+        ["#fb923c", "#facc15", "#ffffff"],
+        ["#22d3ee", "#34d399", "#fde047"],
+      ];
+      const pal = cutPalette[cutIdx % cutPalette.length];
+      document.querySelectorAll("#kineticPopSpan .kWord.hot").forEach((hw) => {
+        hw.style.background = `linear-gradient(120deg, ${pal[0]}, ${pal[1]}, ${pal[2]})`;
+      });
+      const mainTitleEl = document.getElementById("mainTitle");
+      if (mainTitleEl) {
+        mainTitleEl.style.color = cutIdx % 2 === 0 ? "#ffffff" : pal[0];
+      }
     } else {
       document.getElementById("kineticPop").style.display = "none";
     }

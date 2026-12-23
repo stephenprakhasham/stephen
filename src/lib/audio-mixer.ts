@@ -1607,10 +1607,20 @@ export async function synthesizeReelVoiceoverAudio(options: {
     ? "ta-IN-ValluvarNeural"
     : "ta-IN-PallaviNeural";
 
-  // 1. Primary: Google Cloud Chirp 3 HD native Tamil (crisp expressive commercial host pace)
+  // 1. Primary: Google Cloud Chirp 3 HD native Tamil (varied speaking pace per voice)
+  const rateByVoice: Record<string, number> = {
+    "ta-IN-Chirp3-HD-Zephyr": 1.24,
+    "ta-IN-Chirp3-HD-Puck": 1.28,
+    "ta-IN-Chirp3-HD-Aoede": 1.20,
+    "ta-IN-Chirp3-HD-Fenrir": 1.18,
+    "ta-IN-Chirp3-HD-Kore": 1.26,
+    "ta-IN-Chirp3-HD-Orus": 1.16,
+    "ta-IN-Chirp3-HD-Leda": 1.22,
+    "ta-IN-Chirp3-HD-Sadachbia": 1.25,
+  };
   const chirpMp3 = await synthesizeGoogleChirp3TamilMp3(tamilScript || tanglishScript, {
     voiceName: chirpVoice,
-    speakingRate: 1.32,
+    speakingRate: rateByVoice[chirpVoice] || 1.22,
     timeoutMs: 12000,
   });
   if (chirpMp3 && chirpMp3.length > 0) {

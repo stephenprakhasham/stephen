@@ -353,7 +353,7 @@ async function main() {
       skillOverride: args.skill,
       logoOverride: job.settings?.logoVariant || "auto",
     });
-    job.theme = cloudinary.selectReelThemePalette(job.skill.themeDefault);
+    job.theme = cloudinary.selectReelThemePalette("auto_rotate", Math.floor(Math.random() * 100));
   }
   if (args.musicOnly) {
     job.voiceEnabled = false;
@@ -780,11 +780,11 @@ async function main() {
         "-level",
         "4.0",
         "-crf",
-        "19",
+        "15",
         "-maxrate",
-        "6500k",
+        "12000k",
         "-bufsize",
-        "13000k",
+        "24000k",
         "-preset",
         "medium",
         "-c:a",
@@ -830,8 +830,8 @@ async function main() {
       }, t);
       const { data: jpgB64 } = await cdp.send("Page.captureScreenshot", {
         format: "jpeg",
-        quality: 92,
-        optimizeForSpeed: true,
+        quality: 98,
+        optimizeForSpeed: false,
         fromSurface: true,
       });
       if (f > 0 && f % 144 === 0) {
