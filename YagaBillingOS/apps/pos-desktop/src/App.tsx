@@ -28,8 +28,12 @@ const id = (prefix: string) => `${prefix}-${crypto.randomUUID()}`;
 const load = <T,>(key: string, fallback: T): T => { try { return JSON.parse(localStorage.getItem(key) ?? "") as T; } catch { return fallback; } };
 const normalizeProducts = (items: unknown): Product[] => Array.isArray(items) ? items.map((item) => {
   const product = item as Product & { name?: string };
-  if (Array.isArray(product.translations)) return product;
   const sample = seedProducts.find((seed) => seed.id === product.id);
+  if (Array.isArray(product.translations)) {
+    if (!sample || product.translations.some((translation) => translation.languageCode === "ta")) return product;
+    const translations = [...sample.translations.map((translation) => product.translations.find((saved) => saved.languageCode === translation.languageCode) || translation), ...product.translations.filter((translation) => !sample.translations.some((sampleTranslation) => sampleTranslation.languageCode === translation.languageCode))];
+    return { ...product, primaryLanguage: "ta", translations };
+  }
   if (sample) return { ...product, primaryLanguage: sample.primaryLanguage, translations: sample.translations };
   return { ...product, primaryLanguage: "en", translations: [{ languageCode: "en", name: product.name || "New product", status: "verified", source: "manual" }] };
 }) : seedProducts;
