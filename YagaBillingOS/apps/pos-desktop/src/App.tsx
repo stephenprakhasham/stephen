@@ -11,10 +11,10 @@ type CartLine = { product: Product; quantity: number; discount: number };
 type Sale = { id: string; invoice: string; createdAt: string; lines: CartLine[]; customer: string; payments: Record<PaymentMethod, number>; subtotal: number; discount: number; tax: number; total: number; status: "completed" | "held" | "voided" | "returned" };
 
 const seedProducts: Product[] = [
-  { id: "p-001", primaryLanguage: "en", translations: [{ languageCode: "en", name: "Aavin Milk 500 ml", status: "verified", source: "manual" }, { languageCode: "ta", name: "ஆவின் பால் 500 மி.லி.", status: "verified", source: "manual" }, { languageCode: "hi", name: "आविन दूध 500 मि.ली.", status: "draft", source: "translated" }], sku: "MILK-500", barcode: "890100000001", price: 28, gst: 0, stock: 40, unit: "piece", active: true },
-  { id: "p-002", primaryLanguage: "en", translations: [{ languageCode: "en", name: "Britannia Bread", status: "verified", source: "manual" }, { languageCode: "ta", name: "பிரிட்டானியா பிரெட்", status: "verified", source: "manual" }], sku: "BREAD-400", barcode: "890100000002", price: 45, gst: 5, stock: 22, unit: "piece", active: true },
-  { id: "p-003", primaryLanguage: "en", translations: [{ languageCode: "en", name: "Mobile Charger 20W", status: "verified", source: "manual" }, { languageCode: "ta", name: "மொபைல் சார்ஜர் 20W", status: "verified", source: "manual" }], sku: "MOB-CH-20", barcode: "890100000003", price: 699, gst: 18, stock: 9, unit: "piece", active: true },
-  { id: "p-004", primaryLanguage: "en", translations: [{ languageCode: "en", name: "Tea Powder 250 g", status: "verified", source: "manual" }, { languageCode: "ta", name: "தேயிலைத் தூள் 250 கிராம்", status: "verified", source: "manual" }], sku: "TEA-250", barcode: "890100000004", price: 145, gst: 5, stock: 18, unit: "piece", active: true },
+  { id: "p-001", primaryLanguage: "ta", translations: [{ languageCode: "en", name: "Aavin Milk 500 ml", status: "verified", source: "manual" }, { languageCode: "ta", name: "ஆவின் பால் 500 மி.லி.", status: "verified", source: "manual" }, { languageCode: "hi", name: "आविन दूध 500 मि.ली.", status: "draft", source: "translated" }], sku: "MILK-500", barcode: "890100000001", price: 28, gst: 0, stock: 40, unit: "piece", active: true },
+  { id: "p-002", primaryLanguage: "ta", translations: [{ languageCode: "en", name: "Britannia Bread", status: "verified", source: "manual" }, { languageCode: "ta", name: "பிரிட்டானியா பிரெட்", status: "verified", source: "manual" }], sku: "BREAD-400", barcode: "890100000002", price: 45, gst: 5, stock: 22, unit: "piece", active: true },
+  { id: "p-003", primaryLanguage: "ta", translations: [{ languageCode: "en", name: "Mobile Charger 20W", status: "verified", source: "manual" }, { languageCode: "ta", name: "மொபைல் சார்ஜர் 20W", status: "verified", source: "manual" }], sku: "MOB-CH-20", barcode: "890100000003", price: 699, gst: 18, stock: 9, unit: "piece", active: true },
+  { id: "p-004", primaryLanguage: "ta", translations: [{ languageCode: "en", name: "Tea Powder 250 g", status: "verified", source: "manual" }, { languageCode: "ta", name: "தேயிலைத் தூள் 250 கிராம்", status: "verified", source: "manual" }], sku: "TEA-250", barcode: "890100000004", price: 145, gst: 5, stock: 18, unit: "piece", active: true },
 ];
 
 const copy = {
@@ -140,7 +140,7 @@ export default function App() {
       setProducts((current) => [...current, ...imported]); setNotice(`${imported.length} products imported`);
     }; reader.readAsText(file); event.target.value = "";
   };
-  const addCatalogueProduct = () => setProducts((current) => [...current, { id: id("product"), primaryLanguage: "en", translations: [{ languageCode: "en", name: "New product", status: "draft", source: "manual" }], sku: `SKU-${current.length + 1}`, barcode: "", price: 0, gst: 0, stock: 0, unit: "piece", active: true }]);
+  const addCatalogueProduct = () => setProducts((current) => [...current, { id: id("product"), primaryLanguage: "ta", translations: [{ languageCode: "ta", name: "புதிய பொருள்", status: "draft", source: "manual" }], sku: `SKU-${current.length + 1}`, barcode: "", price: 0, gst: 0, stock: 0, unit: "piece", active: true }]);
   const updateProduct = (productId: string, field: Exclude<keyof Product, "translations" | "primaryLanguage">, value: string | number | boolean) => setProducts((current) => current.map((product) => product.id === productId ? { ...product, [field]: value } : product));
 
   const filtered = products.filter((product) => `${product.translations.map((translation) => translation.name).join(" ")} ${product.sku} ${product.barcode}`.toLowerCase().includes(query.toLowerCase()));
