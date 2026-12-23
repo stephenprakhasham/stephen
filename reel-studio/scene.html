@@ -161,8 +161,8 @@
   #topProgressFill {
     width: 0%;
     height: 100%;
-    background: linear-gradient(90deg, var(--highlight, #fde047), var(--accent, #ff7900));
-    box-shadow: 0 0 12px var(--accentGlow, rgba(255,140,0,0.65));
+    background: linear-gradient(90deg, #ffffff, #fde047, #f59e0b);
+    box-shadow: 0 0 12px rgba(253, 224, 71, 0.55);
   }
   #persistentBrandDock {
     position: absolute;
@@ -586,15 +586,15 @@
     position: absolute;
     right: 44px;
     top: 342px;
-    padding: 10px 20px;
+    padding: 12px 24px;
     border-radius: 999px;
-    background: linear-gradient(120deg, var(--accent, #ff7900), var(--secondary, #ffd000));
+    background: linear-gradient(120deg, #fde047, #f97316, #ef4444);
     color: #120804;
-    font-size: 20px;
+    font-size: 22px;
     font-weight: 900;
     letter-spacing: 1.2px;
-    box-shadow: 0 12px 32px rgba(0, 0, 0, 0.55), 0 0 24px var(--accentGlow, rgba(255,140,0,0.65));
-    border: 2px solid rgba(255, 255, 255, 0.65);
+    box-shadow: 0 12px 32px rgba(0, 0, 0, 0.55), 0 0 24px rgba(249, 115, 22, 0.65);
+    border: 2px solid rgba(255, 255, 255, 0.78);
     transform: rotate(-4deg);
     display: none;
     z-index: 10;
@@ -625,16 +625,21 @@
     display: flex;
     align-items: center;
     justify-content: center;
-    gap: 14px;
-    padding: 14px 24px;
+    gap: 16px;
+    padding: 20px 32px;
     border-radius: 999px;
-    background: linear-gradient(105deg, rgba(22, 163, 74, 0.94), rgba(21, 128, 61, 0.96));
-    border: 1px solid rgba(187, 247, 208, 0.45);
-    box-shadow: 0 14px 36px rgba(22, 163, 74, 0.36);
-    font-size: 24px;
-    font-weight: 800;
-    letter-spacing: 0.5px;
+    background: linear-gradient(105deg, rgba(22, 163, 74, 0.96), rgba(21, 128, 61, 0.98));
+    border: 2px solid rgba(255, 255, 255, 0.55);
+    box-shadow: 0 18px 46px rgba(22, 163, 74, 0.48);
+    font-size: 29px;
+    font-weight: 900;
+    letter-spacing: 0.6px;
     color: #fff;
+    animation: waPulse 2.2s ease-in-out infinite;
+  }
+  @keyframes waPulse {
+    0%, 100% { transform: scale(1); }
+    50% { transform: scale(1.025); }
   }
   #footerLine {
     text-align: center;
@@ -1487,10 +1492,10 @@
         uvScaleX = Math.max(0.30, baseScale * tightZoom);
         uvScaleY = tightZoom;
         offsetY = (1.0 - uvScaleY) * 0.50;
-        const zoneAnchors = [0.50, 0.50, 0.42, 0.58, 0.50, 0.50];
+        const zoneAnchors = [0.50, 0.50, 0.48, 0.52, 0.50, 0.50];
         const zTarget = zoneAnchors[sceneCutIdx % zoneAnchors.length] ?? 0.5;
         const dir = sceneCutIdx % 2 === 0 ? 1 : -1;
-        const driftAmp = showFullFirst ? 0.04 : 0.10;
+        const driftAmp = showFullFirst ? 0.02 : 0.05;
         const zonePos = clamp(zTarget + dir * (sceneCutU - 0.5) * driftAmp);
         offsetX = (1.0 - uvScaleX) * zonePos;
       } else if (boxAspect > imgAspect * 1.04) {

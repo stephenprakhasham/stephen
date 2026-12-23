@@ -491,15 +491,16 @@ async function main() {
       const meta = await sharp(rawBuf).metadata();
       const iw = meta.width || 720;
       const ih = meta.height || 720;
-      const left = Math.max(0, Math.round(iw * bp.cropRegion.leftFrac));
-      const top = Math.max(0, Math.round(ih * bp.cropRegion.topFrac));
-      const width = Math.max(64, Math.min(iw - left, Math.round(iw * bp.cropRegion.wFrac)));
-      const height = Math.max(64, Math.min(ih - top, Math.round(ih * bp.cropRegion.hFrac)));
+      const left = Math.max(0, Math.round(iw * Math.min(0.14, bp.cropRegion.leftFrac)));
+      const top = Math.max(0, Math.round(ih * Math.min(0.14, bp.cropRegion.topFrac)));
+      const width = Math.max(64, Math.min(iw - left, Math.round(iw * Math.max(0.76, bp.cropRegion.wFrac))));
+      const height = Math.max(64, Math.min(ih - top, Math.round(ih * Math.max(0.76, bp.cropRegion.hFrac))));
       const detailBuf = await sharp(rawBuf)
         .extract({ left, top, width, height })
-        .resize(1080, 1480, { fit: "cover" })
-        .modulate({ brightness: 1.02, saturation: 1.18 })
-        .jpeg({ quality: 92 })
+        .resize(1080, 1480, { fit: "cover", position: "centre" })
+        .sharpen({ sigma: 0.9 })
+        .modulate({ brightness: 1.02, saturation: 1.14 })
+        .jpeg({ quality: 98 })
         .toBuffer();
       const fallbackUrl = `data:image/jpeg;base64,${detailBuf.toString("base64")}`;
       recreatedVariants.push({
@@ -764,7 +765,7 @@ async function main() {
         "-f",
         "image2pipe",
         "-vcodec",
-        "mjpeg",
+        "png",
         "-framerate",
         String(fps),
         "-i",
@@ -780,11 +781,11 @@ async function main() {
         "-level",
         "4.0",
         "-crf",
-        "15",
+        "14",
         "-maxrate",
-        "12000k",
+        "14000k",
         "-bufsize",
-        "24000k",
+        "28000k",
         "-preset",
         "medium",
         "-c:a",
@@ -829,9 +830,7 @@ async function main() {
         window.__RENDER_FRAME__(timeSec);
       }, t);
       const { data: jpgB64 } = await cdp.send("Page.captureScreenshot", {
-        format: "jpeg",
-        quality: 98,
-        optimizeForSpeed: false,
+        format: "png",
         fromSurface: true,
       });
       if (f > 0 && f % 144 === 0) {
