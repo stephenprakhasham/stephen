@@ -8,9 +8,10 @@ import { AiBrainAdminPanel } from "@/components/admin/AiBrainAdminPanel";
 import { SocialCommentsPanel } from "@/components/admin/SocialCommentsPanel";
 import { QuickPostComposerPanel } from "@/components/admin/QuickPostComposerPanel";
 import { SocialDmsPanel } from "@/components/admin/SocialDmsPanel";
+import { SocialAnalyticsPanel } from "@/components/admin/SocialAnalyticsPanel";
 
 export function WhatsAppAdminTabs() {
-  const [tab, setTab] = useState<"whatsapp" | "ai" | "broadcast" | "reels" | "comments" | "dms" | "quickpost">("whatsapp");
+  const [tab, setTab] = useState<"whatsapp" | "ai" | "broadcast" | "reels" | "comments" | "dms" | "quickpost" | "analytics">("whatsapp");
 
   return (
     <div style={{ display: "grid", gap: "16px" }}>
@@ -72,6 +73,13 @@ export function WhatsAppAdminTabs() {
         >
           📸 Quick Post / Story
         </button>
+        <button
+          type="button"
+          className={tab === "analytics" ? "btn" : "btn outline"}
+          onClick={() => setTab("analytics")}
+        >
+          📊 Analytics
+        </button>
       </div>
 
       {tab === "whatsapp" ? (
@@ -86,8 +94,10 @@ export function WhatsAppAdminTabs() {
         <SocialCommentsPanel />
       ) : tab === "dms" ? (
         <SocialDmsPanel />
-      ) : (
+      ) : tab === "quickpost" ? (
         <QuickPostComposerPanel />
+      ) : (
+        <SocialAnalyticsPanel />
       )}
     </div>
   );

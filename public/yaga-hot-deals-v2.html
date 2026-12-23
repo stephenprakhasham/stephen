@@ -1431,6 +1431,7 @@ if (window.self === window.top) {
         <button class="admin-tab" type="button" data-tab="comments">💬 <span>IG &amp; FB Comments</span></button>
         <button class="admin-tab" type="button" data-tab="dms">📩 <span>IG &amp; FB DMs</span></button>
         <button class="admin-tab" type="button" data-tab="quickpost">📸 <span>Quick Post / Story</span></button>
+        <button class="admin-tab" type="button" data-tab="analytics">📊 <span>Social Analytics</span></button>
         <button id="logout" type="button" class="admin-logout">🚪 Logout</button>
       </nav>
     </aside>
@@ -2474,6 +2475,30 @@ if (window.self === window.top) {
           </div>
           <div id="qpResults" style="display:grid;gap:6px;font-size:12px"></div>
         </div>
+      </div>
+      <div id="tab-analytics" class="admin-tab-panel">
+        <div class="admin-page-head" style="display:flex;justify-content:space-between;align-items:flex-start;gap:12px;flex-wrap:wrap">
+          <div>
+            <h2>📊 Reel &amp; Post Performance Analytics</h2>
+            <p>Live Views, Reach, Likes, Comments, Saves &amp; Shares across Instagram, Facebook &amp; YouTube Shorts.</p>
+          </div>
+          <button type="button" id="saRefreshBtn" class="btn" style="padding:8px 14px;font-size:12px">🔄 Refresh Analytics</button>
+        </div>
+        <div id="saNotice" class="admin-warning hidden" style="margin-bottom:12px"></div>
+        <div id="saSummaryGrid" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:10px;margin-bottom:12px"></div>
+        <div class="reel-card" style="margin-bottom:12px;display:flex;justify-content:space-between;gap:8px;flex-wrap:wrap">
+          <div style="display:flex;gap:8px;flex-wrap:wrap">
+            <button type="button" class="btn-secondary sa-plat-btn active" data-plat="all" style="padding:6px 12px;font-size:12px">All</button>
+            <button type="button" class="btn-secondary sa-plat-btn" data-plat="instagram" style="padding:6px 12px;font-size:12px">Instagram</button>
+            <button type="button" class="btn-secondary sa-plat-btn" data-plat="facebook" style="padding:6px 12px;font-size:12px">Facebook</button>
+            <button type="button" class="btn-secondary sa-plat-btn" data-plat="youtube" style="padding:6px 12px;font-size:12px">YouTube</button>
+          </div>
+          <div style="display:flex;gap:8px">
+            <button type="button" class="btn-secondary sa-sort-btn active" data-sort="top" style="padding:6px 12px;font-size:12px">🏆 Top Performing</button>
+            <button type="button" class="btn-secondary sa-sort-btn" data-sort="recent" style="padding:6px 12px;font-size:12px">🕒 Most Recent</button>
+          </div>
+        </div>
+        <div id="saList" style="display:grid;gap:10px;font-size:13px;color:#475569">Open this tab or click <strong>🔄 Refresh Analytics</strong> to load live metrics…</div>
       </div>
       <div id="tab-voice" class="admin-tab-panel">
         <div class="admin-page-head">
@@ -3721,7 +3746,7 @@ $("cancel").onclick=()=>{$("productModal").classList.add("hidden");resetForm()};
 $("filter").onchange=()=>{adminProductPage=1;renderAdmin()};$("categoryFilter").onchange=()=>{adminProductPage=1;renderAdmin()};$("productSearch").oninput=()=>{adminProductPage=1;renderAdmin()};$("category").onchange=()=>{const nc=$("newCategory");if(nc)nc.style.display=$("category").value==="__new__"?"block":"none"};$("productForm").onsubmit=saveProduct;
 document.querySelectorAll(".js-add-banner").forEach(b=>b.onclick=()=>{resetBannerForm();$("bannerModalTitle").textContent="Add Banner";$("bannerModal").classList.remove("hidden")});
 $("bannerForm").onsubmit=saveBanner;$("cancelBanner").onclick=()=>{$("bannerModal").classList.add("hidden");resetBannerForm()};$("bannerFilter").onchange=renderBannerAdmin;
-document.querySelectorAll(".admin-tab").forEach(btn=>btn.onclick=()=>{document.querySelectorAll(".admin-tab").forEach(b=>b.classList.remove("active"));document.querySelectorAll(".admin-tab-panel").forEach(p=>p.classList.remove("active"));btn.classList.add("active");$("tab-"+btn.dataset.tab).classList.add("active");if(btn.dataset.tab==="orders")renderOrders();if(btn.dataset.tab==="leads")renderLeads();if(btn.dataset.tab==="banners")renderBannerAdmin();if(btn.dataset.tab==="products"||btn.dataset.tab==="dashboard")renderAdmin();if(btn.dataset.tab==="whatsapp")refreshWaChats();if(btn.dataset.tab==="ai")refreshAiBrainAdmin();if(btn.dataset.tab==="broadcast")refreshBroadcastAdmin();if(btn.dataset.tab==="reels")refreshReelsAdmin();if(btn.dataset.tab==="voice"||btn.dataset.tab==="followups")refreshVoiceAdmin();if(btn.dataset.tab==="demo")refreshDemoBookingsAdmin();if(btn.dataset.tab==="comments")refreshSocialCommentsAdmin(false);if(btn.dataset.tab==="dms")refreshSocialDmsAdmin(false)});
+document.querySelectorAll(".admin-tab").forEach(btn=>btn.onclick=()=>{document.querySelectorAll(".admin-tab").forEach(b=>b.classList.remove("active"));document.querySelectorAll(".admin-tab-panel").forEach(p=>p.classList.remove("active"));btn.classList.add("active");$("tab-"+btn.dataset.tab).classList.add("active");if(btn.dataset.tab==="orders")renderOrders();if(btn.dataset.tab==="leads")renderLeads();if(btn.dataset.tab==="banners")renderBannerAdmin();if(btn.dataset.tab==="products"||btn.dataset.tab==="dashboard")renderAdmin();if(btn.dataset.tab==="whatsapp")refreshWaChats();if(btn.dataset.tab==="ai")refreshAiBrainAdmin();if(btn.dataset.tab==="broadcast")refreshBroadcastAdmin();if(btn.dataset.tab==="reels")refreshReelsAdmin();if(btn.dataset.tab==="voice"||btn.dataset.tab==="followups")refreshVoiceAdmin();if(btn.dataset.tab==="demo")refreshDemoBookingsAdmin();if(btn.dataset.tab==="comments")refreshSocialCommentsAdmin(false);if(btn.dataset.tab==="dms")refreshSocialDmsAdmin(false);if(btn.dataset.tab==="analytics")refreshSocialAnalyticsAdmin()});
 $("login").onclick=()=>$("loginModal").classList.remove("hidden");$("closeLogin").onclick=()=>$("loginModal").classList.add("hidden");$("logout").onclick=()=>{if(auth)signOut(auth)};$("loginForm").onsubmit=async e=>{e.preventDefault();if(!auth){$("loginErr").textContent="Firebase Authentication is not enabled. Enable Email/Password in Firebase Console.";return}try{await signInWithEmailAndPassword(auth,$("email").value,$("password").value);$("loginModal").classList.add("hidden");$("password").value=""}catch(err){$("loginErr").textContent=err.message}};
 $("posterModal").querySelector(".modal-close").onclick=()=>{$("posterModal").classList.remove("open");$("posterModal").style.display="none"};$("posterModal").addEventListener("click",e=>{if(e.target===$("posterModal")){$("posterModal").classList.remove("open");$("posterModal").style.display="none"}});
 
@@ -3734,7 +3759,7 @@ onValue(dr(db,"banners"),snap=>{banners=snap.val()||{};renderBannerAdmin();rende
 onValue(dr(db,"orders"),snap=>{orders=snap.val()||{};if(isAdmin)renderOrders()},err=>console.warn("Orders listener skipped:",err.code||"error"));
 onValue(dr(db,"categoryTranslations"),snap=>{const raw={};Object.entries(snap.val()||{}).forEach(([k,v])=>{try{raw[decodeURIComponent(k)]=v}catch(e){raw[k]=v}});categoryTranslations=raw;render()},err=>console.warn("Translation cache load failed:",err.code||"error"));
 onValue(dr(db,"meta/usedBytes"),snap=>{used=Number(snap.val()||0);if(isAdmin)renderAdmin()},err=>console.warn("Meta listener skipped:",err.code||"error"));
-if(auth){onAuthStateChanged(auth,async u=>{user=u;isAdmin=!!u&&ADMIN_UIDS.includes(u.uid);$("admin").classList.toggle("hidden",!isAdmin);$("login").classList.toggle("hidden",!!isAdmin);$("logout").classList.toggle("hidden",!isAdmin);if(u&&!isAdmin){await signOut(auth);alert("This account is not an authorized YAGA HOT DEALS administrator.")}if(isAdmin){if(!adminDataReady){adminDataReady=true;onValue(ref(db,"leads"),snap=>{leads=snap.val()||{};renderLeads()},err=>console.warn("leads load failed:",err.code||"error"));onValue(ref(db,"team"),snap=>{team=snap.val()||{};renderTeam();renderLeads()},err=>console.warn("team load failed:",err.code||"error"));onValue(ref(db,"voice/queue"),snap=>{voiceQueueMap=snap.val()||{};renderOrders();if($("tab-voice")&&$("tab-voice").classList.contains("active"))refreshVoiceAdmin()},err=>console.warn("voice queue skipped:",err.code||"error"));onValue(ref(db,"whatsapp/chats"),snap=>{const r=snap.val()||{};if(typeof waApiMode!=="undefined"&&waApiMode){waScheduleRefresh();return}if(Object.keys(r).length||!Object.keys(waChatsCache).length)renderWaChats(r)},err=>console.warn("whatsapp chats skipped:",err.code||"error"))}try{const ytParam=new URLSearchParams(window.location.search).get("yt");if(ytParam){const reelsBtn=document.querySelector('.admin-tab[data-tab="reels"]');if(reelsBtn)reelsBtn.click();}}catch{}renderAdmin();if($("tab-whatsapp")&&$("tab-whatsapp").classList.contains("active")){refreshWaChats()}if($("tab-ai")&&$("tab-ai").classList.contains("active")){refreshAiBrainAdmin()}if($("tab-broadcast")&&$("tab-broadcast").classList.contains("active")){refreshBroadcastAdmin()}if($("tab-reels")&&$("tab-reels").classList.contains("active")){refreshReelsAdmin()}if($("tab-voice")&&$("tab-voice").classList.contains("active")){refreshVoiceAdmin()}if($("tab-demo")&&$("tab-demo").classList.contains("active")){refreshDemoBookingsAdmin()}if($("tab-comments")&&$("tab-comments").classList.contains("active")){refreshSocialCommentsAdmin(false)}if($("tab-dms")&&$("tab-dms").classList.contains("active")){refreshSocialDmsAdmin(false)}renderBannerAdmin();await cleanup();await recomputeUsage();await clearAllExpiry();await clearBadTranslations();await translateAllCategories();await seedWholesaleIfEmpty()}})}
+if(auth){onAuthStateChanged(auth,async u=>{user=u;isAdmin=!!u&&ADMIN_UIDS.includes(u.uid);$("admin").classList.toggle("hidden",!isAdmin);$("login").classList.toggle("hidden",!!isAdmin);$("logout").classList.toggle("hidden",!isAdmin);if(u&&!isAdmin){await signOut(auth);alert("This account is not an authorized YAGA HOT DEALS administrator.")}if(isAdmin){if(!adminDataReady){adminDataReady=true;onValue(ref(db,"leads"),snap=>{leads=snap.val()||{};renderLeads()},err=>console.warn("leads load failed:",err.code||"error"));onValue(ref(db,"team"),snap=>{team=snap.val()||{};renderTeam();renderLeads()},err=>console.warn("team load failed:",err.code||"error"));onValue(ref(db,"voice/queue"),snap=>{voiceQueueMap=snap.val()||{};renderOrders();if($("tab-voice")&&$("tab-voice").classList.contains("active"))refreshVoiceAdmin()},err=>console.warn("voice queue skipped:",err.code||"error"));onValue(ref(db,"whatsapp/chats"),snap=>{const r=snap.val()||{};if(typeof waApiMode!=="undefined"&&waApiMode){waScheduleRefresh();return}if(Object.keys(r).length||!Object.keys(waChatsCache).length)renderWaChats(r)},err=>console.warn("whatsapp chats skipped:",err.code||"error"))}try{const ytParam=new URLSearchParams(window.location.search).get("yt");if(ytParam){const reelsBtn=document.querySelector('.admin-tab[data-tab="reels"]');if(reelsBtn)reelsBtn.click();}}catch{}renderAdmin();if($("tab-whatsapp")&&$("tab-whatsapp").classList.contains("active")){refreshWaChats()}if($("tab-ai")&&$("tab-ai").classList.contains("active")){refreshAiBrainAdmin()}if($("tab-broadcast")&&$("tab-broadcast").classList.contains("active")){refreshBroadcastAdmin()}if($("tab-reels")&&$("tab-reels").classList.contains("active")){refreshReelsAdmin()}if($("tab-voice")&&$("tab-voice").classList.contains("active")){refreshVoiceAdmin()}if($("tab-demo")&&$("tab-demo").classList.contains("active")){refreshDemoBookingsAdmin()}if($("tab-comments")&&$("tab-comments").classList.contains("active")){refreshSocialCommentsAdmin(false)}if($("tab-dms")&&$("tab-dms").classList.contains("active")){refreshSocialDmsAdmin(false)}if($("tab-analytics")&&$("tab-analytics").classList.contains("active")){refreshSocialAnalyticsAdmin()}renderBannerAdmin();await cleanup();await recomputeUsage();await clearAllExpiry();await clearBadTranslations();await translateAllCategories();await seedWholesaleIfEmpty()}})}
 let waChatsCache = {}, waSelectedId = "";
 // true = panel is driven by /api/admin/whatsapp (merged store).
 // false = read-only Firebase snapshot fallback. Gates the live onValue listener
@@ -7726,6 +7751,92 @@ if($("qpPublishBtn")){
     }
   };
 }
+
+// Reel & Post Performance Analytics
+let saItemsCache = [];
+let saPlatformFilter = "all";
+let saSortMode = "top";
+function renderSocialAnalytics(){
+  const listEl = $("saList");
+  if(!listEl) return;
+  let visible = saItemsCache.filter(x=>saPlatformFilter==="all" ? true : x.platform===saPlatformFilter);
+  if(saSortMode==="top") visible = [...visible].sort((a,b)=>(b.engagementScore||0)-(a.engagementScore||0));
+  if(!visible.length){
+    listEl.innerHTML = '<div class="reel-card">No posts found for this platform.</div>';
+    return;
+  }
+  listEl.innerHTML = visible.map(x=>{
+    const bg = x.platform==="instagram" ? "#fdf2f8" : (x.platform==="facebook" ? "#eff6ff" : "#fef2f2");
+    const col = x.platform==="instagram" ? "#be185d" : (x.platform==="facebook" ? "#1d4ed8" : "#dc2626");
+    return `<div class="reel-card" style="display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap">
+      <div style="flex:1 1 300px;display:grid;gap:4px">
+        <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;font-size:11px">
+          <span style="padding:2px 8px;border-radius:999px;font-weight:700;background:${bg};color:${col}">${x.platform.toUpperCase()} · ${esc(x.mediaType||"")}</span>
+          <strong>${esc(x.accountName||x.accountId||"")}</strong>
+          <span style="color:#64748b">${new Date(x.publishedAt).toLocaleDateString("en-IN")}</span>
+        </div>
+        <div style="font-size:13px;color:#0f172a;font-weight:500">${esc(x.title||"")}</div>
+        ${x.permalink?`<div><a href="${esc(x.permalink)}" target="_blank" rel="noreferrer" style="font-size:12px;font-weight:700">View Post / Reel ↗</a></div>`:""}
+      </div>
+      <div style="display:flex;gap:12px;font-size:12px;flex-wrap:wrap;color:#0f172a">
+        <span>👁️ <strong>${x.views!==null&&x.views!==undefined?Number(x.views).toLocaleString("en-IN"):"—"}</strong></span>
+        <span>📢 <strong>${x.reach!==null&&x.reach!==undefined?Number(x.reach).toLocaleString("en-IN"):"—"}</strong></span>
+        <span>❤️ <strong>${Number(x.likes||0).toLocaleString("en-IN")}</strong></span>
+        <span>💬 <strong>${Number(x.comments||0).toLocaleString("en-IN")}</strong></span>
+        <span>🔁 <strong>${x.shares!==null&&x.shares!==undefined?Number(x.shares).toLocaleString("en-IN"):"—"}</strong></span>
+        <span>🔖 <strong>${x.saves!==null&&x.saves!==undefined?Number(x.saves).toLocaleString("en-IN"):"—"}</strong></span>
+      </div>
+    </div>`;
+  }).join("");
+}
+async function refreshSocialAnalyticsAdmin(){
+  const listEl = $("saList");
+  const btn = $("saRefreshBtn");
+  const notice = $("saNotice");
+  const sumEl = $("saSummaryGrid");
+  if(listEl) listEl.innerHTML = '<div class="reel-card">Loading Instagram, Facebook &amp; YouTube metrics…</div>';
+  if(btn){ btn.disabled = true; btn.textContent = "Refreshing…"; }
+  if(notice) notice.classList.add("hidden");
+  try{
+    const res = await fetch("/api/admin/social/analytics",{credentials:"include",cache:"no-store",headers:await waAuthHeaders()});
+    const data = await res.json().catch(()=>({}));
+    if(!res.ok||!data.ok) throw new Error(data.error||"Failed to load analytics");
+    saItemsCache = Array.isArray(data.items) ? data.items : [];
+    const s = data.summary || {};
+    if(sumEl){
+      sumEl.innerHTML = [
+        ["Total Posts", s.totalPosts||0],
+        ["Total Views", Number(s.totalViews||0).toLocaleString("en-IN")],
+        ["Total Likes", Number(s.totalLikes||0).toLocaleString("en-IN")],
+        ["Comments", Number(s.totalComments||0).toLocaleString("en-IN")],
+        ["Shares", Number(s.totalShares||0).toLocaleString("en-IN")],
+        ["Saves", Number(s.totalSaves||0).toLocaleString("en-IN")]
+      ].map(([k,v])=>`<div class="reel-card" style="padding:10px 12px"><div style="font-size:11px;color:#64748b">${k}</div><div style="font-size:18px;font-weight:800;color:#0f172a">${v}</div></div>`).join("");
+    }
+    if(Array.isArray(data.notes)&&data.notes.length&&notice){
+      notice.textContent = data.notes.join(" | ");
+      notice.classList.remove("hidden");
+    }
+    renderSocialAnalytics();
+  }catch(e){
+    if(notice){ notice.textContent = e.message||"Failed to load analytics."; notice.classList.remove("hidden"); }
+  }finally{
+    if(btn){ btn.disabled = false; btn.textContent = "🔄 Refresh Analytics"; }
+  }
+}
+if($("saRefreshBtn")) $("saRefreshBtn").onclick = ()=>refreshSocialAnalyticsAdmin();
+document.querySelectorAll(".sa-plat-btn").forEach(b=>b.onclick=()=>{
+  document.querySelectorAll(".sa-plat-btn").forEach(x=>x.classList.remove("active"));
+  b.classList.add("active");
+  saPlatformFilter = b.dataset.plat || "all";
+  renderSocialAnalytics();
+});
+document.querySelectorAll(".sa-sort-btn").forEach(b=>b.onclick=()=>{
+  document.querySelectorAll(".sa-sort-btn").forEach(x=>x.classList.remove("active"));
+  b.classList.add("active");
+  saSortMode = b.dataset.sort || "top";
+  renderSocialAnalytics();
+});
 </script>
 </body>
 </html>
