@@ -20,7 +20,7 @@ export async function GET(req: Request) {
     let syncErrors: string[] = [];
 
     if (forceSync || comments.length === 0) {
-      const synced = await syncMetaSocialComments({ limitPerAccount: 8 });
+      const synced = await syncMetaSocialComments({ limitPerAccount: 25 });
       comments = synced.comments;
       syncErrors = synced.errors;
     }

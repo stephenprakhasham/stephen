@@ -78,10 +78,11 @@ export async function syncMetaSocialComments(opts?: {
     return { ok: false, comments: stored, errors: ["META_SOCIAL_TOKEN not configured"] };
   }
 
-  const limit = Math.min(20, Math.max(3, opts?.limitPerAccount ?? 8));
+  const limit = Math.min(30, Math.max(3, opts?.limitPerAccount ?? 25));
   const igIds = parseConfiguredIds(process.env.IG_USER_ID);
   const fbIds = parseConfiguredIds(process.env.FB_PAGE_ID || process.env.META_FB_PAGE_ID);
   const errors: string[] = [];
+  const liveSynced: SocialCommentRecord[] = [];
 
   for (const igId of igIds) {
     try {
@@ -152,7 +153,7 @@ export async function syncMetaSocialComments(opts?: {
               String(r.username || "").toLowerCase() === profileJson.username.toLowerCase()
           );
           const anyReply = ownReply || (c.replies?.data || [])[0];
-          await saveSocialCommentRecord({
+          const rec: SocialCommentRecord = {
             id: `instagram_${commentId}`,
             platform: "instagram",
             commentId,
@@ -170,7 +171,9 @@ export async function syncMetaSocialComments(opts?: {
             repliedAt: anyReply?.timestamp,
             isLead: detectCommentLeadIntent(text),
             source: "graph_sync",
-          });
+          };
+          liveSynced.push(rec);
+          await saveSocialCommentRecord(rec);
         }
       }
     } catch (err) {
@@ -239,7 +242,7 @@ export async function syncMetaSocialComments(opts?: {
             (r) => String(r.from?.id || "") === fbId
           );
           const anyReply = ownReply || (c.comments?.data || [])[0];
-          await saveSocialCommentRecord({
+          const rec: SocialCommentRecord = {
             id: `facebook_${commentId}`,
             platform: "facebook",
             commentId,
@@ -258,7 +261,9 @@ export async function syncMetaSocialComments(opts?: {
             repliedAt: anyReply?.created_time,
             isLead: detectCommentLeadIntent(text),
             source: "graph_sync",
-          });
+          };
+          liveSynced.push(rec);
+          await saveSocialCommentRecord(rec);
         }
       }
     } catch (err) {
@@ -266,7 +271,16 @@ export async function syncMetaSocialComments(opts?: {
     }
   }
 
-  const comments = await listStoredSocialComments();
+  const stored = await listStoredSocialComments();
+  const byId = new Map<string, SocialCommentRecord>();
+  for (const s of stored) byId.set(s.id, s);
+  for (const l of liveSynced) {
+    const prev = byId.get(l.id);
+    byId.set(l.id, prev ? { ...l, replied: prev.replied || l.replied, replyText: prev.replyText || l.replyText, repliedAt: prev.repliedAt || l.repliedAt } : l);
+  }
+  const comments = Array.from(byId.values()).sort(
+    (a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime()
+  );
   return { ok: true, comments, errors };
 }
 
