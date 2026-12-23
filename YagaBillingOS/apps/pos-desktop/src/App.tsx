@@ -30,6 +30,7 @@ const load = <T,>(key: string, fallback: T): T => { try { return JSON.parse(loca
 const emptyProductDraft = (): ProductDraft => ({ entryLanguage: "ta", name: "", tamilName: "", sku: "", barcode: "", price: "", gst: "0", stock: "", unit: "piece" });
 const suggestTamilName = (value: string) => value.trim()
   .replace(/\bAavin\b/gi, "ஆவின்").replace(/\bBritannia\b/gi, "பிரிட்டானியா")
+  .replace(/\bHamam\b/gi, "ஹமாம்").replace(/\bSoap\b/gi, "சோப்பு")
   .replace(/\bMilk\b/gi, "பால்").replace(/\bBread\b/gi, "பிரெட்")
   .replace(/\bTea Powder\b/gi, "தேயிலைத் தூள்").replace(/\bMobile Charger\b/gi, "மொபைல் சார்ஜர்")
   .replace(/\bRice\b/gi, "அரிசி").replace(/\bSugar\b/gi, "சர்க்கரை").replace(/\bOil\b/gi, "எண்ணெய்");
