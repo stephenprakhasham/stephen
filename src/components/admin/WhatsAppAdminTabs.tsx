@@ -5,9 +5,10 @@ import { WhatsAppInbox } from "@/components/admin/WhatsAppInbox";
 import { ReelsAutoPostPanel } from "@/components/admin/ReelsAutoPostPanel";
 import { WhatsAppBulkBroadcastPanel } from "@/components/admin/WhatsAppBulkBroadcastPanel";
 import { AiBrainAdminPanel } from "@/components/admin/AiBrainAdminPanel";
+import { SocialCommentsPanel } from "@/components/admin/SocialCommentsPanel";
 
 export function WhatsAppAdminTabs() {
-  const [tab, setTab] = useState<"whatsapp" | "ai" | "broadcast" | "reels">("whatsapp");
+  const [tab, setTab] = useState<"whatsapp" | "ai" | "broadcast" | "reels" | "comments">("whatsapp");
 
   return (
     <div style={{ display: "grid", gap: "16px" }}>
@@ -48,6 +49,13 @@ export function WhatsAppAdminTabs() {
         >
           🎬 6:00 AM Reels Auto-Post (IG / FB / WA)
         </button>
+        <button
+          type="button"
+          className={tab === "comments" ? "btn" : "btn outline"}
+          onClick={() => setTab("comments")}
+        >
+          💬 IG &amp; FB Comments
+        </button>
       </div>
 
       {tab === "whatsapp" ? (
@@ -56,8 +64,10 @@ export function WhatsAppAdminTabs() {
         <AiBrainAdminPanel />
       ) : tab === "broadcast" ? (
         <WhatsAppBulkBroadcastPanel />
-      ) : (
+      ) : tab === "reels" ? (
         <ReelsAutoPostPanel />
+      ) : (
+        <SocialCommentsPanel />
       )}
     </div>
   );

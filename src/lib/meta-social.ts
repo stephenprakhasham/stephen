@@ -1,4 +1,5 @@
 import { enqueueLeadForVoiceCall } from "@/lib/voice-sales";
+import { detectCommentLeadIntent, saveSocialCommentRecord } from "@/lib/social-comments";
 
 const GRAPH_VERSION = process.env.WHATSAPP_GRAPH_VERSION || "v21.0";
 const SITE_ORIGIN = process.env.NEXT_PUBLIC_SITE_URL || "https://yagagroup.vercel.app";
@@ -592,31 +593,63 @@ export async function handleMetaSocialWebhookPayload(
       if (field === "comments" && (obj === "instagram" || !obj)) {
         const commentId = String(val.id || "").trim();
         const text = String(val.text || "").trim();
-        const fromId = String((val.from as { id?: string } | undefined)?.id || "").trim();
+        const fromObj = (val.from as { id?: string; username?: string } | undefined) || {};
+        const fromId = String(fromObj.id || "").trim();
         if (!commentId || !text || (fromId && ownIgIds.includes(fromId))) continue;
-        commentResults.push(
-          await replyToMetaSocialComment({
+        const replyRes = await replyToMetaSocialComment({
+          platform: "instagram",
+          commentId,
+          commentText: text,
+          accountId: entryId || undefined,
+          dryRun,
+        });
+        commentResults.push(replyRes);
+        if (!dryRun) {
+          await saveSocialCommentRecord({
+            id: `instagram_${commentId}`,
             platform: "instagram",
             commentId,
-            commentText: text,
-            accountId: entryId || undefined,
-            dryRun,
-          })
-        );
+            accountId: entryId || ownIgIds[0] || "",
+            postId: String((val.media as { id?: string } | undefined)?.id || ""),
+            authorName: fromObj.username ? `@${fromObj.username}` : "Instagram User",
+            authorId: fromId || undefined,
+            text,
+            createdAt: new Date().toISOString(),
+            replied: Boolean(replyRes.replied),
+            isLead: detectCommentLeadIntent(text),
+            source: "webhook",
+          }).catch(() => false);
+        }
       } else if (field === "feed" && String(val.item || "") === "comment" && String(val.verb || "") === "add") {
         const commentId = String(val.comment_id || "").trim();
         const text = String(val.message || "").trim();
-        const fromId = String((val.from as { id?: string } | undefined)?.id || "").trim();
+        const fromObj = (val.from as { id?: string; name?: string } | undefined) || {};
+        const fromId = String(fromObj.id || "").trim();
         if (!commentId || !text || (fromId && ownPageIds.includes(fromId))) continue;
-        commentResults.push(
-          await replyToMetaSocialComment({
+        const replyRes = await replyToMetaSocialComment({
+          platform: "facebook",
+          commentId,
+          commentText: text,
+          accountId: entryId || undefined,
+          dryRun,
+        });
+        commentResults.push(replyRes);
+        if (!dryRun) {
+          await saveSocialCommentRecord({
+            id: `facebook_${commentId}`,
             platform: "facebook",
             commentId,
-            commentText: text,
-            accountId: entryId || undefined,
-            dryRun,
-          })
-        );
+            accountId: entryId || ownPageIds[0] || "",
+            postId: String(val.post_id || ""),
+            authorName: fromObj.name || "Facebook User",
+            authorId: fromId || undefined,
+            text,
+            createdAt: new Date().toISOString(),
+            replied: Boolean(replyRes.replied),
+            isLead: detectCommentLeadIntent(text),
+            source: "webhook",
+          }).catch(() => false);
+        }
       } else if (field === "leadgen") {
         const leadgenId = String(val.leadgen_id || "").trim();
         const adId = typeof val.ad_id === "string" ? val.ad_id : undefined;
