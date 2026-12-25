@@ -15,10 +15,13 @@ export interface MetaAdsCampaignSummary {
   spendInr: number;
   impressions: number;
   reach: number;
+  frequency: number;
+  cpmInr: number;
   clicks: number;
   ctr: number;
   chats: number;
   costPerChatInr: number | null;
+  diagnosticVerdict: string;
 }
 
 export interface MetaAdsPlacementRow {
@@ -46,6 +49,7 @@ export interface MetaAdsDashboardData {
   campaigns: MetaAdsCampaignSummary[];
   placements: MetaAdsPlacementRow[];
   guardrailAlerts: string[];
+  weeklyReportText?: string;
 }
 
 function getAdsConfig(): { token: string; actId: string } {
@@ -142,7 +146,7 @@ export async function getMetaAdsDashboard(): Promise<MetaAdsDashboardData> {
       fetch(
         `https://graph.facebook.com/${GRAPH_VERSION}/${encodeURIComponent(
           actId
-        )}/insights?level=campaign&date_preset=last_7d&fields=campaign_id,spend,impressions,reach,clicks,ctr,actions&limit=50&access_token=${encodeURIComponent(
+        )}/insights?level=campaign&date_preset=last_7d&fields=campaign_id,spend,impressions,reach,frequency,clicks,ctr,actions&limit=50&access_token=${encodeURIComponent(
           token
         )}`,
         { cache: "no-store" }
@@ -173,6 +177,7 @@ export async function getMetaAdsDashboard(): Promise<MetaAdsDashboardData> {
         spend?: string;
         impressions?: string;
         reach?: string;
+        frequency?: string;
         clicks?: string;
         ctr?: string;
         actions?: Array<{ action_type?: string; value?: string }>;
@@ -196,7 +201,22 @@ export async function getMetaAdsDashboard(): Promise<MetaAdsDashboardData> {
     const campaigns: MetaAdsCampaignSummary[] = (campJson.data || []).map((c) => {
       const ins = insByCamp.get(c.id);
       const spendInr = Number(ins?.spend || 0);
+      const impressions = Number(ins?.impressions || 0);
+      const reach = Number(ins?.reach || 0);
+      const frequency = Number(ins?.frequency || (reach > 0 ? impressions / reach : 0));
+      const cpmInr = impressions > 0 ? (spendInr / impressions) * 1000 : 0;
+      const ctr = Number(ins?.ctr || 0);
       const chats = extractChatCount(ins?.actions);
+      const costPerChatInr = chats > 0 ? spendInr / chats : null;
+
+      let diagnosticVerdict = "⚡ Learning / Monitoring";
+      if (spendInr <= 0) diagnosticVerdict = "⏸ No Spend (7d)";
+      else if (frequency >= 2.5) diagnosticVerdict = "⚠️ Ad Fatigue (Freq ≥ 2.5)";
+      else if (cpmInr > 350) diagnosticVerdict = "⚠️ High CPM (> ₹350)";
+      else if (ctr < 1.0 && impressions >= 200) diagnosticVerdict = "⚠️ Weak Hook (CTR < 1%)";
+      else if (spendInr >= 80 && chats === 0) diagnosticVerdict = "⚠️ 0 Leads (Check Offer)";
+      else if ((costPerChatInr !== null && costPerChatInr <= 35) || ctr >= 2.0) diagnosticVerdict = "✅ Winning Ad";
+
       return {
         id: c.id,
         name: c.name,
@@ -205,12 +225,15 @@ export async function getMetaAdsDashboard(): Promise<MetaAdsDashboardData> {
         objective: c.objective,
         dailyBudgetInr: c.daily_budget ? Number(c.daily_budget) / 100 : null,
         spendInr,
-        impressions: Number(ins?.impressions || 0),
-        reach: Number(ins?.reach || 0),
+        impressions,
+        reach,
+        frequency,
+        cpmInr,
         clicks: Number(ins?.clicks || 0),
-        ctr: Number(ins?.ctr || 0),
+        ctr,
         chats,
-        costPerChatInr: chats > 0 ? spendInr / chats : null,
+        costPerChatInr,
+        diagnosticVerdict,
       };
     });
 
@@ -275,6 +298,20 @@ export async function getMetaAdsDashboard(): Promise<MetaAdsDashboardData> {
       }
     }
 
+    const total7dSpend = campaigns.reduce((s, c) => s + c.spendInr, 0);
+    const total7dImpr = campaigns.reduce((s, c) => s + c.impressions, 0);
+    const total7dReach = campaigns.reduce((s, c) => s + c.reach, 0);
+    const total7dChats = campaigns.reduce((s, c) => s + c.chats, 0);
+    const topCamp = [...campaigns].sort((a, b) => b.chats - a.chats || b.impressions - a.impressions)[0];
+    const weeklyReportText = [
+      `📊 *Weekly Meta Ads Report — ${accJson.name || "Yaga Traders"}*`,
+      `• 7-Day Spend: ₹${total7dSpend.toFixed(2)}`,
+      `• Views / Impressions: ${total7dImpr.toLocaleString("en-IN")} (Reach: ${total7dReach.toLocaleString("en-IN")})`,
+      `• WhatsApp Leads / Chats: ${total7dChats}${total7dChats > 0 ? ` (₹${(total7dSpend / total7dChats).toFixed(2)}/lead)` : ""}`,
+      ...(topCamp ? [`• Top Campaign: ${topCamp.name} (${topCamp.chats} leads, ${topCamp.impressions} impr)`] : []),
+      ...(guardrailAlerts.length ? [`• Optimization Notes: ${guardrailAlerts[0]}`] : ["• Status: Safe Feed + Reels placements active"]),
+    ].join("\n");
+
     return {
       ok: true,
       account: {
@@ -288,6 +325,7 @@ export async function getMetaAdsDashboard(): Promise<MetaAdsDashboardData> {
       campaigns,
       placements,
       guardrailAlerts,
+      weeklyReportText,
     };
   } catch (err) {
     return {
@@ -336,6 +374,7 @@ export async function toggleMetaCampaignStatus(input: {
 
 export async function launchSafeMetaAdPreset(input: {
   preset: "product_boost" | "b2b_yagadiginexus";
+  objectiveMode?: "leads" | "views";
   campaignName: string;
   dailyBudgetInr: number;
   pageId: string;
@@ -368,12 +407,13 @@ export async function launchSafeMetaAdPreset(input: {
     .filter((u) => /^https?:\/\//i.test(u))
     .slice(0, 10);
 
+  const isViewsMode = input.objectiveMode === "views";
   const isVideo = Boolean(cleanVideoUrl);
   const isCarousel = !isVideo && urls.length >= 2;
   const budgetPaise = Math.max(10000, Math.round(input.dailyBudgetInr * 100));
   const targetStatus = input.activateImmediately ? "ACTIVE" : "PAUSED";
 
-  // 1. Create Campaign (Outcome: Engagement / Messaging)
+  // 1. Create Campaign (Outcome: Engagement/Leads OR Awareness/Views)
   const campRes = await fetch(
     `https://graph.facebook.com/${GRAPH_VERSION}/${encodeURIComponent(
       actId
@@ -382,7 +422,7 @@ export async function launchSafeMetaAdPreset(input: {
       method: "POST",
       body: new URLSearchParams({
         name: input.campaignName.slice(0, 120),
-        objective: "OUTCOME_ENGAGEMENT",
+        objective: isViewsMode ? "OUTCOME_AWARENESS" : "OUTCOME_ENGAGEMENT",
         status: targetStatus,
         special_ad_categories: "[]",
         access_token: token,
@@ -413,24 +453,28 @@ export async function launchSafeMetaAdPreset(input: {
     targeting.genders = [1]; // Male (100% of prior chats came from Male 23-48)
   }
 
+  const adSetParams = new URLSearchParams({
+    name: `${input.campaignName.slice(0, 72)} - ${isViewsMode ? "Views" : "Leads"}`,
+    campaign_id: campData.id,
+    daily_budget: String(budgetPaise),
+    billing_event: "IMPRESSIONS",
+    optimization_goal: isViewsMode ? (isVideo ? "THRUPLAY" : "REACH") : "CONVERSATIONS",
+    promoted_object: JSON.stringify({ page_id: input.pageId }),
+    targeting: JSON.stringify(targeting),
+    status: targetStatus,
+    access_token: token,
+  });
+  if (!isViewsMode) {
+    adSetParams.set("destination_type", "WHATSAPP");
+  }
+
   const adSetRes = await fetch(
     `https://graph.facebook.com/${GRAPH_VERSION}/${encodeURIComponent(
       actId
     )}/adsets`,
     {
       method: "POST",
-      body: new URLSearchParams({
-        name: `${input.campaignName.slice(0, 75)} - ${isCarousel ? "Carousel" : "Feed+Reels"}`,
-        campaign_id: campData.id,
-        daily_budget: String(budgetPaise),
-        billing_event: "IMPRESSIONS",
-        optimization_goal: "CONVERSATIONS",
-        destination_type: "WHATSAPP",
-        promoted_object: JSON.stringify({ page_id: input.pageId }),
-        targeting: JSON.stringify(targeting),
-        status: targetStatus,
-        access_token: token,
-      }),
+      body: adSetParams,
     }
   );
   const adSetData = (await adSetRes.json().catch(() => ({}))) as {

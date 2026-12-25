@@ -2508,6 +2508,7 @@ if (window.self === window.top) {
             <p>Live spend, placement waste guardrails, and safe Feed + Reels WhatsApp campaign launcher (Audience Network permanently OFF).</p>
           </div>
           <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">
+            <button type="button" id="maCopyReportBtn" class="btn-secondary" style="padding:8px 12px;font-size:12px">📋 Copy Weekly Report</button>
             <button type="button" id="maGuardrailBtn" class="btn-secondary" style="padding:8px 12px;font-size:12px">📲 Send WhatsApp Alert</button>
             <button type="button" id="maRefreshBtn" class="btn" style="padding:8px 14px;font-size:12px">🔄 Refresh Live Ads</button>
           </div>
@@ -2519,6 +2520,10 @@ if (window.self === window.top) {
         <div id="maCampaigns" style="display:grid;gap:8px;margin-bottom:14px"></div>
         <div class="reel-card" style="display:grid;gap:10px">
           <strong style="font-size:15px">🚀 Launch Safe Feed + Reels WhatsApp Campaign</strong>
+          <div style="display:flex;gap:8px;flex-wrap:wrap">
+            <button type="button" class="btn-secondary ma-obj-btn active" data-obj="leads" style="padding:6px 12px;font-size:12px">💬 Objective: WhatsApp Leads</button>
+            <button type="button" class="btn-secondary ma-obj-btn" data-obj="views" style="padding:6px 12px;font-size:12px">👁️ Objective: Reel Views (ThruPlay)</button>
+          </div>
           <div style="display:flex;gap:8px;flex-wrap:wrap">
             <button type="button" class="btn-secondary ma-preset-btn active" data-preset="product_boost" style="padding:6px 12px;font-size:12px">🛍️ Product / Wholesale Boost</button>
             <button type="button" class="btn-secondary ma-preset-btn" data-preset="b2b_yagadiginexus" style="padding:6px 12px;font-size:12px">🤖 YagaDigiNexus B2B (Men 23–48)</button>
@@ -7897,6 +7902,8 @@ document.querySelectorAll(".sa-plat-btn").forEach(b=>b.onclick=()=>{
 
 // Meta Ads Control & Safe 1-Click Launcher
 let maSelectedPreset = "product_boost";
+let maObjectiveMode = "leads";
+let maWeeklyReport = "";
 let maCatalogData = { products: [], reels: [] };
 let maPickedProductIds = [];
 function updateMaPreview(){
@@ -7919,6 +7926,11 @@ function updateMaPreview(){
 }
 ["maText","maHeadline","maImgUrl","maVideoUrl"].forEach(id=>{
   if($(id)) $(id).addEventListener("input", updateMaPreview);
+});
+document.querySelectorAll(".ma-obj-btn").forEach(b=>b.onclick=()=>{
+  document.querySelectorAll(".ma-obj-btn").forEach(x=>x.classList.remove("active"));
+  b.classList.add("active");
+  maObjectiveMode = b.dataset.obj || "leads";
 });
 document.querySelectorAll(".ma-preset-btn").forEach(b=>b.onclick=()=>{
   document.querySelectorAll(".ma-preset-btn").forEach(x=>x.classList.remove("active"));
@@ -7967,7 +7979,8 @@ async function refreshMetaAdsAdmin(){
             if($("maCardHeadlines")) $("maCardHeadlines").value = chosen.map(x=>x.price?`${x.title} - ₹${x.price}`:x.title).join("\n");
             if(chosen.length&&$("maVideoUrl")) $("maVideoUrl").value = "";
             ppEl.querySelectorAll(".ma-prod-pick").forEach(b=>b.classList.toggle("active", maPickedProductIds.includes(b.dataset.id)));
-            updateMaPreview();
+            maWeeklyReport = d.weeklyReportText || "";
+    updateMaPreview();
           };
         });
       }
@@ -7980,11 +7993,13 @@ async function refreshMetaAdsAdmin(){
             if(rb.dataset.thumb&&$("maImgUrl")) $("maImgUrl").value = rb.dataset.thumb;
             if($("maCampName")) $("maCampName").value = `YAGA Reel: ${(rb.dataset.title||"").slice(0,40)}`;
             maPickedProductIds = [];
-            updateMaPreview();
+            maWeeklyReport = d.weeklyReportText || "";
+    updateMaPreview();
           };
         });
       }
     }
+    maWeeklyReport = d.weeklyReportText || "";
     updateMaPreview();
     if(sumEl&&d.account){
       const rem = d.account.remainingLimitInr;
@@ -7998,7 +8013,12 @@ async function refreshMetaAdsAdmin(){
       plEl.innerHTML = (d.placements||[]).length ? `<strong style="font-size:13px">Placement Breakdown (Last 7 Days)</strong>`+(d.placements||[]).map(p=>`<div class="reel-card" style="padding:8px 10px;display:flex;justify-content:space-between;gap:8px;font-size:12px;background:${p.isWasteful?"#fef2f2":"#f8fafc"};color:${p.isWasteful?"#991b1b":"#0f172a"}"><span><strong>${esc(p.platform)}</strong> · ${esc(p.position)} ${p.isWasteful?"⚠️ Wasteful":""}</span><span>₹${Number(p.spendInr||0).toFixed(2)} · ${p.impressions} impr · ${p.clicks} clicks · <strong>${p.chats} chats</strong></span></div>`).join("") : "";
     }
     if(campEl){
-      campEl.innerHTML = (d.campaigns||[]).length ? `<strong style="font-size:13px">Campaigns (Last 7 Days)</strong>`+(d.campaigns||[]).slice(0,10).map(c=>`<div class="reel-card" style="padding:8px 10px;display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;font-size:12px"><div><strong>${esc(c.name)}</strong> (${esc(c.effectiveStatus)})<div style="color:#64748b">Spend: ₹${Number(c.spendInr||0).toFixed(2)} · Impr: ${c.impressions} · Clicks: ${c.clicks} · Chats: ${c.chats}</div></div><button type="button" class="btn-secondary ma-toggle-btn" data-id="${esc(c.id)}" data-next="${c.status==="ACTIVE"?"PAUSED":"ACTIVE"}" style="padding:5px 10px;font-size:11px">${c.status==="ACTIVE"?"⏸ Pause":"▶ Resume"}</button></div>`).join("") : "";
+      campEl.innerHTML = (d.campaigns||[]).length ? `<strong style="font-size:13px">Campaigns (Last 7 Days — Auto-Diagnostics)</strong>`+(d.campaigns||[]).slice(0,10).map(c=>{
+        const v = c.diagnosticVerdict || "";
+        const vBg = v.startsWith("✅") ? "#dcfce7" : (v.startsWith("⚠️") ? "#fef2f2" : "#f1f5f9");
+        const vCol = v.startsWith("✅") ? "#166534" : (v.startsWith("⚠️") ? "#991b1b" : "#334155");
+        return `<div class="reel-card" style="padding:8px 10px;display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;font-size:12px"><div><strong>${esc(c.name)}</strong> (${esc(c.effectiveStatus)}) <span style="padding:2px 7px;border-radius:999px;font-size:11px;font-weight:700;background:${vBg};color:${vCol}">${esc(v)}</span><div style="color:#64748b;margin-top:3px">Spend: ₹${Number(c.spendInr||0).toFixed(2)} · Impr: ${c.impressions} · CPM: ₹${Number(c.cpmInr||0).toFixed(0)} · CTR: ${Number(c.ctr||0).toFixed(2)}% · Freq: ${Number(c.frequency||0).toFixed(2)} · Chats: ${c.chats}</div></div><button type="button" class="btn-secondary ma-toggle-btn" data-id="${esc(c.id)}" data-next="${c.status==="ACTIVE"?"PAUSED":"ACTIVE"}" style="padding:5px 10px;font-size:11px">${c.status==="ACTIVE"?"⏸ Pause":"▶ Resume"}</button></div>`;
+      }).join("") : "";
       campEl.querySelectorAll(".ma-toggle-btn").forEach(tb=>{
         tb.onclick = async ()=>{
           tb.disabled=true;
@@ -8015,6 +8035,13 @@ async function refreshMetaAdsAdmin(){
   }
 }
 if($("maRefreshBtn")) $("maRefreshBtn").onclick = ()=>refreshMetaAdsAdmin();
+if($("maCopyReportBtn")) $("maCopyReportBtn").onclick = ()=>{
+  if(maWeeklyReport && navigator.clipboard){
+    navigator.clipboard.writeText(maWeeklyReport);
+    const notice=$("maNotice");
+    if(notice){ notice.textContent="📋 Weekly Client Report copied to clipboard!"; notice.style.background="#ecfdf5"; notice.style.color="#065f46"; notice.classList.remove("hidden"); }
+  }
+};
 if($("maGuardrailBtn")) $("maGuardrailBtn").onclick = async ()=>{
   const notice=$("maNotice");
   try{
@@ -8039,6 +8066,7 @@ if($("maLaunchBtn")){
       const form = new FormData();
       form.append("action","launch_preset");
       form.append("preset",maSelectedPreset);
+      form.append("objectiveMode",maObjectiveMode);
       form.append("campaignName",$("maCampName")?.value||"YAGA Safe Campaign");
       form.append("dailyBudgetInr",String(Number($("maBudget")?.value||250)));
       form.append("headline",$("maHeadline")?.value||"");

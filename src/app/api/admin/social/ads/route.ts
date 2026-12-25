@@ -54,6 +54,8 @@ export async function POST(req: Request) {
         String(form.get("preset") || "") === "b2b_yagadiginexus"
           ? "b2b_yagadiginexus"
           : "product_boost";
+      const objectiveMode =
+        String(form.get("objectiveMode") || "") === "views" ? "views" : "leads";
       const campaignName = String(form.get("campaignName") || "").trim();
       const primaryText = String(form.get("primaryText") || "").trim();
       const headline = String(form.get("headline") || "WhatsApp Order / Book Demo").trim();
@@ -101,6 +103,7 @@ export async function POST(req: Request) {
 
       const res = await launchSafeMetaAdPreset({
         preset,
+        objectiveMode,
         campaignName,
         dailyBudgetInr,
         pageId: String(form.get("pageId") || "").trim() || defaultPageId,

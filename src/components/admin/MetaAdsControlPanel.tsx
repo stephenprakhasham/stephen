@@ -12,10 +12,13 @@ interface CampaignSummary {
   spendInr: number;
   impressions: number;
   reach: number;
+  frequency: number;
+  cpmInr: number;
   clicks: number;
   ctr: number;
   chats: number;
   costPerChatInr: number | null;
+  diagnosticVerdict: string;
 }
 
 interface PlacementRow {
@@ -59,6 +62,7 @@ interface AdsDashboardData {
   campaigns: CampaignSummary[];
   placements: PlacementRow[];
   guardrailAlerts: string[];
+  weeklyReportText?: string;
   catalog?: {
     products: CatalogProduct[];
     reels: CatalogReel[];
@@ -70,6 +74,7 @@ export function MetaAdsControlPanel() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [preset, setPreset] = useState<"product_boost" | "b2b_yagadiginexus">("product_boost");
+  const [objectiveMode, setObjectiveMode] = useState<"leads" | "views">("leads");
   const [campaignName, setCampaignName] = useState("YAGA Safe Feed+Reels Offer");
   const [dailyBudgetInr, setDailyBudgetInr] = useState(250);
   const [headline, setHeadline] = useState("Order on WhatsApp +91 97876 08569");
@@ -193,6 +198,7 @@ export function MetaAdsControlPanel() {
       const form = new FormData();
       form.append("action", "launch_preset");
       form.append("preset", preset);
+      form.append("objectiveMode", objectiveMode);
       form.append("campaignName", campaignName);
       form.append("dailyBudgetInr", String(dailyBudgetInr));
       form.append("headline", headline);
@@ -263,6 +269,18 @@ export function MetaAdsControlPanel() {
           </p>
         </div>
         <div style={{ display: "flex", gap: "8px", flexWrap: "wrap" }}>
+          <button
+            type="button"
+            className="btn outline"
+            onClick={() => {
+              if (data?.weeklyReportText && navigator.clipboard) {
+                navigator.clipboard.writeText(data.weeklyReportText);
+                setGuardrailMsg("📋 Weekly Client Report copied to clipboard!");
+              }
+            }}
+          >
+            📋 Copy Weekly Client Report
+          </button>
           <button type="button" className="btn outline" onClick={() => handleRunGuardrail(false)}>
             📲 Send WhatsApp Alert
           </button>
@@ -373,9 +391,29 @@ export function MetaAdsControlPanel() {
             >
               <div>
                 <strong>{c.name}</strong>{" "}
-                <span style={{ opacity: 0.7 }}>({c.effectiveStatus})</span>
-                <div style={{ opacity: 0.78 }}>
-                  Spend: ₹{c.spendInr.toFixed(2)} · Impr: {c.impressions} · Clicks: {c.clicks} · Chats: {c.chats}
+                <span style={{ opacity: 0.7 }}>({c.effectiveStatus})</span>{" "}
+                <span
+                  style={{
+                    padding: "2px 7px",
+                    borderRadius: "999px",
+                    fontSize: "11px",
+                    fontWeight: 700,
+                    background: c.diagnosticVerdict.startsWith("✅")
+                      ? "#dcfce7"
+                      : c.diagnosticVerdict.startsWith("⚠️")
+                      ? "#fef2f2"
+                      : "#f1f5f9",
+                    color: c.diagnosticVerdict.startsWith("✅")
+                      ? "#166534"
+                      : c.diagnosticVerdict.startsWith("⚠️")
+                      ? "#991b1b"
+                      : "#334155",
+                  }}
+                >
+                  {c.diagnosticVerdict}
+                </span>
+                <div style={{ opacity: 0.78, marginTop: "3px" }}>
+                  Spend: ₹{c.spendInr.toFixed(2)} · Impr: {c.impressions} · CPM: ₹{c.cpmInr.toFixed(0)} · CTR: {c.ctr.toFixed(2)}% · Freq: {c.frequency.toFixed(2)} · Chats: {c.chats}
                 </div>
               </div>
               <button
@@ -394,6 +432,14 @@ export function MetaAdsControlPanel() {
       <div style={{ display: "grid", gridTemplateColumns: "minmax(300px, 1.4fr) minmax(260px, 340px)", gap: "16px", alignItems: "start" }}>
         <form onSubmit={handleLaunch} className="card" style={{ padding: "16px", display: "grid", gap: "12px" }}>
           <h3 style={{ margin: 0, fontSize: "16px" }}>🚀 Launch Safe Feed + Reels WhatsApp Campaign</h3>
+          <div style={{ display: "flex", gap: "8px", flexWrap: "wrap" }}>
+            <button type="button" className={objectiveMode === "leads" ? "btn" : "btn outline"} onClick={() => setObjectiveMode("leads")}>
+              💬 Objective: WhatsApp Leads
+            </button>
+            <button type="button" className={objectiveMode === "views" ? "btn" : "btn outline"} onClick={() => setObjectiveMode("views")}>
+              👁️ Objective: Reel Views (ThruPlay)
+            </button>
+          </div>
           <div style={{ display: "flex", gap: "8px", flexWrap: "wrap" }}>
             <button type="button" className={preset === "product_boost" ? "btn" : "btn outline"} onClick={() => applyPreset("product_boost")}>
               🛍️ Product / Wholesale Boost
