@@ -57,6 +57,8 @@ export function MetaAdsControlPanel() {
     "🔥 YAGA'S MART சிறப்பு சலுகை! 🎉\nBest Price · Direct Wholesale & Retail · 100% Cash on Delivery!\n📲 WhatsApp-ல் ஆர்டர் செய்யுங்கள்: +91 97876 08569"
   );
   const [imageUrl, setImageUrl] = useState("");
+  const [adFiles, setAdFiles] = useState<File[]>([]);
+  const [cardHeadlines, setCardHeadlines] = useState("");
   const [activateImmediately, setActivateImmediately] = useState(false);
   const [launching, setLaunching] = useState(false);
   const [launchMsg, setLaunchMsg] = useState("");
@@ -119,25 +121,29 @@ export function MetaAdsControlPanel() {
     setLaunchMsg("");
     setError("");
     try {
+      const form = new FormData();
+      form.append("action", "launch_preset");
+      form.append("preset", preset);
+      form.append("campaignName", campaignName);
+      form.append("dailyBudgetInr", String(dailyBudgetInr));
+      form.append("headline", headline);
+      form.append("primaryText", primaryText);
+      form.append("imageUrls", imageUrl);
+      form.append("cardHeadlines", cardHeadlines);
+      form.append("activateImmediately", String(activateImmediately));
+      for (const f of adFiles.slice(0, 10)) {
+        form.append("files", f);
+      }
       const res = await fetch("/api/admin/social/ads", {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          action: "launch_preset",
-          preset,
-          campaignName,
-          dailyBudgetInr,
-          headline,
-          primaryText,
-          imageUrl,
-          activateImmediately,
-        }),
+        body: form,
       });
       const json = await res.json();
       if (!res.ok || !json.ok) throw new Error(json.error || "Launch failed");
       setLaunchMsg(
-        `✅ Safe Campaign Created (${activateImmediately ? "ACTIVE" : "PAUSED"}): ${json.campaignId} (Audience Network & WA Status blocked!)`
+        `✅ Safe ${json.format === "carousel" ? "Static Photo Carousel" : "Single Image"} Campaign Created (${activateImmediately ? "ACTIVE" : "PAUSED"}): ${json.campaignId}`
       );
+      setAdFiles([]);
       await load();
     } catch (e) {
       setError(e instanceof Error ? e.message : "Launch failed");
@@ -321,11 +327,34 @@ export function MetaAdsControlPanel() {
           placeholder="Tamil + English Primary Text"
           style={{ padding: "8px 10px", borderRadius: "8px", border: "1px solid var(--line, #d1d5db)" }}
         />
-        <input
-          type="url"
+        <div style={{ display: "grid", gap: "6px" }}>
+          <label style={{ fontSize: "12px", fontWeight: 600 }}>
+            Upload 1 Image (Single Ad) or 2–10 Images (Auto Static Photo Carousel)
+          </label>
+          <input
+            type="file"
+            accept="image/*"
+            multiple
+            onChange={(e) => setAdFiles(Array.from(e.target.files || []).slice(0, 10))}
+          />
+          {adFiles.length > 0 ? (
+            <div style={{ fontSize: "12px", opacity: 0.8 }}>
+              Selected {adFiles.length} image(s) → {adFiles.length >= 2 ? "Static Photo Carousel" : "Single Image"}
+            </div>
+          ) : null}
+        </div>
+        <textarea
+          rows={2}
           value={imageUrl}
           onChange={(e) => setImageUrl(e.target.value)}
-          placeholder="Image URL (optional, e.g. Cloudinary poster URL)"
+          placeholder="Or paste 1–10 Image URLs (one per line)"
+          style={{ padding: "8px 10px", borderRadius: "8px", border: "1px solid var(--line, #d1d5db)" }}
+        />
+        <textarea
+          rows={2}
+          value={cardHeadlines}
+          onChange={(e) => setCardHeadlines(e.target.value)}
+          placeholder="Optional Carousel Card Headlines (one per line, e.g. RC Car Offer / Helicopter Offer)"
           style={{ padding: "8px 10px", borderRadius: "8px", border: "1px solid var(--line, #d1d5db)" }}
         />
         <label style={{ display: "flex", alignItems: "center", gap: "8px", fontSize: "13px" }}>

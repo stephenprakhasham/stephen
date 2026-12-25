@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { AuthError } from "@/lib/admin-auth";
+import { uploadImageToCloudinary } from "@/lib/cloudinary";
 import {
   getMetaAdsDashboard,
   launchSafeMetaAdPreset,
@@ -32,6 +33,84 @@ export async function GET(req: Request) {
 export async function POST(req: Request) {
   try {
     await requireWhatsAppAdmin(req);
+    const contentType = (req.headers.get("content-type") || "").toLowerCase();
+    const defaultPageId =
+      String(process.env.FB_PAGE_ID || "")
+        .split(/[\s,]+/)
+        .find(Boolean) || "261508700372761";
+
+    if (contentType.includes("multipart/form-data")) {
+      const form = await req.formData();
+      const action = String(form.get("action") || "launch_preset");
+      if (action !== "launch_preset") {
+        return NextResponse.json({ ok: false, error: "Unsupported multipart action" }, { status: 400 });
+      }
+      const preset =
+        String(form.get("preset") || "") === "b2b_yagadiginexus"
+          ? "b2b_yagadiginexus"
+          : "product_boost";
+      const campaignName = String(form.get("campaignName") || "").trim();
+      const primaryText = String(form.get("primaryText") || "").trim();
+      const headline = String(form.get("headline") || "WhatsApp Order / Book Demo").trim();
+      const dailyBudgetInr = Number(form.get("dailyBudgetInr") || 250);
+      const activateImmediately = String(form.get("activateImmediately")) === "true";
+
+      if (!campaignName || !primaryText) {
+        return NextResponse.json(
+          { ok: false, error: "campaignName and primaryText are required" },
+          { status: 400 }
+        );
+      }
+
+      const imageUrls: string[] = [];
+      const rawUrls = String(form.get("imageUrls") || "")
+        .split(/[\n,]+/)
+        .map((s) => s.trim())
+        .filter((s) => /^https?:\/\//i.test(s));
+      imageUrls.push(...rawUrls);
+
+      const files = form.getAll("files");
+      for (let i = 0; i < files.length && imageUrls.length < 10; i++) {
+        const f = files[i];
+        if (f && typeof f === "object" && "arrayBuffer" in f && f.size > 0) {
+          const buf = Buffer.from(await f.arrayBuffer());
+          const mime = f.type || "image/jpeg";
+          const dataUri = `data:${mime};base64,${buf.toString("base64")}`;
+          const up = await uploadImageToCloudinary(dataUri, `ad_${Date.now()}_${i}`, {
+            folder: "yaga-ads-creatives",
+          });
+          if (!up.ok || !up.secureUrl || up.secureUrl.startsWith("data:")) {
+            return NextResponse.json(
+              { ok: false, error: up.reason || "Cloudinary image upload failed" },
+              { status: 500 }
+            );
+          }
+          imageUrls.push(up.secureUrl);
+        }
+      }
+
+      const cardHeadlines = String(form.get("cardHeadlines") || "")
+        .split(/\r?\n/)
+        .map((s) => s.trim())
+        .filter(Boolean);
+
+      const res = await launchSafeMetaAdPreset({
+        preset,
+        campaignName,
+        dailyBudgetInr,
+        pageId: String(form.get("pageId") || "").trim() || defaultPageId,
+        primaryText,
+        headline,
+        imageUrls,
+        cardHeadlines,
+        activateImmediately,
+      });
+      if (!res.ok) {
+        return NextResponse.json({ ...res, ok: false, error: res.error }, { status: 502 });
+      }
+      return NextResponse.json(res);
+    }
+
     const body = (await req.json().catch(() => ({}))) as {
       action?: "toggle" | "launch_preset";
       campaignId?: string;
@@ -43,6 +122,8 @@ export async function POST(req: Request) {
       primaryText?: string;
       headline?: string;
       imageUrl?: string;
+      imageUrls?: string[];
+      cardHeadlines?: string[];
       activateImmediately?: boolean;
     };
 
@@ -73,10 +154,6 @@ export async function POST(req: Request) {
           { status: 400 }
         );
       }
-      const defaultPageId =
-        String(process.env.FB_PAGE_ID || "")
-          .split(/[\s,]+/)
-          .find(Boolean) || "261508700372761";
       const res = await launchSafeMetaAdPreset({
         preset: body.preset === "b2b_yagadiginexus" ? "b2b_yagadiginexus" : "product_boost",
         campaignName: body.campaignName.trim(),
@@ -85,6 +162,8 @@ export async function POST(req: Request) {
         primaryText: body.primaryText.trim(),
         headline: body.headline?.trim() || "WhatsApp Order / Book Demo",
         imageUrl: body.imageUrl?.trim() || undefined,
+        imageUrls: Array.isArray(body.imageUrls) ? body.imageUrls : undefined,
+        cardHeadlines: Array.isArray(body.cardHeadlines) ? body.cardHeadlines : undefined,
         activateImmediately: Boolean(body.activateImmediately),
       });
       if (!res.ok) {

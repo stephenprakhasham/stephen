@@ -338,17 +338,29 @@ export async function launchSafeMetaAdPreset(input: {
   primaryText: string;
   headline: string;
   imageUrl?: string;
+  imageUrls?: string[];
+  cardHeadlines?: string[];
   activateImmediately?: boolean;
 }): Promise<{
   ok: boolean;
   campaignId?: string;
   adSetId?: string;
   adId?: string;
+  format?: "carousel" | "single_image";
   error?: string;
 }> {
   const { token, actId } = getAdsConfig();
   if (!token) return { ok: false, error: "META_ADS_TOKEN not configured" };
 
+  const urls = [
+    ...(Array.isArray(input.imageUrls) ? input.imageUrls : []),
+    ...(input.imageUrl ? [input.imageUrl] : []),
+  ]
+    .map((u) => u.trim())
+    .filter((u) => /^https?:\/\//i.test(u))
+    .slice(0, 10);
+
+  const isCarousel = urls.length >= 2;
   const budgetPaise = Math.max(10000, Math.round(input.dailyBudgetInr * 100));
   const targetStatus = input.activateImmediately ? "ACTIVE" : "PAUSED";
 
@@ -386,7 +398,7 @@ export async function launchSafeMetaAdPreset(input: {
     age_max: input.preset === "b2b_yagadiginexus" ? 48 : 55,
     publisher_platforms: ["facebook", "instagram"],
     facebook_positions: ["feed"],
-    instagram_positions: ["stream", "reels"],
+    instagram_positions: isCarousel ? ["stream"] : ["stream", "reels"],
   };
   if (input.preset === "b2b_yagadiginexus") {
     targeting.genders = [1]; // Male (100% of prior chats came from Male 23-48)
@@ -399,7 +411,7 @@ export async function launchSafeMetaAdPreset(input: {
     {
       method: "POST",
       body: new URLSearchParams({
-        name: `${input.campaignName.slice(0, 80)} - Safe Feed+Reels`,
+        name: `${input.campaignName.slice(0, 75)} - ${isCarousel ? "Carousel" : "Feed+Reels"}`,
         campaign_id: campData.id,
         daily_budget: String(budgetPaise),
         billing_event: "IMPRESSIONS",
@@ -424,20 +436,40 @@ export async function launchSafeMetaAdPreset(input: {
     };
   }
 
-  // 3. Create Ad Creative (Clean Single Image / Link to WhatsApp — zero Carousel Video warnings)
-  const creativeSpec = {
-    page_id: input.pageId,
-    link_data: {
-      message: input.primaryText.slice(0, 2000),
-      name: input.headline.slice(0, 120),
-      link: "https://wa.me/919787608569",
-      ...(input.imageUrl ? { picture: input.imageUrl } : {}),
-      call_to_action: {
-        type: "WHATSAPP_MESSAGE",
-        value: { app_destination: "WHATSAPP" },
-      },
-    },
-  };
+  // 3. Create Ad Creative (Static Photo Carousel for 2-10 images, or Single Image)
+  const cardHeadlines = Array.isArray(input.cardHeadlines) ? input.cardHeadlines : [];
+  const creativeSpec = isCarousel
+    ? {
+        page_id: input.pageId,
+        link_data: {
+          message: input.primaryText.slice(0, 2000),
+          link: "https://wa.me/919787608569",
+          multi_share_optimized: true,
+          multi_share_end_card: false,
+          child_attachments: urls.map((u, idx) => ({
+            link: "https://wa.me/919787608569",
+            picture: u,
+            name: (cardHeadlines[idx] || input.headline || `Offer ${idx + 1}`).slice(0, 120),
+            call_to_action: {
+              type: "WHATSAPP_MESSAGE",
+              value: { app_destination: "WHATSAPP" },
+            },
+          })),
+        },
+      }
+    : {
+        page_id: input.pageId,
+        link_data: {
+          message: input.primaryText.slice(0, 2000),
+          name: input.headline.slice(0, 120),
+          link: "https://wa.me/919787608569",
+          ...(urls[0] ? { picture: urls[0] } : {}),
+          call_to_action: {
+            type: "WHATSAPP_MESSAGE",
+            value: { app_destination: "WHATSAPP" },
+          },
+        },
+      };
 
   const crRes = await fetch(
     `https://graph.facebook.com/${GRAPH_VERSION}/${encodeURIComponent(
@@ -496,5 +528,6 @@ export async function launchSafeMetaAdPreset(input: {
     campaignId: campData.id,
     adSetId: adSetData.id,
     adId: adData.id,
+    format: isCarousel ? "carousel" : "single_image",
   };
 }

@@ -2528,7 +2528,13 @@ if (window.self === window.top) {
           <textarea id="maText" rows="3" placeholder="Tamil + English Primary Text">🔥 YAGA'S MART சிறப்பு சலுகை! 🎉
 Best Price · Direct Wholesale &amp; Retail · 100% Cash on Delivery!
 📲 WhatsApp-ல் ஆர்டர் செய்யுங்கள்: +91 97876 08569</textarea>
-          <input id="maImgUrl" type="url" placeholder="Image URL (optional, e.g. Cloudinary poster URL)">
+          <div>
+            <label style="display:block;font-size:12px;font-weight:700;margin-bottom:4px">Upload 1 Image (Single Ad) or 2–10 Images (Auto Static Photo Carousel)</label>
+            <input id="maFiles" type="file" accept="image/*" multiple>
+            <div id="maFileInfo" style="font-size:12px;color:#64748b;margin-top:4px"></div>
+          </div>
+          <textarea id="maImgUrl" rows="2" placeholder="Or paste 1–10 Image URLs (one per line)"></textarea>
+          <textarea id="maCardHeadlines" rows="2" placeholder="Optional Carousel Card Headlines (one per line, e.g. RC Car Offer / Helicopter Offer)"></textarea>
           <label style="font-size:12px"><input id="maActivate" type="checkbox"> Activate immediately (unchecked = create as PAUSED)</label>
           <button type="button" id="maLaunchBtn" class="btn">🛡️ Create Safe Campaign (FB Feed + IG Feed + IG Reels Only)</button>
         </div>
@@ -7929,28 +7935,37 @@ async function refreshMetaAdsAdmin(){
   }
 }
 if($("maRefreshBtn")) $("maRefreshBtn").onclick = ()=>refreshMetaAdsAdmin();
+if($("maFiles")){
+  $("maFiles").onchange = ()=>{
+    const fl = Array.from($("maFiles").files||[]).slice(0,10);
+    if($("maFileInfo")) $("maFileInfo").textContent = fl.length ? `Selected ${fl.length} image(s) → ${fl.length>=2?"Static Photo Carousel":"Single Image"}` : "";
+  };
+}
 if($("maLaunchBtn")){
   $("maLaunchBtn").onclick = async ()=>{
     const btn=$("maLaunchBtn"), notice=$("maNotice");
     btn.disabled=true; btn.textContent="Creating Safe Campaign…";
     if(notice) notice.classList.add("hidden");
     try{
+      const form = new FormData();
+      form.append("action","launch_preset");
+      form.append("preset",maSelectedPreset);
+      form.append("campaignName",$("maCampName")?.value||"YAGA Safe Campaign");
+      form.append("dailyBudgetInr",String(Number($("maBudget")?.value||250)));
+      form.append("headline",$("maHeadline")?.value||"");
+      form.append("primaryText",$("maText")?.value||"");
+      form.append("imageUrls",$("maImgUrl")?.value||"");
+      form.append("cardHeadlines",$("maCardHeadlines")?.value||"");
+      form.append("activateImmediately",String(Boolean($("maActivate")?.checked)));
+      Array.from($("maFiles")?.files||[]).slice(0,10).forEach(f=>form.append("files",f));
       const res = await fetch("/api/admin/social/ads",{
-        method:"POST", credentials:"include",
-        headers:{"Content-Type":"application/json",...(await waAuthHeaders())},
-        body:JSON.stringify({
-          action:"launch_preset", preset:maSelectedPreset,
-          campaignName:$("maCampName")?.value||"YAGA Safe Campaign",
-          dailyBudgetInr:Number($("maBudget")?.value||250),
-          headline:$("maHeadline")?.value||"",
-          primaryText:$("maText")?.value||"",
-          imageUrl:$("maImgUrl")?.value||"",
-          activateImmediately:Boolean($("maActivate")?.checked)
-        })
+        method:"POST", credentials:"include", headers: await waAuthHeaders(), body: form
       });
       const data = await res.json().catch(()=>({}));
       if(!res.ok||!data.ok) throw new Error(data.error||"Campaign create failed");
-      if(notice){ notice.textContent=`✅ Safe Campaign Created: ${data.campaignId} (Audience Network & WA Status blocked!)`; notice.style.background="#ecfdf5"; notice.style.color="#065f46"; notice.classList.remove("hidden"); }
+      if(notice){ notice.textContent=`✅ Safe ${data.format==="carousel"?"Static Photo Carousel":"Single Image"} Campaign Created: ${data.campaignId} (Audience Network & WA Status blocked!)`; notice.style.background="#ecfdf5"; notice.style.color="#065f46"; notice.classList.remove("hidden"); }
+      if($("maFiles")) $("maFiles").value="";
+      if($("maFileInfo")) $("maFileInfo").textContent="";
       await refreshMetaAdsAdmin();
     }catch(e){
       if(notice){ notice.textContent=e.message||"Launch failed."; notice.classList.remove("hidden"); }
