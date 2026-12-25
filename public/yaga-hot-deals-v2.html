@@ -2507,7 +2507,10 @@ if (window.self === window.top) {
             <h2>🎯 Meta Ads Control &amp; Safe 1-Click Launcher</h2>
             <p>Live spend, placement waste guardrails, and safe Feed + Reels WhatsApp campaign launcher (Audience Network permanently OFF).</p>
           </div>
-          <button type="button" id="maRefreshBtn" class="btn" style="padding:8px 14px;font-size:12px">🔄 Refresh Live Ads</button>
+          <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">
+            <button type="button" id="maGuardrailBtn" class="btn-secondary" style="padding:8px 12px;font-size:12px">📲 Send WhatsApp Alert</button>
+            <button type="button" id="maRefreshBtn" class="btn" style="padding:8px 14px;font-size:12px">🔄 Refresh Live Ads</button>
+          </div>
         </div>
         <div id="maNotice" class="admin-warning hidden" style="margin-bottom:12px"></div>
         <div id="maAlerts" class="admin-warning hidden" style="margin-bottom:12px;background:#fef2f2;color:#991b1b;border-color:#ef4444"></div>
@@ -2519,6 +2522,14 @@ if (window.self === window.top) {
           <div style="display:flex;gap:8px;flex-wrap:wrap">
             <button type="button" class="btn-secondary ma-preset-btn active" data-preset="product_boost" style="padding:6px 12px;font-size:12px">🛍️ Product / Wholesale Boost</button>
             <button type="button" class="btn-secondary ma-preset-btn" data-preset="b2b_yagadiginexus" style="padding:6px 12px;font-size:12px">🤖 YagaDigiNexus B2B (Men 23–48)</button>
+          </div>
+          <div style="display:grid;gap:6px">
+            <strong style="font-size:12px">📦 Quick Pick Hot Deals Products (tap 2–5 for instant Carousel):</strong>
+            <div id="maProdPicker" style="display:flex;gap:6px;flex-wrap:wrap;max-height:96px;overflow-y:auto"></div>
+          </div>
+          <div style="display:grid;gap:6px">
+            <strong style="font-size:12px">🎬 Or Pick a Rendered 6AM Reel (Video Ad):</strong>
+            <div id="maReelPicker" style="display:flex;gap:6px;flex-wrap:wrap"></div>
           </div>
           <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:8px">
             <input id="maCampName" type="text" value="YAGA Product Safe Feed+Reels" placeholder="Campaign Name">
@@ -2533,10 +2544,23 @@ Best Price · Direct Wholesale &amp; Retail · 100% Cash on Delivery!
             <input id="maFiles" type="file" accept="image/*" multiple>
             <div id="maFileInfo" style="font-size:12px;color:#64748b;margin-top:4px"></div>
           </div>
+          <input id="maVideoUrl" type="url" placeholder="Optional Video Reel MP4 URL (overrides images for Video Reel Ad)">
           <textarea id="maImgUrl" rows="2" placeholder="Or paste 1–10 Image URLs (one per line)"></textarea>
           <textarea id="maCardHeadlines" rows="2" placeholder="Optional Carousel Card Headlines (one per line, e.g. RC Car Offer / Helicopter Offer)"></textarea>
           <label style="font-size:12px"><input id="maActivate" type="checkbox"> Activate immediately (unchecked = create as PAUSED)</label>
           <button type="button" id="maLaunchBtn" class="btn">🛡️ Create Safe Campaign (FB Feed + IG Feed + IG Reels Only)</button>
+          <div id="maPreviewBox" style="margin-top:8px;padding:12px;border-radius:14px;background:#0f172a;color:#fff">
+            <div style="font-size:11px;opacity:.75;margin-bottom:6px">📱 LIVE MOBILE AD PREVIEW</div>
+            <div style="background:#fff;color:#0f172a;border-radius:10px;overflow:hidden">
+              <div style="padding:8px 10px;font-size:12px;font-weight:700;border-bottom:1px solid #f1f5f9">Yaga Traders · <span style="font-weight:400;color:#64748b">Sponsored</span></div>
+              <div id="maPrevText" style="padding:8px 10px;font-size:12px;white-space:pre-line"></div>
+              <div id="maPrevMedia" style="min-height:140px;background:#e2e8f0;display:grid;place-items:center;font-size:12px;color:#475569">Select products, Reel, or upload images</div>
+              <div style="padding:8px 10px;background:#f8fafc;display:flex;justify-content:space-between;align-items:center;gap:8px">
+                <strong id="maPrevHead" style="font-size:12px"></strong>
+                <span style="background:#16a34a;color:#fff;padding:5px 9px;border-radius:6px;font-size:11px;font-weight:700">WhatsApp</span>
+              </div>
+            </div>
+          </div>
         </div>
       </div>
       <div id="tab-voice" class="admin-tab-panel">
@@ -7873,6 +7897,29 @@ document.querySelectorAll(".sa-plat-btn").forEach(b=>b.onclick=()=>{
 
 // Meta Ads Control & Safe 1-Click Launcher
 let maSelectedPreset = "product_boost";
+let maCatalogData = { products: [], reels: [] };
+let maPickedProductIds = [];
+function updateMaPreview(){
+  const txt = $("maText")?.value || "";
+  const head = $("maHeadline")?.value || "";
+  const vid = ($("maVideoUrl")?.value || "").trim();
+  const urls = ($("maImgUrl")?.value || "").split(/[\n,]+/).map(s=>s.trim()).filter(s=>/^https?:\/\//i.test(s));
+  if($("maPrevText")) $("maPrevText").textContent = txt.slice(0,220);
+  if($("maPrevHead")) $("maPrevHead").textContent = head;
+  const mediaEl = $("maPrevMedia");
+  if(mediaEl){
+    if(urls[0]){
+      mediaEl.innerHTML = `<img src="${esc(urls[0])}" style="width:100%;max-height:180px;object-fit:cover">`;
+    }else if(vid){
+      mediaEl.textContent = "🎬 Video Reel Selected";
+    }else{
+      mediaEl.textContent = "Select products, Reel, or upload images";
+    }
+  }
+}
+["maText","maHeadline","maImgUrl","maVideoUrl"].forEach(id=>{
+  if($(id)) $(id).addEventListener("input", updateMaPreview);
+});
 document.querySelectorAll(".ma-preset-btn").forEach(b=>b.onclick=()=>{
   document.querySelectorAll(".ma-preset-btn").forEach(x=>x.classList.remove("active"));
   b.classList.add("active");
@@ -7906,6 +7953,39 @@ async function refreshMetaAdsAdmin(){
       alertsEl.innerHTML = `<strong>🚨 Auto-Guardrail Alerts</strong><br>`+d.guardrailAlerts.map(a=>`• ${esc(a)}`).join("<br>");
       alertsEl.classList.remove("hidden");
     }
+    if(d.catalog){
+      maCatalogData = d.catalog;
+      const ppEl = $("maProdPicker");
+      if(ppEl){
+        ppEl.innerHTML = (d.catalog.products||[]).slice(0,15).map(p=>`<button type="button" class="btn-secondary ma-prod-pick" data-id="${esc(p.id)}" style="padding:4px 8px;font-size:11px">${esc(p.title.slice(0,22))}</button>`).join("");
+        ppEl.querySelectorAll(".ma-prod-pick").forEach(pb=>{
+          pb.onclick = ()=>{
+            const pid = pb.dataset.id;
+            maPickedProductIds = maPickedProductIds.includes(pid) ? maPickedProductIds.filter(x=>x!==pid) : [...maPickedProductIds, pid].slice(0,10);
+            const chosen = maPickedProductIds.map(id=>(maCatalogData.products||[]).find(x=>x.id===id)).filter(Boolean);
+            if($("maImgUrl")) $("maImgUrl").value = chosen.map(x=>x.imageUrl).join("\n");
+            if($("maCardHeadlines")) $("maCardHeadlines").value = chosen.map(x=>x.price?`${x.title} - ₹${x.price}`:x.title).join("\n");
+            if(chosen.length&&$("maVideoUrl")) $("maVideoUrl").value = "";
+            ppEl.querySelectorAll(".ma-prod-pick").forEach(b=>b.classList.toggle("active", maPickedProductIds.includes(b.dataset.id)));
+            updateMaPreview();
+          };
+        });
+      }
+      const rpEl = $("maReelPicker");
+      if(rpEl){
+        rpEl.innerHTML = (d.catalog.reels||[]).slice(0,6).map(r=>`<button type="button" class="btn-secondary ma-reel-pick" data-vid="${esc(r.videoUrl)}" data-thumb="${esc(r.thumbnailUrl||"")}" data-title="${esc(r.title)}" style="padding:4px 8px;font-size:11px">🎬 ${esc(r.title.slice(0,22))}</button>`).join("");
+        rpEl.querySelectorAll(".ma-reel-pick").forEach(rb=>{
+          rb.onclick = ()=>{
+            if($("maVideoUrl")) $("maVideoUrl").value = rb.dataset.vid || "";
+            if(rb.dataset.thumb&&$("maImgUrl")) $("maImgUrl").value = rb.dataset.thumb;
+            if($("maCampName")) $("maCampName").value = `YAGA Reel: ${(rb.dataset.title||"").slice(0,40)}`;
+            maPickedProductIds = [];
+            updateMaPreview();
+          };
+        });
+      }
+    }
+    updateMaPreview();
     if(sumEl&&d.account){
       const rem = d.account.remainingLimitInr;
       sumEl.innerHTML = [
@@ -7935,6 +8015,15 @@ async function refreshMetaAdsAdmin(){
   }
 }
 if($("maRefreshBtn")) $("maRefreshBtn").onclick = ()=>refreshMetaAdsAdmin();
+if($("maGuardrailBtn")) $("maGuardrailBtn").onclick = async ()=>{
+  const notice=$("maNotice");
+  try{
+    const r = await fetch("/api/admin/social/ads",{method:"POST",credentials:"include",headers:{"Content-Type":"application/json",...(await waAuthHeaders())},body:JSON.stringify({action:"run_guardrail",autoPause:false})});
+    const d = await r.json().catch(()=>({}));
+    if(!r.ok||!d.ok) throw new Error(d.error||"Guardrail failed");
+    if(notice){ notice.textContent=`✅ Guardrail checked: ${d.alerts?.length||0} alert(s), WhatsApp notified: ${d.notified?"Yes":"No alerts"}`; notice.style.background="#ecfdf5"; notice.style.color="#065f46"; notice.classList.remove("hidden"); }
+  }catch(e){ if(notice){ notice.textContent=e.message||"Guardrail failed"; notice.classList.remove("hidden"); } }
+};
 if($("maFiles")){
   $("maFiles").onchange = ()=>{
     const fl = Array.from($("maFiles").files||[]).slice(0,10);
@@ -7955,6 +8044,7 @@ if($("maLaunchBtn")){
       form.append("headline",$("maHeadline")?.value||"");
       form.append("primaryText",$("maText")?.value||"");
       form.append("imageUrls",$("maImgUrl")?.value||"");
+      form.append("videoUrl",$("maVideoUrl")?.value||"");
       form.append("cardHeadlines",$("maCardHeadlines")?.value||"");
       form.append("activateImmediately",String(Boolean($("maActivate")?.checked)));
       Array.from($("maFiles")?.files||[]).slice(0,10).forEach(f=>form.append("files",f));

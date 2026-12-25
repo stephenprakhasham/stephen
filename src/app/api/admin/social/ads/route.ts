@@ -4,6 +4,8 @@ import { uploadImageToCloudinary } from "@/lib/cloudinary";
 import {
   getMetaAdsDashboard,
   launchSafeMetaAdPreset,
+  listAdsCreativeCatalog,
+  runMetaAdsGuardrailCheck,
   toggleMetaCampaignStatus,
 } from "@/lib/meta-ads";
 import { requireWhatsAppAdmin } from "@/lib/whatsapp-auth";
@@ -14,8 +16,11 @@ export const dynamic = "force-dynamic";
 export async function GET(req: Request) {
   try {
     await requireWhatsAppAdmin(req);
-    const data = await getMetaAdsDashboard();
-    return NextResponse.json(data);
+    const [data, catalog] = await Promise.all([
+      getMetaAdsDashboard(),
+      listAdsCreativeCatalog(),
+    ]);
+    return NextResponse.json({ ...data, catalog });
   } catch (err) {
     if (err instanceof AuthError) {
       return NextResponse.json({ ok: false, error: err.message }, { status: err.status });
@@ -102,6 +107,7 @@ export async function POST(req: Request) {
         primaryText,
         headline,
         imageUrls,
+        videoUrl: String(form.get("videoUrl") || "").trim() || undefined,
         cardHeadlines,
         activateImmediately,
       });
@@ -112,9 +118,10 @@ export async function POST(req: Request) {
     }
 
     const body = (await req.json().catch(() => ({}))) as {
-      action?: "toggle" | "launch_preset";
+      action?: "toggle" | "launch_preset" | "run_guardrail";
       campaignId?: string;
       status?: "ACTIVE" | "PAUSED";
+      autoPause?: boolean;
       preset?: "product_boost" | "b2b_yagadiginexus";
       campaignName?: string;
       dailyBudgetInr?: number;
@@ -123,9 +130,20 @@ export async function POST(req: Request) {
       headline?: string;
       imageUrl?: string;
       imageUrls?: string[];
+      videoUrl?: string;
       cardHeadlines?: string[];
       activateImmediately?: boolean;
     };
+
+    if (body.action === "run_guardrail") {
+      const res = await runMetaAdsGuardrailCheck({
+        autoPause: Boolean(body.autoPause),
+      });
+      if (!res.ok) {
+        return NextResponse.json({ ok: false, error: res.error }, { status: 502 });
+      }
+      return NextResponse.json(res);
+    }
 
     if (body.action === "toggle") {
       if (

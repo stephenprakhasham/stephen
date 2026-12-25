@@ -1,3 +1,7 @@
+import { rtdbGet } from "@/lib/rtdb";
+import { listReelHistory } from "@/lib/social-reels";
+import { sendWhatsAppText } from "@/lib/whatsapp-cloud";
+
 const GRAPH_VERSION = process.env.WHATSAPP_GRAPH_VERSION || "v21.0";
 const DEFAULT_AD_ACCOUNT_ID = "525425560308210";
 
@@ -339,6 +343,7 @@ export async function launchSafeMetaAdPreset(input: {
   headline: string;
   imageUrl?: string;
   imageUrls?: string[];
+  videoUrl?: string;
   cardHeadlines?: string[];
   activateImmediately?: boolean;
 }): Promise<{
@@ -346,12 +351,15 @@ export async function launchSafeMetaAdPreset(input: {
   campaignId?: string;
   adSetId?: string;
   adId?: string;
-  format?: "carousel" | "single_image";
+  format?: "carousel" | "single_image" | "video_reel";
   error?: string;
 }> {
   const { token, actId } = getAdsConfig();
   if (!token) return { ok: false, error: "META_ADS_TOKEN not configured" };
 
+  const cleanVideoUrl = input.videoUrl?.trim() && /^https?:\/\//i.test(input.videoUrl.trim())
+    ? input.videoUrl.trim()
+    : "";
   const urls = [
     ...(Array.isArray(input.imageUrls) ? input.imageUrls : []),
     ...(input.imageUrl ? [input.imageUrl] : []),
@@ -360,7 +368,8 @@ export async function launchSafeMetaAdPreset(input: {
     .filter((u) => /^https?:\/\//i.test(u))
     .slice(0, 10);
 
-  const isCarousel = urls.length >= 2;
+  const isVideo = Boolean(cleanVideoUrl);
+  const isCarousel = !isVideo && urls.length >= 2;
   const budgetPaise = Math.max(10000, Math.round(input.dailyBudgetInr * 100));
   const targetStatus = input.activateImmediately ? "ACTIVE" : "PAUSED";
 
@@ -436,40 +445,81 @@ export async function launchSafeMetaAdPreset(input: {
     };
   }
 
-  // 3. Create Ad Creative (Static Photo Carousel for 2-10 images, or Single Image)
+  // 3. Create Ad Creative (Video Reel, Static Photo Carousel, or Single Image)
   const cardHeadlines = Array.isArray(input.cardHeadlines) ? input.cardHeadlines : [];
-  const creativeSpec = isCarousel
-    ? {
-        page_id: input.pageId,
-        link_data: {
-          message: input.primaryText.slice(0, 2000),
-          link: "https://wa.me/919787608569",
-          multi_share_optimized: true,
-          multi_share_end_card: false,
-          child_attachments: urls.map((u, idx) => ({
-            link: "https://wa.me/919787608569",
-            picture: u,
-            name: (cardHeadlines[idx] || input.headline || `Offer ${idx + 1}`).slice(0, 120),
-            call_to_action: {
-              type: "WHATSAPP_MESSAGE",
-              value: { app_destination: "WHATSAPP" },
-            },
-          })),
-        },
+  let creativeSpec: Record<string, unknown>;
+
+  if (isVideo) {
+    const vidRes = await fetch(
+      `https://graph.facebook.com/${GRAPH_VERSION}/${encodeURIComponent(actId)}/advideos`,
+      {
+        method: "POST",
+        body: new URLSearchParams({
+          file_url: cleanVideoUrl,
+          title: input.campaignName.slice(0, 100),
+          access_token: token,
+        }),
       }
-    : {
-        page_id: input.pageId,
-        link_data: {
-          message: input.primaryText.slice(0, 2000),
-          name: input.headline.slice(0, 120),
+    );
+    const vidData = (await vidRes.json().catch(() => ({}))) as {
+      id?: string;
+      error?: { message?: string };
+    };
+    if (!vidRes.ok || !vidData.id) {
+      return {
+        ok: false,
+        campaignId: campData.id,
+        adSetId: adSetData.id,
+        error: vidData.error?.message || `Ad video upload failed (${vidRes.status})`,
+      };
+    }
+    creativeSpec = {
+      page_id: input.pageId,
+      video_data: {
+        video_id: vidData.id,
+        ...(urls[0] ? { image_url: urls[0] } : {}),
+        message: input.primaryText.slice(0, 2000),
+        title: input.headline.slice(0, 120),
+        call_to_action: {
+          type: "WHATSAPP_MESSAGE",
+          value: { app_destination: "WHATSAPP", link: "https://wa.me/919787608569" },
+        },
+      },
+    };
+  } else if (isCarousel) {
+    creativeSpec = {
+      page_id: input.pageId,
+      link_data: {
+        message: input.primaryText.slice(0, 2000),
+        link: "https://wa.me/919787608569",
+        multi_share_optimized: true,
+        multi_share_end_card: false,
+        child_attachments: urls.map((u, idx) => ({
           link: "https://wa.me/919787608569",
-          ...(urls[0] ? { picture: urls[0] } : {}),
+          picture: u,
+          name: (cardHeadlines[idx] || input.headline || `Offer ${idx + 1}`).slice(0, 120),
           call_to_action: {
             type: "WHATSAPP_MESSAGE",
             value: { app_destination: "WHATSAPP" },
           },
+        })),
+      },
+    };
+  } else {
+    creativeSpec = {
+      page_id: input.pageId,
+      link_data: {
+        message: input.primaryText.slice(0, 2000),
+        name: input.headline.slice(0, 120),
+        link: "https://wa.me/919787608569",
+        ...(urls[0] ? { picture: urls[0] } : {}),
+        call_to_action: {
+          type: "WHATSAPP_MESSAGE",
+          value: { app_destination: "WHATSAPP" },
         },
-      };
+      },
+    };
+  }
 
   const crRes = await fetch(
     `https://graph.facebook.com/${GRAPH_VERSION}/${encodeURIComponent(
@@ -528,6 +578,114 @@ export async function launchSafeMetaAdPreset(input: {
     campaignId: campData.id,
     adSetId: adSetData.id,
     adId: adData.id,
-    format: isCarousel ? "carousel" : "single_image",
+    format: isVideo ? "video_reel" : isCarousel ? "carousel" : "single_image",
+  };
+}
+
+export async function listAdsCreativeCatalog(): Promise<{
+  products: Array<{ id: string; title: string; price?: number; imageUrl: string; category?: string }>;
+  reels: Array<{ id: string; title: string; videoUrl: string; thumbnailUrl?: string; createdAt: string }>;
+}> {
+  const [rawProducts, reelHistory] = await Promise.all([
+    rtdbGet<Record<string, Record<string, unknown>>>("products").catch(() => null),
+    listReelHistory().catch(() => []),
+  ]);
+
+  const products = rawProducts
+    ? Object.entries(rawProducts)
+        .map(([id, p]) => {
+          const title = String(p?.nameEn || p?.name || p?.title || "").trim();
+          const imageUrl = String(p?.image || p?.imageUrl || (Array.isArray(p?.images) ? p.images[0] : "") || "").trim();
+          const status = String(p?.status || "active").toLowerCase();
+          return {
+            id,
+            title,
+            price: typeof p?.price === "number" ? p.price : Number(p?.price || 0) || undefined,
+            imageUrl,
+            category: String(p?.category || "").trim() || undefined,
+            active: status === "active",
+          };
+        })
+        .filter((p) => p.active && p.title && /^https?:\/\//i.test(p.imageUrl))
+        .slice(0, 30)
+        .map(({ active: _a, ...rest }) => rest)
+    : [];
+
+  const reels = reelHistory
+    .filter((r) => r.videoUrl && /^https?:\/\//i.test(r.videoUrl))
+    .slice(0, 12)
+    .map((r) => ({
+      id: r.id,
+      title: r.title || "YAGA Reel",
+      videoUrl: r.videoUrl,
+      thumbnailUrl: r.videoUrl.includes("/video/upload/")
+        ? r.videoUrl.replace(/\.mp4(\?.*)?$/i, ".jpg")
+        : undefined,
+      createdAt: new Date(r.createdAt || Date.now()).toISOString(),
+    }));
+
+  return { products, reels };
+}
+
+export async function runMetaAdsGuardrailCheck(opts?: {
+  autoPause?: boolean;
+}): Promise<{
+  ok: boolean;
+  alerts: string[];
+  pausedCampaignIds: string[];
+  notified: boolean;
+  error?: string;
+}> {
+  const dash = await getMetaAdsDashboard();
+  if (!dash.ok) {
+    return {
+      ok: false,
+      alerts: [],
+      pausedCampaignIds: [],
+      notified: false,
+      error: dash.permissionError,
+    };
+  }
+
+  const pausedCampaignIds: string[] = [];
+  if (opts?.autoPause) {
+    for (const c of dash.campaigns) {
+      if (
+        c.effectiveStatus === "ACTIVE" &&
+        ((c.spendInr >= 100 && c.chats === 0) ||
+          (c.costPerChatInr !== null && c.costPerChatInr > 50))
+      ) {
+        const res = await toggleMetaCampaignStatus({
+          campaignId: c.id,
+          status: "PAUSED",
+        });
+        if (res.ok) pausedCampaignIds.push(c.id);
+      }
+    }
+  }
+
+  let notified = false;
+  if (dash.guardrailAlerts.length > 0 || pausedCampaignIds.length > 0) {
+    const ownerPhone =
+      process.env.OWNER_WHATSAPP_NUMBER?.replace(/\D/g, "") || "919787608569";
+    const lines = [
+      "🚨 *YAGA Meta Ads Guardrail Alert*",
+      ...dash.guardrailAlerts.map((a) => `• ${a}`),
+      ...(pausedCampaignIds.length
+        ? [`⏸ Auto-Paused ${pausedCampaignIds.length} wasteful campaign(s): ${pausedCampaignIds.join(", ")}`]
+        : []),
+      "Open Admin → 🎯 Meta Ads Control to review.",
+    ];
+    const waRes = await sendWhatsAppText(ownerPhone, lines.join("\n"), false).catch(
+      () => ({ ok: false })
+    );
+    notified = Boolean(waRes.ok);
+  }
+
+  return {
+    ok: true,
+    alerts: dash.guardrailAlerts,
+    pausedCampaignIds,
+    notified,
   };
 }

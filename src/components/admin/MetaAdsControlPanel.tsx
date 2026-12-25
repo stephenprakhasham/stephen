@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 
 interface CampaignSummary {
   id: string;
@@ -29,6 +29,22 @@ interface PlacementRow {
   isWasteful: boolean;
 }
 
+interface CatalogProduct {
+  id: string;
+  title: string;
+  price?: number;
+  imageUrl: string;
+  category?: string;
+}
+
+interface CatalogReel {
+  id: string;
+  title: string;
+  videoUrl: string;
+  thumbnailUrl?: string;
+  createdAt: string;
+}
+
 interface AdsDashboardData {
   ok: boolean;
   permissionError?: string;
@@ -43,6 +59,10 @@ interface AdsDashboardData {
   campaigns: CampaignSummary[];
   placements: PlacementRow[];
   guardrailAlerts: string[];
+  catalog?: {
+    products: CatalogProduct[];
+    reels: CatalogReel[];
+  };
 }
 
 export function MetaAdsControlPanel() {
@@ -57,11 +77,14 @@ export function MetaAdsControlPanel() {
     "🔥 YAGA'S MART சிறப்பு சலுகை! 🎉\nBest Price · Direct Wholesale & Retail · 100% Cash on Delivery!\n📲 WhatsApp-ல் ஆர்டர் செய்யுங்கள்: +91 97876 08569"
   );
   const [imageUrl, setImageUrl] = useState("");
+  const [videoUrl, setVideoUrl] = useState("");
   const [adFiles, setAdFiles] = useState<File[]>([]);
   const [cardHeadlines, setCardHeadlines] = useState("");
+  const [selectedProdIds, setSelectedProdIds] = useState<string[]>([]);
   const [activateImmediately, setActivateImmediately] = useState(false);
   const [launching, setLaunching] = useState(false);
   const [launchMsg, setLaunchMsg] = useState("");
+  const [guardrailMsg, setGuardrailMsg] = useState("");
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -99,6 +122,52 @@ export function MetaAdsControlPanel() {
     }
   }
 
+  function toggleProductPick(prod: CatalogProduct) {
+    const exists = selectedProdIds.includes(prod.id);
+    const nextIds = exists
+      ? selectedProdIds.filter((x) => x !== prod.id)
+      : [...selectedProdIds, prod.id].slice(0, 10);
+    setSelectedProdIds(nextIds);
+    const allProds = data?.catalog?.products || [];
+    const chosen = nextIds
+      .map((id) => allProds.find((p) => p.id === id))
+      .filter((p): p is CatalogProduct => Boolean(p));
+    setImageUrl(chosen.map((p) => p.imageUrl).join("\n"));
+    setCardHeadlines(
+      chosen
+        .map((p) => (p.price ? `${p.title} - ₹${p.price}` : p.title))
+        .join("\n")
+    );
+    if (chosen.length) setVideoUrl("");
+  }
+
+  function pickReel(reel: CatalogReel) {
+    setVideoUrl(reel.videoUrl);
+    if (reel.thumbnailUrl) setImageUrl(reel.thumbnailUrl);
+    setCampaignName(`YAGA Reel: ${reel.title.slice(0, 45)}`);
+    setSelectedProdIds([]);
+  }
+
+  async function handleRunGuardrail(autoPause: boolean) {
+    setGuardrailMsg("");
+    setError("");
+    try {
+      const res = await fetch("/api/admin/social/ads", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ action: "run_guardrail", autoPause }),
+      });
+      const json = await res.json();
+      if (!res.ok || !json.ok) throw new Error(json.error || "Guardrail check failed");
+      setGuardrailMsg(
+        `✅ Guardrail checked: ${json.alerts?.length || 0} alert(s), ${json.pausedCampaignIds?.length || 0} auto-paused, WhatsApp notified: ${json.notified ? "Yes" : "No alerts"}`
+      );
+      await load();
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Guardrail check failed");
+    }
+  }
+
   async function handleToggle(campaignId: string, nextStatus: "ACTIVE" | "PAUSED") {
     setError("");
     try {
@@ -129,6 +198,7 @@ export function MetaAdsControlPanel() {
       form.append("headline", headline);
       form.append("primaryText", primaryText);
       form.append("imageUrls", imageUrl);
+      form.append("videoUrl", videoUrl);
       form.append("cardHeadlines", cardHeadlines);
       form.append("activateImmediately", String(activateImmediately));
       for (const f of adFiles.slice(0, 10)) {
@@ -141,7 +211,13 @@ export function MetaAdsControlPanel() {
       const json = await res.json();
       if (!res.ok || !json.ok) throw new Error(json.error || "Launch failed");
       setLaunchMsg(
-        `✅ Safe ${json.format === "carousel" ? "Static Photo Carousel" : "Single Image"} Campaign Created (${activateImmediately ? "ACTIVE" : "PAUSED"}): ${json.campaignId}`
+        `✅ Safe ${
+          json.format === "video_reel"
+            ? "Video Reel"
+            : json.format === "carousel"
+            ? "Static Photo Carousel"
+            : "Single Image"
+        } Campaign Created (${activateImmediately ? "ACTIVE" : "PAUSED"}): ${json.campaignId}`
       );
       setAdFiles([]);
       await load();
@@ -151,6 +227,19 @@ export function MetaAdsControlPanel() {
       setLaunching(false);
     }
   }
+
+  const previewUrls = useMemo(() => {
+    return imageUrl
+      .split(/[\n,]+/)
+      .map((s) => s.trim())
+      .filter((s) => /^https?:\/\//i.test(s));
+  }, [imageUrl]);
+
+  const previewFormat = videoUrl.trim()
+    ? "Video Reel Ad"
+    : previewUrls.length >= 2 || adFiles.length >= 2
+    ? `Carousel (${Math.max(previewUrls.length, adFiles.length)} cards)`
+    : "Single Image Ad";
 
   return (
     <div style={{ display: "grid", gap: "16px" }}>
@@ -170,13 +259,24 @@ export function MetaAdsControlPanel() {
             🎯 Meta Ads Control &amp; Safe 1-Click Launcher
           </h2>
           <p style={{ margin: "4px 0 0", fontSize: "13px", opacity: 0.78 }}>
-            Monitors spend, placement waste, and launches safe Feed + Reels WhatsApp campaigns with Audience Network permanently locked OFF.
+            Pick Hot Deals products or 6AM Reels, preview your mobile ad, and launch safe Feed + Reels WhatsApp campaigns.
           </p>
         </div>
-        <button type="button" className="btn" disabled={loading} onClick={load}>
-          {loading ? "Refreshing..." : "🔄 Refresh Live Ads"}
-        </button>
+        <div style={{ display: "flex", gap: "8px", flexWrap: "wrap" }}>
+          <button type="button" className="btn outline" onClick={() => handleRunGuardrail(false)}>
+            📲 Send WhatsApp Alert
+          </button>
+          <button type="button" className="btn" disabled={loading} onClick={load}>
+            {loading ? "Refreshing..." : "🔄 Refresh Live Ads"}
+          </button>
+        </div>
       </div>
+
+      {guardrailMsg ? (
+        <div className="card" style={{ padding: "10px 14px", background: "#ecfdf5", color: "#065f46", fontSize: "13px" }}>
+          {guardrailMsg}
+        </div>
+      ) : null}
 
       {error ? (
         <div className="card" style={{ padding: "12px 16px", color: "#b91c1c", fontSize: "13px" }}>
@@ -192,7 +292,12 @@ export function MetaAdsControlPanel() {
 
       {data?.guardrailAlerts?.length ? (
         <div className="card" style={{ padding: "12px 16px", borderColor: "#ef4444", background: "#fef2f2", display: "grid", gap: "6px", fontSize: "13px", color: "#991b1b" }}>
-          <strong>🚨 Auto-Guardrail Alerts</strong>
+          <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: "8px" }}>
+            <strong>🚨 Auto-Guardrail Alerts</strong>
+            <button type="button" className="btn outline" style={{ padding: "4px 10px", fontSize: "11px" }} onClick={() => handleRunGuardrail(true)}>
+              ⏸ Auto-Pause Wasteful Ads
+            </button>
+          </div>
           {data.guardrailAlerts.map((a, i) => (
             <div key={i}>• {a}</div>
           ))}
@@ -286,90 +391,183 @@ export function MetaAdsControlPanel() {
         </div>
       ) : null}
 
-      <form onSubmit={handleLaunch} className="card" style={{ padding: "16px", display: "grid", gap: "12px" }}>
-        <h3 style={{ margin: 0, fontSize: "16px" }}>🚀 Launch Safe Feed + Reels WhatsApp Campaign</h3>
-        <div style={{ display: "flex", gap: "8px", flexWrap: "wrap" }}>
-          <button type="button" className={preset === "product_boost" ? "btn" : "btn outline"} onClick={() => applyPreset("product_boost")}>
-            🛍️ Product / Wholesale Boost
-          </button>
-          <button type="button" className={preset === "b2b_yagadiginexus" ? "btn" : "btn outline"} onClick={() => applyPreset("b2b_yagadiginexus")}>
-            🤖 YagaDigiNexus B2B (Men 23–48)
-          </button>
-        </div>
-        <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(220px, 1fr))", gap: "10px" }}>
-          <input
-            type="text"
-            value={campaignName}
-            onChange={(e) => setCampaignName(e.target.value)}
-            placeholder="Campaign Name"
-            style={{ padding: "8px 10px", borderRadius: "8px", border: "1px solid var(--line, #d1d5db)" }}
-          />
-          <input
-            type="number"
-            min={100}
-            value={dailyBudgetInr}
-            onChange={(e) => setDailyBudgetInr(Number(e.target.value || 200))}
-            placeholder="Daily Budget (INR)"
-            style={{ padding: "8px 10px", borderRadius: "8px", border: "1px solid var(--line, #d1d5db)" }}
-          />
-        </div>
-        <input
-          type="text"
-          value={headline}
-          onChange={(e) => setHeadline(e.target.value)}
-          placeholder="Headline"
-          style={{ padding: "8px 10px", borderRadius: "8px", border: "1px solid var(--line, #d1d5db)" }}
-        />
-        <textarea
-          rows={3}
-          value={primaryText}
-          onChange={(e) => setPrimaryText(e.target.value)}
-          placeholder="Tamil + English Primary Text"
-          style={{ padding: "8px 10px", borderRadius: "8px", border: "1px solid var(--line, #d1d5db)" }}
-        />
-        <div style={{ display: "grid", gap: "6px" }}>
-          <label style={{ fontSize: "12px", fontWeight: 600 }}>
-            Upload 1 Image (Single Ad) or 2–10 Images (Auto Static Photo Carousel)
-          </label>
-          <input
-            type="file"
-            accept="image/*"
-            multiple
-            onChange={(e) => setAdFiles(Array.from(e.target.files || []).slice(0, 10))}
-          />
-          {adFiles.length > 0 ? (
-            <div style={{ fontSize: "12px", opacity: 0.8 }}>
-              Selected {adFiles.length} image(s) → {adFiles.length >= 2 ? "Static Photo Carousel" : "Single Image"}
+      <div style={{ display: "grid", gridTemplateColumns: "minmax(300px, 1.4fr) minmax(260px, 340px)", gap: "16px", alignItems: "start" }}>
+        <form onSubmit={handleLaunch} className="card" style={{ padding: "16px", display: "grid", gap: "12px" }}>
+          <h3 style={{ margin: 0, fontSize: "16px" }}>🚀 Launch Safe Feed + Reels WhatsApp Campaign</h3>
+          <div style={{ display: "flex", gap: "8px", flexWrap: "wrap" }}>
+            <button type="button" className={preset === "product_boost" ? "btn" : "btn outline"} onClick={() => applyPreset("product_boost")}>
+              🛍️ Product / Wholesale Boost
+            </button>
+            <button type="button" className={preset === "b2b_yagadiginexus" ? "btn" : "btn outline"} onClick={() => applyPreset("b2b_yagadiginexus")}>
+              🤖 YagaDigiNexus B2B (Men 23–48)
+            </button>
+          </div>
+
+          {data?.catalog?.products?.length ? (
+            <div style={{ display: "grid", gap: "6px" }}>
+              <label style={{ fontSize: "12px", fontWeight: 700 }}>
+                📦 Quick Pick Hot Deals Products (tap 2–5 for instant Carousel):
+              </label>
+              <div style={{ display: "flex", gap: "6px", flexWrap: "wrap", maxHeight: "110px", overflowY: "auto" }}>
+                {data.catalog.products.slice(0, 15).map((p) => {
+                  const active = selectedProdIds.includes(p.id);
+                  return (
+                    <button
+                      key={p.id}
+                      type="button"
+                      className={active ? "btn" : "btn outline"}
+                      style={{ padding: "4px 9px", fontSize: "11px" }}
+                      onClick={() => toggleProductPick(p)}
+                    >
+                      {active ? "✓ " : ""}{p.title.slice(0, 24)}
+                    </button>
+                  );
+                })}
+              </div>
             </div>
           ) : null}
-        </div>
-        <textarea
-          rows={2}
-          value={imageUrl}
-          onChange={(e) => setImageUrl(e.target.value)}
-          placeholder="Or paste 1–10 Image URLs (one per line)"
-          style={{ padding: "8px 10px", borderRadius: "8px", border: "1px solid var(--line, #d1d5db)" }}
-        />
-        <textarea
-          rows={2}
-          value={cardHeadlines}
-          onChange={(e) => setCardHeadlines(e.target.value)}
-          placeholder="Optional Carousel Card Headlines (one per line, e.g. RC Car Offer / Helicopter Offer)"
-          style={{ padding: "8px 10px", borderRadius: "8px", border: "1px solid var(--line, #d1d5db)" }}
-        />
-        <label style={{ display: "flex", alignItems: "center", gap: "8px", fontSize: "13px" }}>
+
+          {data?.catalog?.reels?.length ? (
+            <div style={{ display: "grid", gap: "6px" }}>
+              <label style={{ fontSize: "12px", fontWeight: 700 }}>
+                🎬 Or Pick a Rendered 6AM Reel (Video Ad):
+              </label>
+              <div style={{ display: "flex", gap: "6px", flexWrap: "wrap" }}>
+                {data.catalog.reels.slice(0, 6).map((r) => (
+                  <button
+                    key={r.id}
+                    type="button"
+                    className={videoUrl === r.videoUrl ? "btn" : "btn outline"}
+                    style={{ padding: "4px 9px", fontSize: "11px" }}
+                    onClick={() => pickReel(r)}
+                  >
+                    🎬 {r.title.slice(0, 22)}
+                  </button>
+                ))}
+              </div>
+            </div>
+          ) : null}
+
+          <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(200px, 1fr))", gap: "10px" }}>
+            <input
+              type="text"
+              value={campaignName}
+              onChange={(e) => setCampaignName(e.target.value)}
+              placeholder="Campaign Name"
+              style={{ padding: "8px 10px", borderRadius: "8px", border: "1px solid var(--line, #d1d5db)" }}
+            />
+            <input
+              type="number"
+              min={100}
+              value={dailyBudgetInr}
+              onChange={(e) => setDailyBudgetInr(Number(e.target.value || 200))}
+              placeholder="Daily Budget (INR)"
+              style={{ padding: "8px 10px", borderRadius: "8px", border: "1px solid var(--line, #d1d5db)" }}
+            />
+          </div>
           <input
-            type="checkbox"
-            checked={activateImmediately}
-            onChange={(e) => setActivateImmediately(e.target.checked)}
+            type="text"
+            value={headline}
+            onChange={(e) => setHeadline(e.target.value)}
+            placeholder="Headline"
+            style={{ padding: "8px 10px", borderRadius: "8px", border: "1px solid var(--line, #d1d5db)" }}
           />
-          Activate immediately (unchecked = create as PAUSED so you can review first)
-        </label>
-        {launchMsg ? <div style={{ color: "#15803d", fontSize: "13px", fontWeight: 600 }}>{launchMsg}</div> : null}
-        <button type="submit" className="btn" disabled={launching}>
-          {launching ? "Creating Safe Campaign..." : "🛡️ Create Safe Campaign (FB Feed + IG Feed + IG Reels Only)"}
-        </button>
-      </form>
+          <textarea
+            rows={3}
+            value={primaryText}
+            onChange={(e) => setPrimaryText(e.target.value)}
+            placeholder="Tamil + English Primary Text"
+            style={{ padding: "8px 10px", borderRadius: "8px", border: "1px solid var(--line, #d1d5db)" }}
+          />
+          <div style={{ display: "grid", gap: "6px" }}>
+            <label style={{ fontSize: "12px", fontWeight: 600 }}>
+              Upload 1 Image (Single Ad) or 2–10 Images (Auto Static Photo Carousel)
+            </label>
+            <input
+              type="file"
+              accept="image/*"
+              multiple
+              onChange={(e) => setAdFiles(Array.from(e.target.files || []).slice(0, 10))}
+            />
+          </div>
+          <input
+            type="url"
+            value={videoUrl}
+            onChange={(e) => setVideoUrl(e.target.value)}
+            placeholder="Optional Video Reel MP4 URL (overrides images for Video Reel Ad)"
+            style={{ padding: "8px 10px", borderRadius: "8px", border: "1px solid var(--line, #d1d5db)" }}
+          />
+          <textarea
+            rows={2}
+            value={imageUrl}
+            onChange={(e) => setImageUrl(e.target.value)}
+            placeholder="Image URLs (one per line)"
+            style={{ padding: "8px 10px", borderRadius: "8px", border: "1px solid var(--line, #d1d5db)" }}
+          />
+          <textarea
+            rows={2}
+            value={cardHeadlines}
+            onChange={(e) => setCardHeadlines(e.target.value)}
+            placeholder="Optional Carousel Card Headlines (one per line)"
+            style={{ padding: "8px 10px", borderRadius: "8px", border: "1px solid var(--line, #d1d5db)" }}
+          />
+          <label style={{ display: "flex", alignItems: "center", gap: "8px", fontSize: "13px" }}>
+            <input
+              type="checkbox"
+              checked={activateImmediately}
+              onChange={(e) => setActivateImmediately(e.target.checked)}
+            />
+            Activate immediately (unchecked = create as PAUSED)
+          </label>
+          {launchMsg ? <div style={{ color: "#15803d", fontSize: "13px", fontWeight: 600 }}>{launchMsg}</div> : null}
+          <button type="submit" className="btn" disabled={launching}>
+            {launching ? "Creating Safe Campaign..." : `🛡️ Create ${previewFormat}`}
+          </button>
+        </form>
+
+        <div className="card" style={{ padding: "14px", display: "grid", gap: "10px", background: "#0f172a", color: "#fff", borderRadius: "18px" }}>
+          <div style={{ fontSize: "11px", opacity: 0.75, display: "flex", justifyContent: "space-between" }}>
+            <span>📱 LIVE MOBILE AD PREVIEW</span>
+            <span>{previewFormat}</span>
+          </div>
+          <div style={{ background: "#fff", color: "#0f172a", borderRadius: "12px", overflow: "hidden", display: "grid" }}>
+            <div style={{ padding: "10px 12px", display: "flex", alignItems: "center", gap: "8px", borderBottom: "1px solid #f1f5f9" }}>
+              <div style={{ width: "28px", height: "28px", borderRadius: "50%", background: "#f59e0b", display: "grid", placeItems: "center", fontWeight: 800, color: "#fff", fontSize: "12px" }}>Y</div>
+              <div>
+                <div style={{ fontWeight: 700, fontSize: "12px" }}>Yaga Traders</div>
+                <div style={{ fontSize: "10px", color: "#64748b" }}>Sponsored · Feed &amp; Reels</div>
+              </div>
+            </div>
+            <div style={{ padding: "8px 12px", fontSize: "12px", whiteSpace: "pre-line", maxHeight: "88px", overflow: "hidden" }}>
+              {primaryText}
+            </div>
+            <div style={{ background: "#e2e8f0", minHeight: "190px", display: "grid", placeItems: "center", position: "relative" }}>
+              {previewUrls[0] ? (
+                <img src={previewUrls[0]} alt="Ad preview" style={{ width: "100%", height: "210px", objectFit: "cover" }} />
+              ) : (
+                <span style={{ fontSize: "12px", color: "#475569", padding: "20px", textAlign: "center" }}>
+                  {videoUrl ? "🎬 Video Reel Selected" : "Select products, Reel, or upload images"}
+                </span>
+              )}
+              {videoUrl ? (
+                <span style={{ position: "absolute", bottom: "8px", right: "8px", background: "rgba(0,0,0,0.75)", color: "#fff", padding: "3px 8px", borderRadius: "999px", fontSize: "10px" }}>
+                  ▶ REEL VIDEO
+                </span>
+              ) : previewUrls.length >= 2 ? (
+                <span style={{ position: "absolute", bottom: "8px", right: "8px", background: "rgba(0,0,0,0.75)", color: "#fff", padding: "3px 8px", borderRadius: "999px", fontSize: "10px" }}>
+                  1 / {previewUrls.length} Carousel
+                </span>
+              ) : null}
+            </div>
+            <div style={{ padding: "10px 12px", background: "#f8fafc", display: "flex", justifyContent: "space-between", alignItems: "center", gap: "8px" }}>
+              <div style={{ fontWeight: 700, fontSize: "12px", flex: 1 }}>{headline}</div>
+              <span style={{ background: "#16a34a", color: "#fff", padding: "6px 10px", borderRadius: "6px", fontSize: "11px", fontWeight: 700, whiteSpace: "nowrap" }}>
+                WhatsApp
+              </span>
+            </div>
+          </div>
+        </div>
+      </div>
     </div>
   );
 }
