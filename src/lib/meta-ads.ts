@@ -1,0 +1,500 @@
+const GRAPH_VERSION = process.env.WHATSAPP_GRAPH_VERSION || "v21.0";
+const DEFAULT_AD_ACCOUNT_ID = "525425560308210";
+
+export interface MetaAdsCampaignSummary {
+  id: string;
+  name: string;
+  status: string;
+  effectiveStatus: string;
+  objective: string;
+  dailyBudgetInr: number | null;
+  spendInr: number;
+  impressions: number;
+  reach: number;
+  clicks: number;
+  ctr: number;
+  chats: number;
+  costPerChatInr: number | null;
+}
+
+export interface MetaAdsPlacementRow {
+  platform: string;
+  position: string;
+  spendInr: number;
+  impressions: number;
+  clicks: number;
+  chats: number;
+  costPerChatInr: number | null;
+  isWasteful: boolean;
+}
+
+export interface MetaAdsDashboardData {
+  ok: boolean;
+  permissionError?: string;
+  account: {
+    id: string;
+    name: string;
+    currency: string;
+    spendCapInr: number | null;
+    amountSpentInr: number;
+    remainingLimitInr: number | null;
+  };
+  campaigns: MetaAdsCampaignSummary[];
+  placements: MetaAdsPlacementRow[];
+  guardrailAlerts: string[];
+}
+
+function getAdsConfig(): { token: string; actId: string } {
+  const token =
+    process.env.META_ADS_TOKEN?.trim() ||
+    process.env.META_SOCIAL_TOKEN?.trim() ||
+    "";
+  const rawAct =
+    process.env.META_AD_ACCOUNT_ID?.trim() || DEFAULT_AD_ACCOUNT_ID;
+  const actId = rawAct.startsWith("act_") ? rawAct : `act_${rawAct}`;
+  return { token, actId };
+}
+
+function extractChatCount(
+  actions?: Array<{ action_type?: string; value?: string }>
+): number {
+  if (!Array.isArray(actions)) return 0;
+  const match = actions.find(
+    (a) =>
+      a.action_type === "onsite_conversion.messaging_conversation_started_7d" ||
+      a.action_type === "onsite_conversion.messaging_first_reply"
+  );
+  return match ? Number(match.value || 0) : 0;
+}
+
+export async function getMetaAdsDashboard(): Promise<MetaAdsDashboardData> {
+  const { token, actId } = getAdsConfig();
+  const emptyAccount = {
+    id: actId,
+    name: "Yaga Traders",
+    currency: "INR",
+    spendCapInr: null,
+    amountSpentInr: 0,
+    remainingLimitInr: null,
+  };
+
+  if (!token) {
+    return {
+      ok: false,
+      permissionError: "META_ADS_TOKEN / META_SOCIAL_TOKEN not configured",
+      account: emptyAccount,
+      campaigns: [],
+      placements: [],
+      guardrailAlerts: [],
+    };
+  }
+
+  try {
+    const accRes = await fetch(
+      `https://graph.facebook.com/${GRAPH_VERSION}/${encodeURIComponent(
+        actId
+      )}?fields=name,currency,spend_cap,amount_spent&access_token=${encodeURIComponent(
+        token
+      )}`,
+      { cache: "no-store" }
+    );
+    const accJson = (await accRes.json().catch(() => ({}))) as {
+      name?: string;
+      currency?: string;
+      spend_cap?: string;
+      amount_spent?: string;
+      error?: { message?: string };
+    };
+
+    if (!accRes.ok || accJson.error) {
+      return {
+        ok: false,
+        permissionError:
+          accJson.error?.message || `Meta Ads HTTP ${accRes.status}`,
+        account: emptyAccount,
+        campaigns: [],
+        placements: [],
+        guardrailAlerts: [],
+      };
+    }
+
+    const spendCapInr =
+      accJson.spend_cap && Number(accJson.spend_cap) > 0
+        ? Number(accJson.spend_cap) / 100
+        : null;
+    const amountSpentInr = Number(accJson.amount_spent || 0) / 100;
+    const remainingLimitInr =
+      spendCapInr !== null ? Math.max(0, spendCapInr - amountSpentInr) : null;
+
+    const [campRes, insRes, plRes] = await Promise.all([
+      fetch(
+        `https://graph.facebook.com/${GRAPH_VERSION}/${encodeURIComponent(
+          actId
+        )}/campaigns?fields=id,name,status,effective_status,objective,daily_budget&limit=20&access_token=${encodeURIComponent(
+          token
+        )}`,
+        { cache: "no-store" }
+      ),
+      fetch(
+        `https://graph.facebook.com/${GRAPH_VERSION}/${encodeURIComponent(
+          actId
+        )}/insights?level=campaign&date_preset=last_7d&fields=campaign_id,spend,impressions,reach,clicks,ctr,actions&limit=50&access_token=${encodeURIComponent(
+          token
+        )}`,
+        { cache: "no-store" }
+      ),
+      fetch(
+        `https://graph.facebook.com/${GRAPH_VERSION}/${encodeURIComponent(
+          actId
+        )}/insights?date_preset=last_7d&breakdowns=publisher_platform,platform_position&fields=spend,impressions,clicks,actions&limit=50&access_token=${encodeURIComponent(
+          token
+        )}`,
+        { cache: "no-store" }
+      ),
+    ]);
+
+    const campJson = (await campRes.json().catch(() => ({}))) as {
+      data?: Array<{
+        id: string;
+        name: string;
+        status: string;
+        effective_status: string;
+        objective: string;
+        daily_budget?: string;
+      }>;
+    };
+    const insJson = (await insRes.json().catch(() => ({}))) as {
+      data?: Array<{
+        campaign_id: string;
+        spend?: string;
+        impressions?: string;
+        reach?: string;
+        clicks?: string;
+        ctr?: string;
+        actions?: Array<{ action_type?: string; value?: string }>;
+      }>;
+    };
+    const plJson = (await plRes.json().catch(() => ({}))) as {
+      data?: Array<{
+        publisher_platform?: string;
+        platform_position?: string;
+        spend?: string;
+        impressions?: string;
+        clicks?: string;
+        actions?: Array<{ action_type?: string; value?: string }>;
+      }>;
+    };
+
+    const insByCamp = new Map(
+      (insJson.data || []).map((row) => [row.campaign_id, row])
+    );
+
+    const campaigns: MetaAdsCampaignSummary[] = (campJson.data || []).map((c) => {
+      const ins = insByCamp.get(c.id);
+      const spendInr = Number(ins?.spend || 0);
+      const chats = extractChatCount(ins?.actions);
+      return {
+        id: c.id,
+        name: c.name,
+        status: c.status,
+        effectiveStatus: c.effective_status,
+        objective: c.objective,
+        dailyBudgetInr: c.daily_budget ? Number(c.daily_budget) / 100 : null,
+        spendInr,
+        impressions: Number(ins?.impressions || 0),
+        reach: Number(ins?.reach || 0),
+        clicks: Number(ins?.clicks || 0),
+        ctr: Number(ins?.ctr || 0),
+        chats,
+        costPerChatInr: chats > 0 ? spendInr / chats : null,
+      };
+    });
+
+    const placements: MetaAdsPlacementRow[] = (plJson.data || [])
+      .map((p) => {
+        const platform = String(p.publisher_platform || "unknown");
+        const position = String(p.platform_position || "unknown");
+        const spendInr = Number(p.spend || 0);
+        const chats = extractChatCount(p.actions);
+        const cpr = chats > 0 ? spendInr / chats : null;
+        const isWasteful =
+          platform === "audience_network" ||
+          (platform === "whatsapp" && position === "status") ||
+          (spendInr >= 60 && chats === 0) ||
+          (cpr !== null && cpr > 45);
+        return {
+          platform,
+          position,
+          spendInr,
+          impressions: Number(p.impressions || 0),
+          clicks: Number(p.clicks || 0),
+          chats,
+          costPerChatInr: cpr,
+          isWasteful,
+        };
+      })
+      .sort((a, b) => b.spendInr - a.spendInr);
+
+    const guardrailAlerts: string[] = [];
+    if (remainingLimitInr !== null && remainingLimitInr < 1000) {
+      guardrailAlerts.push(
+        `Account Spending Limit warning: only ₹${remainingLimitInr.toFixed(
+          2
+        )} remaining out of ₹${spendCapInr?.toFixed(2)}.`
+      );
+    }
+    const wasteSpend = placements
+      .filter(
+        (p) =>
+          p.platform === "audience_network" ||
+          (p.platform === "whatsapp" && p.position === "status")
+      )
+      .reduce((s, p) => s + p.spendInr, 0);
+    if (wasteSpend > 0) {
+      guardrailAlerts.push(
+        `₹${wasteSpend.toFixed(
+          2
+        )} spent on Audience Network / WhatsApp Status in the last 7 days — use Manual Placements (FB Feed + IG Feed + IG Reels ONLY).`
+      );
+    }
+    for (const c of campaigns) {
+      if (
+        c.effectiveStatus === "ACTIVE" &&
+        ((c.spendInr >= 80 && c.chats === 0) ||
+          (c.costPerChatInr !== null && c.costPerChatInr > 45))
+      ) {
+        guardrailAlerts.push(
+          `Active campaign "${c.name}" has high cost or 0 chats (₹${c.spendInr.toFixed(
+            2
+          )} spent, ${c.chats} chats) — review or pause.`
+        );
+      }
+    }
+
+    return {
+      ok: true,
+      account: {
+        id: actId,
+        name: accJson.name || "Yaga Traders",
+        currency: accJson.currency || "INR",
+        spendCapInr,
+        amountSpentInr,
+        remainingLimitInr,
+      },
+      campaigns,
+      placements,
+      guardrailAlerts,
+    };
+  } catch (err) {
+    return {
+      ok: false,
+      permissionError:
+        err instanceof Error ? err.message : "Failed to load Meta Ads",
+      account: emptyAccount,
+      campaigns: [],
+      placements: [],
+      guardrailAlerts: [],
+    };
+  }
+}
+
+export async function toggleMetaCampaignStatus(input: {
+  campaignId: string;
+  status: "ACTIVE" | "PAUSED";
+}): Promise<{ ok: boolean; error?: string }> {
+  const { token } = getAdsConfig();
+  if (!token) return { ok: false, error: "META_ADS_TOKEN not configured" };
+
+  const res = await fetch(
+    `https://graph.facebook.com/${GRAPH_VERSION}/${encodeURIComponent(
+      input.campaignId
+    )}`,
+    {
+      method: "POST",
+      body: new URLSearchParams({
+        status: input.status,
+        access_token: token,
+      }),
+    }
+  );
+  const data = (await res.json().catch(() => ({}))) as {
+    success?: boolean;
+    error?: { message?: string };
+  };
+  if (!res.ok || data.error) {
+    return {
+      ok: false,
+      error: data.error?.message || `Meta update HTTP ${res.status}`,
+    };
+  }
+  return { ok: true };
+}
+
+export async function launchSafeMetaAdPreset(input: {
+  preset: "product_boost" | "b2b_yagadiginexus";
+  campaignName: string;
+  dailyBudgetInr: number;
+  pageId: string;
+  primaryText: string;
+  headline: string;
+  imageUrl?: string;
+  activateImmediately?: boolean;
+}): Promise<{
+  ok: boolean;
+  campaignId?: string;
+  adSetId?: string;
+  adId?: string;
+  error?: string;
+}> {
+  const { token, actId } = getAdsConfig();
+  if (!token) return { ok: false, error: "META_ADS_TOKEN not configured" };
+
+  const budgetPaise = Math.max(10000, Math.round(input.dailyBudgetInr * 100));
+  const targetStatus = input.activateImmediately ? "ACTIVE" : "PAUSED";
+
+  // 1. Create Campaign (Outcome: Engagement / Messaging)
+  const campRes = await fetch(
+    `https://graph.facebook.com/${GRAPH_VERSION}/${encodeURIComponent(
+      actId
+    )}/campaigns`,
+    {
+      method: "POST",
+      body: new URLSearchParams({
+        name: input.campaignName.slice(0, 120),
+        objective: "OUTCOME_ENGAGEMENT",
+        status: targetStatus,
+        special_ad_categories: "[]",
+        access_token: token,
+      }),
+    }
+  );
+  const campData = (await campRes.json().catch(() => ({}))) as {
+    id?: string;
+    error?: { message?: string };
+  };
+  if (!campRes.ok || !campData.id) {
+    return {
+      ok: false,
+      error: campData.error?.message || `Campaign create failed (${campRes.status})`,
+    };
+  }
+
+  // 2. Hard-locked Safe Targeting & Manual Placements (NO Audience Network, NO WA Status!)
+  const targeting: Record<string, unknown> = {
+    geo_locations: { countries: ["IN"] },
+    age_min: input.preset === "b2b_yagadiginexus" ? 23 : 18,
+    age_max: input.preset === "b2b_yagadiginexus" ? 48 : 55,
+    publisher_platforms: ["facebook", "instagram"],
+    facebook_positions: ["feed"],
+    instagram_positions: ["stream", "reels"],
+  };
+  if (input.preset === "b2b_yagadiginexus") {
+    targeting.genders = [1]; // Male (100% of prior chats came from Male 23-48)
+  }
+
+  const adSetRes = await fetch(
+    `https://graph.facebook.com/${GRAPH_VERSION}/${encodeURIComponent(
+      actId
+    )}/adsets`,
+    {
+      method: "POST",
+      body: new URLSearchParams({
+        name: `${input.campaignName.slice(0, 80)} - Safe Feed+Reels`,
+        campaign_id: campData.id,
+        daily_budget: String(budgetPaise),
+        billing_event: "IMPRESSIONS",
+        optimization_goal: "CONVERSATIONS",
+        destination_type: "WHATSAPP",
+        promoted_object: JSON.stringify({ page_id: input.pageId }),
+        targeting: JSON.stringify(targeting),
+        status: targetStatus,
+        access_token: token,
+      }),
+    }
+  );
+  const adSetData = (await adSetRes.json().catch(() => ({}))) as {
+    id?: string;
+    error?: { message?: string };
+  };
+  if (!adSetRes.ok || !adSetData.id) {
+    return {
+      ok: false,
+      campaignId: campData.id,
+      error: adSetData.error?.message || `AdSet create failed (${adSetRes.status})`,
+    };
+  }
+
+  // 3. Create Ad Creative (Clean Single Image / Link to WhatsApp — zero Carousel Video warnings)
+  const creativeSpec = {
+    page_id: input.pageId,
+    link_data: {
+      message: input.primaryText.slice(0, 2000),
+      name: input.headline.slice(0, 120),
+      link: "https://wa.me/919787608569",
+      ...(input.imageUrl ? { picture: input.imageUrl } : {}),
+      call_to_action: {
+        type: "WHATSAPP_MESSAGE",
+        value: { app_destination: "WHATSAPP" },
+      },
+    },
+  };
+
+  const crRes = await fetch(
+    `https://graph.facebook.com/${GRAPH_VERSION}/${encodeURIComponent(
+      actId
+    )}/adcreatives`,
+    {
+      method: "POST",
+      body: new URLSearchParams({
+        name: `${input.campaignName.slice(0, 60)} Creative`,
+        object_story_spec: JSON.stringify(creativeSpec),
+        access_token: token,
+      }),
+    }
+  );
+  const crData = (await crRes.json().catch(() => ({}))) as {
+    id?: string;
+    error?: { message?: string };
+  };
+  if (!crRes.ok || !crData.id) {
+    return {
+      ok: false,
+      campaignId: campData.id,
+      adSetId: adSetData.id,
+      error: crData.error?.message || `Creative create failed (${crRes.status})`,
+    };
+  }
+
+  const adRes = await fetch(
+    `https://graph.facebook.com/${GRAPH_VERSION}/${encodeURIComponent(actId)}/ads`,
+    {
+      method: "POST",
+      body: new URLSearchParams({
+        name: `${input.campaignName.slice(0, 80)} Ad`,
+        adset_id: adSetData.id,
+        creative: JSON.stringify({ creative_id: crData.id }),
+        status: targetStatus,
+        access_token: token,
+      }),
+    }
+  );
+  const adData = (await adRes.json().catch(() => ({}))) as {
+    id?: string;
+    error?: { message?: string };
+  };
+  if (!adRes.ok || !adData.id) {
+    return {
+      ok: false,
+      campaignId: campData.id,
+      adSetId: adSetData.id,
+      error: adData.error?.message || `Ad create failed (${adRes.status})`,
+    };
+  }
+
+  return {
+    ok: true,
+    campaignId: campData.id,
+    adSetId: adSetData.id,
+    adId: adData.id,
+  };
+}

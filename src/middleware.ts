@@ -15,6 +15,7 @@ const SELF_AUTH_API_PATHS = [
   "/api/admin/social/quick-post",
   "/api/admin/social/dms",
   "/api/admin/social/analytics",
+  "/api/admin/social/ads",
 ];
 
 function isSelfAuthApi(pathname: string): boolean {

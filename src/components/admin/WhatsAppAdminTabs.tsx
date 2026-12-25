@@ -9,9 +9,10 @@ import { SocialCommentsPanel } from "@/components/admin/SocialCommentsPanel";
 import { QuickPostComposerPanel } from "@/components/admin/QuickPostComposerPanel";
 import { SocialDmsPanel } from "@/components/admin/SocialDmsPanel";
 import { SocialAnalyticsPanel } from "@/components/admin/SocialAnalyticsPanel";
+import { MetaAdsControlPanel } from "@/components/admin/MetaAdsControlPanel";
 
 export function WhatsAppAdminTabs() {
-  const [tab, setTab] = useState<"whatsapp" | "ai" | "broadcast" | "reels" | "comments" | "dms" | "quickpost" | "analytics">("whatsapp");
+  const [tab, setTab] = useState<"whatsapp" | "ai" | "broadcast" | "reels" | "comments" | "dms" | "quickpost" | "analytics" | "ads">("whatsapp");
 
   return (
     <div style={{ display: "grid", gap: "16px" }}>
@@ -80,6 +81,13 @@ export function WhatsAppAdminTabs() {
         >
           📊 Analytics
         </button>
+        <button
+          type="button"
+          className={tab === "ads" ? "btn" : "btn outline"}
+          onClick={() => setTab("ads")}
+        >
+          🎯 Meta Ads Control
+        </button>
       </div>
 
       {tab === "whatsapp" ? (
@@ -96,8 +104,10 @@ export function WhatsAppAdminTabs() {
         <SocialDmsPanel />
       ) : tab === "quickpost" ? (
         <QuickPostComposerPanel />
-      ) : (
+      ) : tab === "analytics" ? (
         <SocialAnalyticsPanel />
+      ) : (
+        <MetaAdsControlPanel />
       )}
     </div>
   );
