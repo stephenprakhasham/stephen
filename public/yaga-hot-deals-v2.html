@@ -913,7 +913,7 @@ body:has(#admin:not(.hidden))::after{content:"";position:fixed;bottom:-15%;right
 .admin-page-head h2{color:#20202a!important}
 .admin-page-head p{color:#6f6b70!important}
 .admin-section-title{color:#20202a!important}
-body:has(#admin:not(.hidden)) .site-nav,body:has(#admin:not(.hidden)) .language-bar,body:has(#admin:not(.hidden)) main{display:none!important}
+body:has(#admin:not(.hidden)) .carousel,body:has(#admin:not(.hidden)) #top,body:has(#admin:not(.hidden)) .site-nav,body:has(#admin:not(.hidden)) .language-bar,body:has(#admin:not(.hidden)) main{display:none!important}
 @media(max-width:800px){.admin-shell{grid-template-columns:1fr}.admin-sidebar{border-right:0;border-bottom:1px solid rgba(169,145,255,.18);border-radius:22px 22px 0 0;flex-direction:row;flex-wrap:wrap;gap:4px}.admin-brand{width:100%;border-bottom:0;margin-bottom:0;padding-bottom:8px}.admin-nav{flex-direction:row;flex-wrap:wrap}.admin-tab{width:auto}}
 
 /* Order cards - timeline style */
@@ -943,13 +943,34 @@ body:has(#admin:not(.hidden)) .site-nav,body:has(#admin:not(.hidden)) .language-
 .admin-modal-card{background:#fff!important;border:1px solid #eae6df!important;box-shadow:0 24px 60px rgba(43,31,45,.18)!important}
 .admin-modal-card h3{color:#1A1A2E!important}
 .admin-modal-close{background:#f8f5ef!important;color:#1A1A2E!important}
-.admin-logout{border:1px solid #e0d9cf!important;background:#fff!important;color:#b3261e!important}
-.admin-logout:hover{background:#fdf0ee!important}
-.admin-tab{color:#6f6b70!important}
-.admin-tab:hover{background:#f8f5ef!important;color:#1A1A2E!important}
-.admin-tab.active{background:linear-gradient(110deg,#FF6B35,#E8550F)!important;color:#fff!important}
-.admin-sidebar{background:#fff!important;border-right:1px solid #eae6df!important}
-.admin-brand{color:#1A1A2E!important;border-bottom:1px solid #eae6df!important}
+.admin-logout{border:1px solid rgba(248,113,113,.28)!important;background:rgba(239,68,68,.08)!important;color:#fca5a5!important;margin-top:14px;border-radius:11px;padding:10px 12px;font-size:13px;font-weight:700;display:flex;align-items:center;gap:8px;justify-content:center;transition:all .18s ease}
+.admin-logout:hover{background:rgba(239,68,68,.22)!important;color:#fff!important;border-color:rgba(248,113,113,.5)!important}
+#admin.admin-console{max-width:1460px!important;margin:14px auto!important;padding:0!important;border-radius:24px!important;overflow:hidden!important;border:1px solid rgba(15,23,42,.08)!important;box-shadow:0 24px 60px rgba(15,23,42,.14)!important}
+.admin-shell{display:grid;grid-template-columns:268px 1fr;min-height:calc(100vh - 28px)}
+.admin-sidebar{background:linear-gradient(180deg,#0b1021 0%,#111936 55%,#0f172a 100%)!important;border-right:1px solid rgba(255,255,255,.08)!important;padding:18px 14px!important;border-radius:0!important;position:sticky;top:0;max-height:100vh;overflow-y:auto;scrollbar-width:thin;scrollbar-color:rgba(255,255,255,.18) transparent}
+.admin-sidebar::-webkit-scrollbar{width:5px}
+.admin-sidebar::-webkit-scrollbar-thumb{background:rgba(255,255,255,.16);border-radius:999px}
+.admin-brand{display:flex;align-items:center;gap:10px;padding:4px 6px 14px!important;border-bottom:1px solid rgba(255,255,255,.09)!important;margin-bottom:12px!important;color:#fff!important}
+.admin-brand-logo{width:38px;height:38px;border-radius:12px;background:linear-gradient(135deg,#ff7a18 0%,#f97316 55%,#e11d48 100%);display:grid;place-items:center;font-weight:900;font-size:18px;color:#fff;box-shadow:0 8px 20px rgba(249,115,22,.4);flex-shrink:0}
+.admin-brand-text{display:flex;flex-direction:column;gap:2px;min-width:0}
+.admin-brand-title{font-size:15px;font-weight:900;letter-spacing:.04em;color:#fff;display:flex;align-items:center;gap:6px}
+.admin-brand-pill{background:linear-gradient(135deg,#ff8a00,#ff5500);color:#fff;font-size:10px;font-weight:900;padding:2px 7px;border-radius:6px;letter-spacing:.08em}
+.admin-brand-sub{font-size:10px;font-weight:700;color:#94a3b8;display:flex;align-items:center;gap:5px;letter-spacing:.06em}
+.admin-brand-dot{width:6px;height:6px;border-radius:50%;background:#10b981;box-shadow:0 0 8px #10b981}
+.shop-switcher{display:flex;gap:5px;padding:5px!important;background:rgba(255,255,255,.06)!important;border:1px solid rgba(255,255,255,.09)!important;border-radius:12px!important;margin-bottom:12px!important}
+.admin-nav{display:flex;flex-direction:column;gap:3px}
+.admin-nav-group{font-size:10px;font-weight:800;letter-spacing:.12em;color:#64748b;padding:12px 10px 4px;text-transform:uppercase}
+.admin-nav-group:first-child{padding-top:2px}
+.admin-tab{display:flex;align-items:center;gap:10px;width:100%;padding:9px 11px!important;border:0;border-radius:11px;background:transparent!important;color:#cbd5e1!important;font-size:13px!important;font-weight:600!important;cursor:pointer;text-align:left;transition:all .18s ease!important}
+.admin-tab .nav-ico{width:26px;height:26px;border-radius:8px;background:rgba(255,255,255,.06);display:inline-grid;place-items:center;font-size:13px;flex-shrink:0;transition:background .18s ease}
+.admin-tab .nav-badge{margin-left:auto;font-size:9px;font-weight:800;padding:2px 7px;border-radius:999px;background:linear-gradient(135deg,#10b981,#06b6d4);color:#fff;letter-spacing:.05em}
+.admin-tab:hover{background:rgba(255,255,255,.08)!important;color:#fff!important;transform:translateX(3px)}
+.admin-tab:hover .nav-ico{background:rgba(255,255,255,.12)}
+.admin-tab.active{background:linear-gradient(135deg,#ff7a18 0%,#f97316 55%,#ea580c 100%)!important;color:#fff!important;font-weight:800!important;box-shadow:0 8px 20px rgba(249,115,22,.36)!important;transform:translateX(2px)}
+.admin-tab.active .nav-ico{background:rgba(255,255,255,.22)}
+.admin-tab.active .nav-badge{background:rgba(255,255,255,.24)}
+.admin-content{padding:clamp(20px,3vw,32px)!important;background:#f8fafc!important;overflow:auto}
+@media(max-width:860px){.admin-shell{grid-template-columns:1fr}.admin-sidebar{position:static;max-height:none;border-right:0!important;border-bottom:1px solid rgba(255,255,255,.1)!important}.admin-nav{flex-direction:row;flex-wrap:wrap;gap:6px}.admin-nav-group{display:none}.admin-tab{width:auto!important}}
 .cart-drawer{background:linear-gradient(160deg,#fffdf8,#f8f5ef)!important;border-left:1px solid #eae6df!important}
 .cart-head h2{color:#1A1A2E!important}
 .cart-head small{color:#E8550F!important}
@@ -1408,31 +1429,45 @@ if (window.self === window.top) {
 <section id="admin" class="admin-console hidden" aria-label="Admin dashboard">
   <div class="admin-shell">
     <aside class="admin-sidebar">
-      <div class="admin-brand">YAGA <span>ADMIN</span></div>
-      <div class="shop-switcher" style="display:flex;gap:6px;padding:8px 10px;border-bottom:1px solid rgba(169,145,255,.15);margin-bottom:8px">
-        <button type="button" data-shop="retail" style="flex:1;padding:8px 6px;border-radius:8px;border:1px solid #e0d9cf;background:#fff;color:#20202a;font-weight:800;cursor:pointer;font-size:12px">🔥 Hot Deals</button>
-        <button type="button" data-shop="wholesale" style="flex:1;padding:8px 6px;border-radius:8px;border:1px solid #e0d9cf;background:#fff;color:#20202a;font-weight:800;cursor:pointer;font-size:12px">🏭 Wholesale</button>
+      <div class="admin-brand">
+        <div class="admin-brand-logo">Y</div>
+        <div class="admin-brand-text">
+          <div class="admin-brand-title">YAGA <span class="admin-brand-pill">ADMIN</span></div>
+          <div class="admin-brand-sub"><span class="admin-brand-dot"></span> COMMAND CENTER</div>
+        </div>
+      </div>
+      <div class="shop-switcher">
+        <button type="button" data-shop="retail" style="flex:1;padding:8px 6px;border-radius:8px;border:1px solid transparent;background:transparent;color:#cbd5e1;font-weight:800;cursor:pointer;font-size:12px;transition:all .18s ease">🔥 Hot Deals</button>
+        <button type="button" data-shop="wholesale" style="flex:1;padding:8px 6px;border-radius:8px;border:1px solid transparent;background:transparent;color:#cbd5e1;font-weight:800;cursor:pointer;font-size:12px;transition:all .18s ease">🏭 Wholesale</button>
       </div>
       <nav class="admin-nav">
-        <button class="admin-tab active" type="button" data-tab="dashboard">📊 <span>Dashboard</span></button>
-        <button class="admin-tab" type="button" data-tab="products">📦 <span>Products</span></button>
-        <button class="admin-tab" type="button" data-tab="banners">🖼️ <span>Banners</span></button>
-        <button class="admin-tab" type="button" data-tab="orders">🧾 <span>Orders</span></button>
-        <button class="admin-tab" type="button" data-tab="visitors">📊 <span>Visitors</span></button>
-        <button class="admin-tab" type="button" data-tab="leads">🧾 <span>Leads</span></button>
-        <button class="admin-tab" type="button" data-tab="team">👥 <span>Team</span></button>
-        <button class="admin-tab" type="button" data-tab="whatsapp">💬 <span>WhatsApp Bot</span></button>
-        <button class="admin-tab" type="button" data-tab="ai">🧠 <span>AI Brain</span></button>
-        <button class="admin-tab" type="button" data-tab="broadcast">📢 <span>Bulk Broadcast</span></button>
-        <button class="admin-tab" type="button" data-tab="reels">🎬 <span>6AM Reels</span></button>
-        <button class="admin-tab" type="button" data-tab="followups">📋 <span>Follow-Ups</span></button>
-        <button class="admin-tab" type="button" data-tab="voice">📞 <span>AI Voice</span></button>
-        <button class="admin-tab" type="button" data-tab="demo">📅 <span>Demo Bookings</span></button>
-        <button class="admin-tab" type="button" data-tab="comments">💬 <span>IG &amp; FB Comments</span></button>
-        <button class="admin-tab" type="button" data-tab="dms">📩 <span>IG &amp; FB DMs</span></button>
-        <button class="admin-tab" type="button" data-tab="quickpost">📸 <span>Quick Post / Story</span></button>
-        <button class="admin-tab" type="button" data-tab="analytics">📊 <span>Social Analytics</span></button>
-        <button class="admin-tab" type="button" data-tab="ads">🎯 <span>Meta Ads Control</span></button>
+        <div class="admin-nav-group">Core Store</div>
+        <button class="admin-tab active" type="button" data-tab="dashboard"><span class="nav-ico">📊</span><span>Dashboard</span></button>
+        <button class="admin-tab" type="button" data-tab="products"><span class="nav-ico">📦</span><span>Products</span></button>
+        <button class="admin-tab" type="button" data-tab="banners"><span class="nav-ico">🖼️</span><span>Banners</span></button>
+        <button class="admin-tab" type="button" data-tab="orders"><span class="nav-ico">🧾</span><span>Orders</span></button>
+
+        <div class="admin-nav-group">Customers &amp; AI</div>
+        <button class="admin-tab" type="button" data-tab="visitors"><span class="nav-ico">📈</span><span>Visitors</span></button>
+        <button class="admin-tab" type="button" data-tab="leads"><span class="nav-ico">🎯</span><span>Leads</span></button>
+        <button class="admin-tab" type="button" data-tab="team"><span class="nav-ico">👥</span><span>Team</span></button>
+        <button class="admin-tab" type="button" data-tab="whatsapp"><span class="nav-ico">💬</span><span>WhatsApp Bot</span></button>
+        <button class="admin-tab" type="button" data-tab="ai"><span class="nav-ico">🧠</span><span>AI Brain</span></button>
+        <button class="admin-tab" type="button" data-tab="followups"><span class="nav-ico">📋</span><span>Follow-Ups</span></button>
+        <button class="admin-tab" type="button" data-tab="voice"><span class="nav-ico">📞</span><span>AI Voice</span></button>
+        <button class="admin-tab" type="button" data-tab="demo"><span class="nav-ico">📅</span><span>Demo Bookings</span></button>
+
+        <div class="admin-nav-group">Social &amp; Reels</div>
+        <button class="admin-tab" type="button" data-tab="broadcast"><span class="nav-ico">📢</span><span>Bulk Broadcast</span></button>
+        <button class="admin-tab" type="button" data-tab="reels"><span class="nav-ico">🎬</span><span>6AM Reels</span></button>
+        <button class="admin-tab" type="button" data-tab="quickpost"><span class="nav-ico">📸</span><span>Quick Post / Story</span></button>
+        <button class="admin-tab" type="button" data-tab="comments"><span class="nav-ico">💭</span><span>IG &amp; FB Comments</span></button>
+        <button class="admin-tab" type="button" data-tab="dms"><span class="nav-ico">📩</span><span>IG &amp; FB DMs</span></button>
+        <button class="admin-tab" type="button" data-tab="analytics"><span class="nav-ico">📉</span><span>Social Analytics</span></button>
+
+        <div class="admin-nav-group">Paid Growth</div>
+        <button class="admin-tab" type="button" data-tab="ads"><span class="nav-ico">🚀</span><span>Meta Ads Control</span><span class="nav-badge">LIVE</span></button>
+
         <button id="logout" type="button" class="admin-logout">🚪 Logout</button>
       </nav>
     </aside>
@@ -7317,9 +7352,10 @@ if($("voiceMicBtn")) $("voiceMicBtn").onclick=()=>{
   const trust=$("ymTrust"); if(trust)trust.innerHTML=isWholesale?"<span>🏭 Bulk prices</span><span>📦 Low MOQ</span><span>🚚 Fast dispatch</span><span>✅ GST bill</span>":"<span>🔒 Secure</span><span>🚚 Fast delivery</span><span>↩️ Easy returns</span><span>✅ GST bill</span>";
   document.querySelectorAll(".shop-switcher [data-shop]").forEach(btn=>{
     const active = (btn.dataset.shop==="wholesale")===isWholesale;
-    btn.style.background = active ? "linear-gradient(110deg,#FF8A4C,#FF6B35)" : "#fff";
-    btn.style.color = active ? "#fff" : "#20202a";
-    btn.style.borderColor = active ? "#FF6B35" : "#e0d9cf";
+    btn.style.background = active ? "linear-gradient(135deg,#ff7a18,#ea580c)" : "transparent";
+    btn.style.color = active ? "#fff" : "#cbd5e1";
+    btn.style.borderColor = active ? "rgba(255,122,24,.4)" : "transparent";
+    btn.style.boxShadow = active ? "0 4px 12px rgba(249,115,22,.32)" : "none";
     btn.onclick = ()=>{ const path = btn.dataset.shop==="wholesale" ? "/yagawholesale" : "/yaga-hot-deals"; if(window.parent!==window){window.parent.postMessage({type:"ym-nav",path},"*");}else{location.href=path;} };
   });
   if(isWholesale){
