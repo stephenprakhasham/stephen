@@ -249,51 +249,58 @@ export async function generateAiStudioSlides(input: {
     ? SLIDESHOW_SCENES.filter((s) => s.id === input.onlySceneId)
     : SLIDESHOW_SCENES;
 
-  const generated = await Promise.all(
-    targetScenes.map(async (scene, idx) => {
-      const seed = runSeed + idx * 137 + Math.floor(Math.random() * 97);
-      const prompt = `${scene.prompt}, tailored for ${input.productTitle.slice(0, 40)}`;
-      const buf = await fetchPollinationsBackdrop(prompt, seed);
-      let bgPublicId: string | undefined;
-      let backdropUrl = "";
-      let source: "pollinations" | "fallback" = "fallback";
+  const generated: GeneratedSlideItem[] = [];
+  for (let idx = 0; idx < targetScenes.length; idx++) {
+    const scene = targetScenes[idx];
+    const seed = runSeed + idx * 137 + Math.floor(Math.random() * 97);
+    const prompt = `${scene.prompt}, tailored for ${input.productTitle.slice(0, 40)}`;
+    let buf = await fetchPollinationsBackdrop(prompt, seed);
+    if (!buf) {
+      await new Promise((r) => setTimeout(r, 1200));
+      buf = await fetchPollinationsBackdrop(prompt, seed + 7);
+    }
+    let bgPublicId: string | undefined;
+    let backdropUrl = "";
+    let source: "pollinations" | "fallback" = "fallback";
 
-      if (buf) {
-        const upBg = await uploadBufferToCloudinary(
-          buf,
-          "image/jpeg",
-          "yaga-slideshow-bgs",
-          `bg_${scene.id}_${seed}`
-        );
-        if (upBg.ok && upBg.publicId && upBg.secureUrl) {
-          bgPublicId = upBg.publicId;
-          backdropUrl = upBg.secureUrl;
-          source = "pollinations";
-        }
+    if (buf) {
+      const upBg = await uploadBufferToCloudinary(
+        buf,
+        "image/jpeg",
+        "yaga-slideshow-bgs",
+        `bg_${scene.id}_${seed}`
+      );
+      if (upBg.ok && upBg.publicId && upBg.secureUrl) {
+        bgPublicId = upBg.publicId;
+        backdropUrl = upBg.secureUrl;
+        source = "pollinations";
       }
+    }
 
-      const compositeUrl = buildCompositeSlideUrl({
-        cloudName: cfg.cloudName,
-        bgPublicId,
-        fallbackHex: scene.fallbackHex,
-        productPublicId,
-        sceneId: scene.id,
-        productTitle: input.productTitle,
-        price: input.price,
-        showPriceBadge: input.showPriceBadge ?? false,
-      });
+    const compositeUrl = buildCompositeSlideUrl({
+      cloudName: cfg.cloudName,
+      bgPublicId,
+      fallbackHex: scene.fallbackHex,
+      productPublicId,
+      sceneId: scene.id,
+      productTitle: input.productTitle,
+      price: input.price,
+      showPriceBadge: input.showPriceBadge ?? false,
+    });
 
-      return {
-        sceneId: scene.id,
-        label: scene.label,
-        badge: scene.badge,
-        backdropUrl: backdropUrl || compositeUrl,
-        compositeUrl,
-        bgPublicId,
-        source,
-      } satisfies GeneratedSlideItem;
-    })
-  );
+    generated.push({
+      sceneId: scene.id,
+      label: scene.label,
+      badge: scene.badge,
+      backdropUrl: backdropUrl || compositeUrl,
+      compositeUrl,
+      bgPublicId,
+      source,
+    });
+    if (idx < targetScenes.length - 1) {
+      await new Promise((r) => setTimeout(r, 500));
+    }
+  }
 
   const mergedSlides =
     input.onlySceneId && existing?.slides?.length
