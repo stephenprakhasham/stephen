@@ -2502,71 +2502,102 @@ if (window.self === window.top) {
         <div id="saList" style="display:grid;gap:10px;font-size:13px;color:#475569">Open this tab or click <strong>🔄 Refresh Analytics</strong> to load live metrics…</div>
       </div>
       <div id="tab-ads" class="admin-tab-panel">
-        <div class="admin-page-head" style="display:flex;justify-content:space-between;align-items:flex-start;gap:12px;flex-wrap:wrap">
+        <div style="background:linear-gradient(135deg,#0f172a 0%,#1e1b4b 58%,#0f766e 100%);color:#fff;border-radius:18px;padding:20px 22px;margin-bottom:16px;box-shadow:0 14px 36px rgba(15,23,42,0.18);display:flex;justify-content:space-between;align-items:center;gap:14px;flex-wrap:wrap">
           <div>
-            <h2>🎯 Meta Ads Control &amp; Safe 1-Click Launcher</h2>
-            <p>Live spend, placement waste guardrails, and safe Feed + Reels WhatsApp campaign launcher (Audience Network permanently OFF).</p>
+            <div style="font-size:11px;letter-spacing:1.4px;text-transform:uppercase;color:#5eead4;font-weight:700;margin-bottom:4px">YAGA AGENCY COMMAND CENTER</div>
+            <h2 style="margin:0;font-size:21px;color:#fff">🎯 Meta Ads Executive Control &amp; Safe Launcher</h2>
+            <p style="margin:4px 0 0;font-size:13px;color:rgba(255,255,255,0.8)">Live 7-Day Performance, Root-Cause Diagnostics, PDF/CSV Reports &amp; Feed+Reels Safe Launcher</p>
           </div>
           <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">
-            <button type="button" id="maPrintPdfBtn" class="btn-secondary" style="padding:8px 12px;font-size:12px">🖨️ Print / PDF Report</button>
-            <button type="button" id="maCsvBtn" class="btn-secondary" style="padding:8px 12px;font-size:12px">📥 CSV</button>
-            <button type="button" id="maCopyReportBtn" class="btn-secondary" style="padding:8px 12px;font-size:12px">📋 Copy Summary</button>
-            <button type="button" id="maGuardrailBtn" class="btn-secondary" style="padding:8px 12px;font-size:12px">📲 WA Alert</button>
-            <button type="button" id="maRefreshBtn" class="btn" style="padding:8px 14px;font-size:12px">🔄 Refresh</button>
+            <button type="button" id="maPrintPdfBtn" style="background:rgba(255,255,255,0.14);color:#fff;border:1px solid rgba(255,255,255,0.24);border-radius:10px;padding:8px 12px;font-size:12px;font-weight:600;cursor:pointer">🖨️ PDF Report</button>
+            <button type="button" id="maCsvBtn" style="background:rgba(255,255,255,0.14);color:#fff;border:1px solid rgba(255,255,255,0.24);border-radius:10px;padding:8px 12px;font-size:12px;font-weight:600;cursor:pointer">📥 CSV</button>
+            <button type="button" id="maCopyReportBtn" style="background:rgba(255,255,255,0.14);color:#fff;border:1px solid rgba(255,255,255,0.24);border-radius:10px;padding:8px 12px;font-size:12px;font-weight:600;cursor:pointer">📋 Copy</button>
+            <button type="button" id="maGuardrailBtn" style="background:rgba(255,255,255,0.14);color:#fff;border:1px solid rgba(255,255,255,0.24);border-radius:10px;padding:8px 12px;font-size:12px;font-weight:600;cursor:pointer">📲 WA Alert</button>
+            <button type="button" id="maRefreshBtn" style="background:#10b981;color:#06281e;border:none;border-radius:10px;padding:9px 15px;font-size:12px;font-weight:800;cursor:pointer">🔄 Refresh</button>
           </div>
         </div>
+
         <div id="maNotice" class="admin-warning hidden" style="margin-bottom:12px"></div>
         <div id="maAlerts" class="admin-warning hidden" style="margin-bottom:12px;background:#fef2f2;color:#991b1b;border-color:#ef4444"></div>
-        <div id="maSummaryGrid" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(140px,1fr));gap:10px;margin-bottom:12px"></div>
-        <div id="maDailyChart" style="margin-bottom:12px"></div>
-        <div id="maPlacements" style="display:grid;gap:6px;margin-bottom:14px"></div>
-        <div id="maCampaigns" style="display:grid;gap:8px;margin-bottom:14px;overflow-x:auto"></div>
-        <div id="maDeepAnalysis" style="display:grid;gap:12px;margin-bottom:14px"></div>
-        <div class="reel-card" style="display:grid;gap:10px">
-          <strong style="font-size:15px">🚀 Launch Safe Feed + Reels WhatsApp Campaign</strong>
-          <div style="display:flex;gap:8px;flex-wrap:wrap">
-            <button type="button" class="btn-secondary ma-obj-btn active" data-obj="leads" style="padding:6px 12px;font-size:12px">💬 Objective: WhatsApp Leads</button>
-            <button type="button" class="btn-secondary ma-obj-btn" data-obj="views" style="padding:6px 12px;font-size:12px">👁️ Objective: Reel Views (ThruPlay)</button>
+
+        <div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:16px;padding:6px;background:#f1f5f9;border-radius:12px">
+          <button type="button" class="btn-secondary ma-subtab active" data-view="overview" style="padding:8px 14px;font-size:12px;border-radius:8px;font-weight:700">📊 Overview &amp; Charts</button>
+          <button type="button" class="btn-secondary ma-subtab" data-view="campaigns" style="padding:8px 14px;font-size:12px;border-radius:8px;font-weight:700">📋 Campaign Report</button>
+          <button type="button" class="btn-secondary ma-subtab" data-view="analysis" style="padding:8px 14px;font-size:12px;border-radius:8px;font-weight:700">🧠 Deep Analysis &amp; ROI</button>
+          <button type="button" class="btn-secondary ma-subtab" data-view="launcher" style="padding:8px 14px;font-size:12px;border-radius:8px;font-weight:700">🚀 Safe 1-Click Launcher</button>
+        </div>
+
+        <div id="maSecOverview" style="display:grid;gap:14px">
+          <div id="maSummaryGrid" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(160px,1fr));gap:12px"></div>
+          <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(300px,1fr));gap:14px;align-items:start">
+            <div id="maDailyChart"></div>
+            <div id="maPlacements" style="display:grid;gap:8px"></div>
           </div>
-          <div style="display:flex;gap:8px;flex-wrap:wrap">
-            <button type="button" class="btn-secondary ma-preset-btn active" data-preset="product_boost" style="padding:6px 12px;font-size:12px">🛍️ Product / Wholesale Boost</button>
-            <button type="button" class="btn-secondary ma-preset-btn" data-preset="b2b_yagadiginexus" style="padding:6px 12px;font-size:12px">🤖 YagaDigiNexus B2B (Men 23–48)</button>
-          </div>
-          <div style="display:grid;gap:6px">
-            <strong style="font-size:12px">📦 Quick Pick Hot Deals Products (tap 2–5 for instant Carousel):</strong>
-            <div id="maProdPicker" style="display:flex;gap:6px;flex-wrap:wrap;max-height:96px;overflow-y:auto"></div>
-          </div>
-          <div style="display:grid;gap:6px">
-            <strong style="font-size:12px">🎬 Or Pick a Rendered 6AM Reel (Video Ad):</strong>
-            <div id="maReelPicker" style="display:flex;gap:6px;flex-wrap:wrap"></div>
-          </div>
-          <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:8px">
-            <input id="maCampName" type="text" value="YAGA Product Safe Feed+Reels" placeholder="Campaign Name">
-            <input id="maBudget" type="number" min="100" value="250" placeholder="Daily Budget (INR)">
-          </div>
-          <input id="maHeadline" type="text" value="Order on WhatsApp +91 97876 08569" placeholder="Headline">
-          <textarea id="maText" rows="3" placeholder="Tamil + English Primary Text">🔥 YAGA'S MART சிறப்பு சலுகை! 🎉
+        </div>
+
+        <div id="maSecCampaigns" style="display:none;gap:10px;overflow-x:auto">
+          <div id="maCampaigns" style="display:grid;gap:8px;overflow-x:auto"></div>
+        </div>
+
+        <div id="maSecAnalysis" style="display:none;gap:12px">
+          <div id="maDeepAnalysis" style="display:grid;gap:12px"></div>
+        </div>
+
+        <div id="maSecLauncher" style="display:none">
+          <div style="display:grid;grid-template-columns:minmax(300px,1.45fr) minmax(270px,340px);gap:18px;align-items:start">
+            <div class="reel-card" style="display:grid;gap:12px;padding:18px;border-radius:16px;box-shadow:0 8px 24px rgba(15,23,42,0.06)">
+              <strong style="font-size:16px;color:#0f172a">🚀 Launch Safe Feed + Reels WhatsApp Campaign</strong>
+              <div style="display:flex;gap:8px;flex-wrap:wrap">
+                <button type="button" class="btn-secondary ma-obj-btn active" data-obj="leads" style="padding:7px 12px;font-size:12px;border-radius:8px">💬 Objective: WhatsApp Leads</button>
+                <button type="button" class="btn-secondary ma-obj-btn" data-obj="views" style="padding:7px 12px;font-size:12px;border-radius:8px">👁️ Objective: Reel Views (ThruPlay)</button>
+              </div>
+              <div style="display:flex;gap:8px;flex-wrap:wrap">
+                <button type="button" class="btn-secondary ma-preset-btn active" data-preset="product_boost" style="padding:7px 12px;font-size:12px;border-radius:8px">🛍️ Product / Wholesale Boost</button>
+                <button type="button" class="btn-secondary ma-preset-btn" data-preset="b2b_yagadiginexus" style="padding:7px 12px;font-size:12px;border-radius:8px">🤖 YagaDigiNexus B2B (Men 23–48)</button>
+              </div>
+              <div style="display:grid;gap:6px;padding:10px;background:#f8fafc;border-radius:10px;border:1px solid #e2e8f0">
+                <strong style="font-size:12px;color:#334155">📦 Quick Pick Hot Deals Products (tap 2–5 for Carousel):</strong>
+                <div id="maProdPicker" style="display:flex;gap:6px;flex-wrap:wrap;max-height:96px;overflow-y:auto"></div>
+              </div>
+              <div style="display:grid;gap:6px;padding:10px;background:#f8fafc;border-radius:10px;border:1px solid #e2e8f0">
+                <strong style="font-size:12px;color:#334155">🎬 Or Pick a Rendered 6AM Reel (Video Ad):</strong>
+                <div id="maReelPicker" style="display:flex;gap:6px;flex-wrap:wrap"></div>
+              </div>
+              <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:10px">
+                <input id="maCampName" type="text" value="YAGA Product Safe Feed+Reels" placeholder="Campaign Name" style="padding:9px 11px;border-radius:8px;border:1px solid #cbd5e1">
+                <input id="maBudget" type="number" min="100" value="250" placeholder="Daily Budget (INR)" style="padding:9px 11px;border-radius:8px;border:1px solid #cbd5e1">
+              </div>
+              <input id="maHeadline" type="text" value="Order on WhatsApp +91 97876 08569" placeholder="Headline" style="padding:9px 11px;border-radius:8px;border:1px solid #cbd5e1">
+              <textarea id="maText" rows="3" placeholder="Tamil + English Primary Text" style="padding:9px 11px;border-radius:8px;border:1px solid #cbd5e1">🔥 YAGA'S MART சிறப்பு சலுகை! 🎉
 Best Price · Direct Wholesale &amp; Retail · 100% Cash on Delivery!
 📲 WhatsApp-ல் ஆர்டர் செய்யுங்கள்: +91 97876 08569</textarea>
-          <div>
-            <label style="display:block;font-size:12px;font-weight:700;margin-bottom:4px">Upload 1 Image (Single Ad) or 2–10 Images (Auto Static Photo Carousel)</label>
-            <input id="maFiles" type="file" accept="image/*" multiple>
-            <div id="maFileInfo" style="font-size:12px;color:#64748b;margin-top:4px"></div>
-          </div>
-          <input id="maVideoUrl" type="url" placeholder="Optional Video Reel MP4 URL (overrides images for Video Reel Ad)">
-          <textarea id="maImgUrl" rows="2" placeholder="Or paste 1–10 Image URLs (one per line)"></textarea>
-          <textarea id="maCardHeadlines" rows="2" placeholder="Optional Carousel Card Headlines (one per line, e.g. RC Car Offer / Helicopter Offer)"></textarea>
-          <label style="font-size:12px"><input id="maActivate" type="checkbox"> Activate immediately (unchecked = create as PAUSED)</label>
-          <button type="button" id="maLaunchBtn" class="btn">🛡️ Create Safe Campaign (FB Feed + IG Feed + IG Reels Only)</button>
-          <div id="maPreviewBox" style="margin-top:8px;padding:12px;border-radius:14px;background:#0f172a;color:#fff">
-            <div style="font-size:11px;opacity:.75;margin-bottom:6px">📱 LIVE MOBILE AD PREVIEW</div>
-            <div style="background:#fff;color:#0f172a;border-radius:10px;overflow:hidden">
-              <div style="padding:8px 10px;font-size:12px;font-weight:700;border-bottom:1px solid #f1f5f9">Yaga Traders · <span style="font-weight:400;color:#64748b">Sponsored</span></div>
-              <div id="maPrevText" style="padding:8px 10px;font-size:12px;white-space:pre-line"></div>
-              <div id="maPrevMedia" style="min-height:140px;background:#e2e8f0;display:grid;place-items:center;font-size:12px;color:#475569">Select products, Reel, or upload images</div>
-              <div style="padding:8px 10px;background:#f8fafc;display:flex;justify-content:space-between;align-items:center;gap:8px">
-                <strong id="maPrevHead" style="font-size:12px"></strong>
-                <span style="background:#16a34a;color:#fff;padding:5px 9px;border-radius:6px;font-size:11px;font-weight:700">WhatsApp</span>
+              <div>
+                <label style="display:block;font-size:12px;font-weight:700;margin-bottom:4px">Upload 1 Image (Single Ad) or 2–10 Images (Auto Static Photo Carousel)</label>
+                <input id="maFiles" type="file" accept="image/*" multiple>
+                <div id="maFileInfo" style="font-size:12px;color:#64748b;margin-top:4px"></div>
+              </div>
+              <input id="maVideoUrl" type="url" placeholder="Optional Video Reel MP4 URL (overrides images for Video Reel Ad)" style="padding:9px 11px;border-radius:8px;border:1px solid #cbd5e1">
+              <textarea id="maImgUrl" rows="2" placeholder="Or paste 1–10 Image URLs (one per line)" style="padding:9px 11px;border-radius:8px;border:1px solid #cbd5e1"></textarea>
+              <textarea id="maCardHeadlines" rows="2" placeholder="Optional Carousel Card Headlines (one per line, e.g. RC Car Offer / Helicopter Offer)" style="padding:9px 11px;border-radius:8px;border:1px solid #cbd5e1"></textarea>
+              <label style="font-size:12px;display:flex;align-items:center;gap:8px"><input id="maActivate" type="checkbox"> Activate immediately (unchecked = create as PAUSED for review)</label>
+              <button type="button" id="maLaunchBtn" class="btn" style="padding:11px 16px;font-size:13px;border-radius:10px;background:linear-gradient(135deg,#0f172a,#0f766e)">🛡️ Create Safe Campaign (FB Feed + IG Feed + IG Reels Only)</button>
+            </div>
+            <div id="maPreviewBox" style="padding:16px;border-radius:22px;background:linear-gradient(160deg,#0f172a,#1e293b);color:#fff;box-shadow:0 18px 40px rgba(15,23,42,0.22);position:sticky;top:16px">
+              <div style="font-size:11px;letter-spacing:1px;opacity:.8;margin-bottom:8px;display:flex;justify-content:space-between">
+                <span>📱 LIVE MOBILE AD PREVIEW</span>
+                <span style="color:#5eead4">SAFE PLACEMENTS</span>
+              </div>
+              <div style="background:#fff;color:#0f172a;border-radius:14px;overflow:hidden">
+                <div style="padding:10px 12px;font-size:12px;font-weight:700;border-bottom:1px solid #f1f5f9;display:flex;align-items:center;gap:8px">
+                  <span style="width:26px;height:26px;border-radius:50%;background:#f59e0b;color:#fff;display:inline-grid;place-items:center;font-size:12px">Y</span>
+                  <div><div>Yaga Traders</div><div style="font-size:10px;font-weight:400;color:#64748b">Sponsored · FB &amp; IG Feed/Reels</div></div>
+                </div>
+                <div id="maPrevText" style="padding:10px 12px;font-size:12px;white-space:pre-line;line-height:1.4"></div>
+                <div id="maPrevMedia" style="min-height:170px;background:#e2e8f0;display:grid;place-items:center;font-size:12px;color:#475569">Select products, Reel, or upload images</div>
+                <div style="padding:10px 12px;background:#f8fafc;display:flex;justify-content:space-between;align-items:center;gap:8px;border-top:1px solid #f1f5f9">
+                  <strong id="maPrevHead" style="font-size:12px"></strong>
+                  <span style="background:#16a34a;color:#fff;padding:6px 10px;border-radius:8px;font-size:11px;font-weight:700;white-space:nowrap">WhatsApp</span>
+                </div>
               </div>
             </div>
           </div>
@@ -7931,6 +7962,15 @@ function updateMaPreview(){
 }
 ["maText","maHeadline","maImgUrl","maVideoUrl"].forEach(id=>{
   if($(id)) $(id).addEventListener("input", updateMaPreview);
+});
+document.querySelectorAll(".ma-subtab").forEach(b=>b.onclick=()=>{
+  document.querySelectorAll(".ma-subtab").forEach(x=>{ x.classList.remove("active"); x.style.background=""; x.style.color=""; });
+  b.classList.add("active"); b.style.background="#0f172a"; b.style.color="#fff";
+  const v=b.dataset.view||"overview";
+  if($("maSecOverview")) $("maSecOverview").style.display = v==="overview" ? "grid" : "none";
+  if($("maSecCampaigns")) $("maSecCampaigns").style.display = v==="campaigns" ? "grid" : "none";
+  if($("maSecAnalysis")) $("maSecAnalysis").style.display = v==="analysis" ? "grid" : "none";
+  if($("maSecLauncher")) $("maSecLauncher").style.display = v==="launcher" ? "block" : "none";
 });
 document.querySelectorAll(".ma-obj-btn").forEach(b=>b.onclick=()=>{
   document.querySelectorAll(".ma-obj-btn").forEach(x=>x.classList.remove("active"));

@@ -128,6 +128,7 @@ export function MetaAdsControlPanel() {
   const [launchMsg, setLaunchMsg] = useState("");
   const [guardrailMsg, setGuardrailMsg] = useState("");
   const [insightTab, setInsightTab] = useState<"all" | "winners" | "losers" | "ideas">("all");
+  const [adsSection, setAdsSection] = useState<"overview" | "campaigns" | "analysis" | "launcher">("overview");
   const [simDailyBudget, setSimDailyBudget] = useState(300);
   const [simTargetCpr, setSimTargetCpr] = useState(20);
 
@@ -399,32 +400,40 @@ export function MetaAdsControlPanel() {
       <div
         className="card"
         style={{
-          padding: "16px",
+          padding: "20px 22px",
+          borderRadius: "18px",
+          background: "linear-gradient(135deg, #0f172a 0%, #1e1b4b 58%, #0f766e 100%)",
+          color: "#fff",
           display: "flex",
           justifyContent: "space-between",
           alignItems: "center",
-          gap: "12px",
+          gap: "14px",
           flexWrap: "wrap",
+          boxShadow: "0 14px 36px rgba(15,23,42,0.18)",
         }}
       >
         <div>
-          <h2 style={{ margin: 0, fontSize: "18px" }}>
-            🎯 Meta Ads Executive Report &amp; Safe Launcher
+          <div style={{ fontSize: "11px", letterSpacing: "1.4px", textTransform: "uppercase", color: "#5eead4", fontWeight: 700, marginBottom: "4px" }}>
+            YAGA AGENCY COMMAND CENTER
+          </div>
+          <h2 style={{ margin: 0, fontSize: "20px", color: "#fff" }}>
+            🎯 Meta Ads Executive Control &amp; Safe Launcher
           </h2>
-          <p style={{ margin: "4px 0 0", fontSize: "13px", opacity: 0.78 }}>
-            Standard 7-Day Performance Dashboard, Daily Trend, Detailed Table, PDF/CSV Export &amp; Safe Feed+Reels Launcher.
+          <p style={{ margin: "4px 0 0", fontSize: "13px", color: "rgba(255,255,255,0.8)" }}>
+            7-Day Performance Dashboard, Root-Cause Diagnostics, PDF/CSV Reports &amp; Feed+Reels Safe Launcher.
           </p>
         </div>
         <div style={{ display: "flex", gap: "8px", flexWrap: "wrap" }}>
-          <button type="button" className="btn outline" onClick={printExecutiveReport} disabled={!data?.ok}>
-            🖨️ Print / PDF Report
+          <button type="button" className="btn outline" style={{ color: "#fff", borderColor: "rgba(255,255,255,0.3)" }} onClick={printExecutiveReport} disabled={!data?.ok}>
+            🖨️ PDF Report
           </button>
-          <button type="button" className="btn outline" onClick={downloadCsvReport} disabled={!data?.campaigns?.length}>
+          <button type="button" className="btn outline" style={{ color: "#fff", borderColor: "rgba(255,255,255,0.3)" }} onClick={downloadCsvReport} disabled={!data?.campaigns?.length}>
             📥 CSV
           </button>
           <button
             type="button"
             className="btn outline"
+            style={{ color: "#fff", borderColor: "rgba(255,255,255,0.3)" }}
             onClick={() => {
               if (data?.weeklyReportText && navigator.clipboard) {
                 navigator.clipboard.writeText(data.weeklyReportText);
@@ -432,15 +441,36 @@ export function MetaAdsControlPanel() {
               }
             }}
           >
-            📋 Copy Summary
+            📋 Copy
           </button>
-          <button type="button" className="btn outline" onClick={() => handleRunGuardrail(false)}>
+          <button type="button" className="btn outline" style={{ color: "#fff", borderColor: "rgba(255,255,255,0.3)" }} onClick={() => handleRunGuardrail(false)}>
             📲 WA Alert
           </button>
-          <button type="button" className="btn" disabled={loading} onClick={load}>
+          <button type="button" className="btn" style={{ background: "#10b981", color: "#06281e", fontWeight: 800 }} disabled={loading} onClick={load}>
             {loading ? "Refreshing..." : "🔄 Refresh"}
           </button>
         </div>
+      </div>
+
+      <div style={{ display: "flex", gap: "8px", flexWrap: "wrap", padding: "6px", background: "#f1f5f9", borderRadius: "12px" }}>
+        {(
+          [
+            ["overview", "📊 Overview & Charts"],
+            ["campaigns", "📋 Campaign Report"],
+            ["analysis", "🧠 Deep Analysis & ROI"],
+            ["launcher", "🚀 Safe 1-Click Launcher"],
+          ] as const
+        ).map(([k, lbl]) => (
+          <button
+            key={k}
+            type="button"
+            className={adsSection === k ? "btn" : "btn outline"}
+            style={{ borderRadius: "8px", fontSize: "12px", padding: "7px 14px" }}
+            onClick={() => setAdsSection(k)}
+          >
+            {lbl}
+          </button>
+        ))}
       </div>
 
       {guardrailMsg ? (
@@ -475,7 +505,7 @@ export function MetaAdsControlPanel() {
         </div>
       ) : null}
 
-      {data?.ok && data.summary ? (
+      {adsSection === "overview" && data?.ok && data.summary ? (
         <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(145px, 1fr))", gap: "10px" }}>
           {[
             ["7-Day Spend", `₹${data.summary.totalSpendInr.toFixed(2)}`],
@@ -505,7 +535,8 @@ export function MetaAdsControlPanel() {
         </div>
       ) : null}
 
-      <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(290px, 1fr))", gap: "12px" }}>
+      {adsSection === "overview" ? (
+        <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(290px, 1fr))", gap: "12px" }}>
         {data?.dailyTrend?.length ? (
           <div className="card" style={{ padding: "14px 16px", display: "grid", gap: "10px" }}>
             <h3 style={{ margin: 0, fontSize: "14px" }}>📈 7-Day Daily Spend &amp; Leads Trend</h3>
@@ -564,8 +595,9 @@ export function MetaAdsControlPanel() {
           </div>
         ) : null}
       </div>
+      ) : null}
 
-      {data?.campaigns?.length ? (
+      {adsSection === "campaigns" && data?.campaigns?.length ? (
         <div className="card" style={{ padding: "14px 16px", display: "grid", gap: "8px", overflowX: "auto" }}>
           <h3 style={{ margin: 0, fontSize: "15px" }}>📋 Detailed Campaign Performance Report (Last 7 Days)</h3>
           <table style={{ width: "100%", borderCollapse: "collapse", fontSize: "12px", minWidth: "780px" }}>
@@ -607,7 +639,7 @@ export function MetaAdsControlPanel() {
         </div>
       ) : null}
 
-      {data?.deepAnalysis ? (
+      {adsSection === "analysis" && data?.deepAnalysis ? (
         <div className="card" style={{ padding: "16px", display: "grid", gap: "14px" }}>
           <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: "8px" }}>
             <h3 style={{ margin: 0, fontSize: "16px" }}>🧠 Interactive Deep Analysis: Why Winning / Root Cause / Low-Cost Ideas</h3>
@@ -693,6 +725,7 @@ export function MetaAdsControlPanel() {
         </div>
       ) : null}
 
+      {adsSection === "launcher" ? (
       <div style={{ display: "grid", gridTemplateColumns: "minmax(300px, 1.4fr) minmax(260px, 340px)", gap: "16px", alignItems: "start" }}>
         <form onSubmit={handleLaunch} className="card" style={{ padding: "16px", display: "grid", gap: "12px" }}>
           <h3 style={{ margin: 0, fontSize: "16px" }}>🚀 Launch Safe Feed + Reels WhatsApp Campaign</h3>
@@ -878,6 +911,7 @@ export function MetaAdsControlPanel() {
           </div>
         </div>
       </div>
+      ) : null}
     </div>
   );
 }
