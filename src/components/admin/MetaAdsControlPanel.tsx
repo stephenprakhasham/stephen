@@ -32,6 +32,26 @@ interface PlacementRow {
   isWasteful: boolean;
 }
 
+interface DailyRow {
+  date: string;
+  spendInr: number;
+  impressions: number;
+  clicks: number;
+  chats: number;
+}
+
+interface AdsSummary {
+  totalSpendInr: number;
+  totalImpressions: number;
+  totalReach: number;
+  avgFrequency: number;
+  avgCpmInr: number;
+  totalClicks: number;
+  avgCtr: number;
+  totalChats: number;
+  avgCostPerChatInr: number | null;
+}
+
 interface CatalogProduct {
   id: string;
   title: string;
@@ -59,6 +79,8 @@ interface AdsDashboardData {
     amountSpentInr: number;
     remainingLimitInr: number | null;
   };
+  summary?: AdsSummary;
+  dailyTrend?: DailyRow[];
   campaigns: CampaignSummary[];
   placements: PlacementRow[];
   guardrailAlerts: string[];
@@ -110,6 +132,105 @@ export function MetaAdsControlPanel() {
     load();
   }, [load]);
 
+  function downloadCsvReport() {
+    if (!data?.campaigns?.length) return;
+    const headers = [
+      "Campaign",
+      "Status",
+      "Objective",
+      "Spend_INR",
+      "Impressions",
+      "Reach",
+      "Frequency",
+      "CPM_INR",
+      "Clicks",
+      "CTR_Pct",
+      "Leads_Chats",
+      "Cost_Per_Lead_INR",
+      "Verdict",
+    ];
+    const rows = data.campaigns.map((c) => [
+      `"${c.name.replace(/"/g, '""')}"`,
+      c.effectiveStatus,
+      c.objective,
+      c.spendInr.toFixed(2),
+      c.impressions,
+      c.reach,
+      c.frequency.toFixed(2),
+      c.cpmInr.toFixed(2),
+      c.clicks,
+      c.ctr.toFixed(2),
+      c.chats,
+      c.costPerChatInr !== null ? c.costPerChatInr.toFixed(2) : "",
+      `"${c.diagnosticVerdict.replace(/"/g, '""')}"`,
+    ]);
+    const csv = [headers.join(","), ...rows.map((r) => r.join(","))].join("\n");
+    const blob = new Blob([csv], { type: "text/csv;charset=utf-8;" });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = `yaga-meta-ads-report-${new Date().toISOString().slice(0, 10)}.csv`;
+    a.click();
+    URL.revokeObjectURL(url);
+  }
+
+  function printExecutiveReport() {
+    if (!data?.ok) return;
+    const win = window.open("", "_blank", "width=980,height=780");
+    if (!win) return;
+    const s = data.summary;
+    const rowsHtml = data.campaigns
+      .filter((c) => c.spendInr > 0 || c.effectiveStatus === "ACTIVE")
+      .map(
+        (c) => `<tr>
+          <td>${c.name}</td>
+          <td>${c.effectiveStatus}</td>
+          <td>₹${c.spendInr.toFixed(2)}</td>
+          <td>${c.impressions.toLocaleString("en-IN")}</td>
+          <td>${c.reach.toLocaleString("en-IN")}</td>
+          <td>₹${c.cpmInr.toFixed(0)}</td>
+          <td>${c.ctr.toFixed(2)}%</td>
+          <td><strong>${c.chats}</strong></td>
+          <td>${c.costPerChatInr !== null ? `₹${c.costPerChatInr.toFixed(2)}` : "—"}</td>
+          <td>${c.diagnosticVerdict}</td>
+        </tr>`
+      )
+      .join("");
+    const plHtml = data.placements
+      .map(
+        (p) => `<tr>
+          <td>${p.platform} · ${p.position}</td>
+          <td>₹${p.spendInr.toFixed(2)}</td>
+          <td>${p.impressions.toLocaleString("en-IN")}</td>
+          <td>${p.clicks}</td>
+          <td>${p.chats}</td>
+          <td>${p.costPerChatInr !== null ? `₹${p.costPerChatInr.toFixed(2)}` : "—"}</td>
+        </tr>`
+      )
+      .join("");
+    win.document.write(`<!doctype html><html><head><title>YAGA Meta Ads Executive Report</title>
+      <style>body{font-family:Arial,sans-serif;padding:28px;color:#0f172a}h1{margin:0 0 4px;font-size:22px}
+      .sub{color:#64748b;font-size:13px;margin-bottom:18px}.grid{display:grid;grid-template-columns:repeat(4,1fr);gap:10px;margin-bottom:20px}
+      .kpi{border:1px solid #e2e8f0;border-radius:8px;padding:10px 12px}.kpi small{color:#64748b;display:block;font-size:11px}
+      .kpi b{font-size:18px}table{width:100%;border-collapse:collapse;margin:12px 0 22px;font-size:12px}
+      th,td{border:1px solid #e2e8f0;padding:7px 8px;text-align:left}th{background:#f8fafc}</style></head><body>
+      <h1>YAGA Meta Ads — 7-Day Executive Report</h1>
+      <div class="sub">Account: ${data.account.name} (${data.account.id}) · Generated ${new Date().toLocaleString("en-IN")}</div>
+      <div class="grid">
+        <div class="kpi"><small>7-Day Spend</small><b>₹${(s?.totalSpendInr || 0).toFixed(2)}</b></div>
+        <div class="kpi"><small>Impressions / Reach</small><b>${(s?.totalImpressions || 0).toLocaleString("en-IN")} / ${(s?.totalReach || 0).toLocaleString("en-IN")}</b></div>
+        <div class="kpi"><small>WhatsApp Leads (Chats)</small><b>${s?.totalChats || 0}</b></div>
+        <div class="kpi"><small>Avg Cost / Lead</small><b>${s?.avgCostPerChatInr !== null && s?.avgCostPerChatInr !== undefined ? `₹${s.avgCostPerChatInr.toFixed(2)}` : "—"}</b></div>
+      </div>
+      <h3>Campaign Performance</h3>
+      <table><thead><tr><th>Campaign</th><th>Status</th><th>Spend</th><th>Impr</th><th>Reach</th><th>CPM</th><th>CTR</th><th>Leads</th><th>Cost/Lead</th><th>Verdict</th></tr></thead><tbody>${rowsHtml}</tbody></table>
+      <h3>Placement Breakdown</h3>
+      <table><thead><tr><th>Placement</th><th>Spend</th><th>Impr</th><th>Clicks</th><th>Leads</th><th>Cost/Lead</th></tr></thead><tbody>${plHtml}</tbody></table>
+      </body></html>`);
+    win.document.close();
+    win.print();
+  }
+
   function applyPreset(next: "product_boost" | "b2b_yagadiginexus") {
     setPreset(next);
     if (next === "product_boost") {
@@ -139,9 +260,7 @@ export function MetaAdsControlPanel() {
       .filter((p): p is CatalogProduct => Boolean(p));
     setImageUrl(chosen.map((p) => p.imageUrl).join("\n"));
     setCardHeadlines(
-      chosen
-        .map((p) => (p.price ? `${p.title} - ₹${p.price}` : p.title))
-        .join("\n")
+      chosen.map((p) => (p.price ? `${p.title} - ₹${p.price}` : p.title)).join("\n")
     );
     if (chosen.length) setVideoUrl("");
   }
@@ -247,6 +366,9 @@ export function MetaAdsControlPanel() {
     ? `Carousel (${Math.max(previewUrls.length, adFiles.length)} cards)`
     : "Single Image Ad";
 
+  const maxDailySpend = Math.max(1, ...(data?.dailyTrend || []).map((d) => d.spendInr));
+  const maxPlacementSpend = Math.max(1, ...(data?.placements || []).map((p) => p.spendInr));
+
   return (
     <div style={{ display: "grid", gap: "16px" }}>
       <div
@@ -262,13 +384,19 @@ export function MetaAdsControlPanel() {
       >
         <div>
           <h2 style={{ margin: 0, fontSize: "18px" }}>
-            🎯 Meta Ads Control &amp; Safe 1-Click Launcher
+            🎯 Meta Ads Executive Report &amp; Safe Launcher
           </h2>
           <p style={{ margin: "4px 0 0", fontSize: "13px", opacity: 0.78 }}>
-            Pick Hot Deals products or 6AM Reels, preview your mobile ad, and launch safe Feed + Reels WhatsApp campaigns.
+            Standard 7-Day Performance Dashboard, Daily Trend, Detailed Table, PDF/CSV Export &amp; Safe Feed+Reels Launcher.
           </p>
         </div>
         <div style={{ display: "flex", gap: "8px", flexWrap: "wrap" }}>
+          <button type="button" className="btn outline" onClick={printExecutiveReport} disabled={!data?.ok}>
+            🖨️ Print / PDF Report
+          </button>
+          <button type="button" className="btn outline" onClick={downloadCsvReport} disabled={!data?.campaigns?.length}>
+            📥 CSV
+          </button>
           <button
             type="button"
             className="btn outline"
@@ -279,13 +407,13 @@ export function MetaAdsControlPanel() {
               }
             }}
           >
-            📋 Copy Weekly Client Report
+            📋 Copy Summary
           </button>
           <button type="button" className="btn outline" onClick={() => handleRunGuardrail(false)}>
-            📲 Send WhatsApp Alert
+            📲 WA Alert
           </button>
           <button type="button" className="btn" disabled={loading} onClick={load}>
-            {loading ? "Refreshing..." : "🔄 Refresh Live Ads"}
+            {loading ? "Refreshing..." : "🔄 Refresh"}
           </button>
         </div>
       </div>
@@ -322,110 +450,135 @@ export function MetaAdsControlPanel() {
         </div>
       ) : null}
 
-      {data?.ok ? (
-        <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(170px, 1fr))", gap: "10px" }}>
-          <div className="card" style={{ padding: "12px 14px" }}>
-            <div style={{ fontSize: "11px", opacity: 0.7 }}>Ad Account</div>
-            <div style={{ fontSize: "15px", fontWeight: 800 }}>{data.account.name}</div>
-          </div>
-          <div className="card" style={{ padding: "12px 14px" }}>
-            <div style={{ fontSize: "11px", opacity: 0.7 }}>Total Account Spent</div>
-            <div style={{ fontSize: "18px", fontWeight: 800 }}>₹{data.account.amountSpentInr.toFixed(2)}</div>
-          </div>
-          <div className="card" style={{ padding: "12px 14px" }}>
-            <div style={{ fontSize: "11px", opacity: 0.7 }}>Spending Limit Remaining</div>
-            <div style={{ fontSize: "18px", fontWeight: 800, color: (data.account.remainingLimitInr ?? 9999) < 1000 ? "#dc2626" : "#15803d" }}>
-              {data.account.remainingLimitInr !== null ? `₹${data.account.remainingLimitInr.toFixed(2)}` : "No Cap"}
-            </div>
-          </div>
-        </div>
-      ) : null}
-
-      {data?.placements?.length ? (
-        <div className="card" style={{ padding: "14px 16px", display: "grid", gap: "8px" }}>
-          <h3 style={{ margin: 0, fontSize: "15px" }}>Last 7 Days — Placement Breakdown</h3>
-          {data.placements.map((p, i) => (
-            <div
-              key={i}
-              style={{
-                display: "flex",
-                justifyContent: "space-between",
-                gap: "10px",
-                fontSize: "12px",
-                padding: "6px 10px",
-                borderRadius: "6px",
-                background: p.isWasteful ? "#fef2f2" : "#f8fafc",
-                color: p.isWasteful ? "#991b1b" : "inherit",
-              }}
-            >
-              <span>
-                <strong>{p.platform}</strong> · {p.position} {p.isWasteful ? "⚠️ Wasteful" : ""}
-              </span>
-              <span>
-                ₹{p.spendInr.toFixed(2)} · {p.impressions} impr · {p.clicks} clicks ·{" "}
-                <strong>{p.chats} chats</strong>{" "}
-                {p.costPerChatInr !== null ? `(₹${p.costPerChatInr.toFixed(2)}/chat)` : ""}
-              </span>
+      {data?.ok && data.summary ? (
+        <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(145px, 1fr))", gap: "10px" }}>
+          {[
+            ["7-Day Spend", `₹${data.summary.totalSpendInr.toFixed(2)}`],
+            ["Impressions", data.summary.totalImpressions.toLocaleString("en-IN")],
+            ["Reach", data.summary.totalReach.toLocaleString("en-IN")],
+            ["Avg CPM", `₹${data.summary.avgCpmInr.toFixed(0)}`],
+            ["Link Clicks / CTR", `${data.summary.totalClicks} (${data.summary.avgCtr.toFixed(2)}%)`],
+            ["WhatsApp Leads", String(data.summary.totalChats)],
+            [
+              "Avg Cost / Lead",
+              data.summary.avgCostPerChatInr !== null
+                ? `₹${data.summary.avgCostPerChatInr.toFixed(2)}`
+                : "—",
+            ],
+            [
+              "Limit Remaining",
+              data.account.remainingLimitInr !== null
+                ? `₹${data.account.remainingLimitInr.toFixed(2)}`
+                : "No Cap",
+            ],
+          ].map(([label, val]) => (
+            <div key={label} className="card" style={{ padding: "10px 12px" }}>
+              <div style={{ fontSize: "11px", opacity: 0.7 }}>{label}</div>
+              <div style={{ fontSize: "17px", fontWeight: 800, marginTop: "2px" }}>{val}</div>
             </div>
           ))}
         </div>
       ) : null}
+
+      <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(290px, 1fr))", gap: "12px" }}>
+        {data?.dailyTrend?.length ? (
+          <div className="card" style={{ padding: "14px 16px", display: "grid", gap: "10px" }}>
+            <h3 style={{ margin: 0, fontSize: "14px" }}>📈 7-Day Daily Spend &amp; Leads Trend</h3>
+            <div style={{ display: "flex", alignItems: "flex-end", gap: "8px", height: "130px", paddingTop: "10px", borderBottom: "1px solid #e5e7eb" }}>
+              {data.dailyTrend.map((d) => {
+                const h = Math.max(8, Math.round((d.spendInr / maxDailySpend) * 95));
+                return (
+                  <div key={d.date} style={{ flex: 1, display: "flex", flexDirection: "column", alignItems: "center", gap: "4px" }}>
+                    <span style={{ fontSize: "10px", fontWeight: 700, color: "#15803d" }}>{d.chats > 0 ? `${d.chats}L` : ""}</span>
+                    <div
+                      title={`${d.date}: ₹${d.spendInr.toFixed(2)} | ${d.chats} leads`}
+                      style={{
+                        width: "100%",
+                        maxWidth: "32px",
+                        height: `${h}px`,
+                        borderRadius: "6px 6px 0 0",
+                        background: d.chats > 0 ? "#2563eb" : "#94a3b8",
+                      }}
+                    />
+                    <span style={{ fontSize: "10px", opacity: 0.7 }}>{d.date.slice(5)}</span>
+                  </div>
+                );
+              })}
+            </div>
+          </div>
+        ) : null}
+
+        {data?.placements?.length ? (
+          <div className="card" style={{ padding: "14px 16px", display: "grid", gap: "8px" }}>
+            <h3 style={{ margin: 0, fontSize: "14px" }}>📍 Placement Spend &amp; Efficiency (7 Days)</h3>
+            {data.placements.map((p, i) => {
+              const w = Math.max(6, Math.round((p.spendInr / maxPlacementSpend) * 100));
+              return (
+                <div key={i} style={{ display: "grid", gap: "3px", fontSize: "12px" }}>
+                  <div style={{ display: "flex", justifyContent: "space-between" }}>
+                    <span>
+                      <strong>{p.platform}</strong> · {p.position} {p.isWasteful ? "⚠️" : ""}
+                    </span>
+                    <span>
+                      ₹{p.spendInr.toFixed(2)} · <strong>{p.chats} leads</strong>{" "}
+                      {p.costPerChatInr !== null ? `(₹${p.costPerChatInr.toFixed(0)})` : ""}
+                    </span>
+                  </div>
+                  <div style={{ height: "7px", background: "#f1f5f9", borderRadius: "999px", overflow: "hidden" }}>
+                    <div
+                      style={{
+                        width: `${w}%`,
+                        height: "100%",
+                        background: p.isWasteful ? "#ef4444" : "#16a34a",
+                      }}
+                    />
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        ) : null}
+      </div>
 
       {data?.campaigns?.length ? (
-        <div className="card" style={{ padding: "14px 16px", display: "grid", gap: "8px" }}>
-          <h3 style={{ margin: 0, fontSize: "15px" }}>Campaigns (Last 7 Days)</h3>
-          {data.campaigns.slice(0, 10).map((c) => (
-            <div
-              key={c.id}
-              style={{
-                display: "flex",
-                justifyContent: "space-between",
-                alignItems: "center",
-                gap: "10px",
-                flexWrap: "wrap",
-                padding: "8px 10px",
-                borderRadius: "8px",
-                border: "1px solid #e5e7eb",
-                fontSize: "12px",
-              }}
-            >
-              <div>
-                <strong>{c.name}</strong>{" "}
-                <span style={{ opacity: 0.7 }}>({c.effectiveStatus})</span>{" "}
-                <span
-                  style={{
-                    padding: "2px 7px",
-                    borderRadius: "999px",
-                    fontSize: "11px",
-                    fontWeight: 700,
-                    background: c.diagnosticVerdict.startsWith("✅")
-                      ? "#dcfce7"
-                      : c.diagnosticVerdict.startsWith("⚠️")
-                      ? "#fef2f2"
-                      : "#f1f5f9",
-                    color: c.diagnosticVerdict.startsWith("✅")
-                      ? "#166534"
-                      : c.diagnosticVerdict.startsWith("⚠️")
-                      ? "#991b1b"
-                      : "#334155",
-                  }}
-                >
-                  {c.diagnosticVerdict}
-                </span>
-                <div style={{ opacity: 0.78, marginTop: "3px" }}>
-                  Spend: ₹{c.spendInr.toFixed(2)} · Impr: {c.impressions} · CPM: ₹{c.cpmInr.toFixed(0)} · CTR: {c.ctr.toFixed(2)}% · Freq: {c.frequency.toFixed(2)} · Chats: {c.chats}
-                </div>
-              </div>
-              <button
-                type="button"
-                className="btn outline"
-                style={{ padding: "5px 12px", fontSize: "12px" }}
-                onClick={() => handleToggle(c.id, c.status === "ACTIVE" ? "PAUSED" : "ACTIVE")}
-              >
-                {c.status === "ACTIVE" ? "⏸ Pause" : "▶ Resume"}
-              </button>
-            </div>
-          ))}
+        <div className="card" style={{ padding: "14px 16px", display: "grid", gap: "8px", overflowX: "auto" }}>
+          <h3 style={{ margin: 0, fontSize: "15px" }}>📋 Detailed Campaign Performance Report (Last 7 Days)</h3>
+          <table style={{ width: "100%", borderCollapse: "collapse", fontSize: "12px", minWidth: "780px" }}>
+            <thead>
+              <tr style={{ background: "#f8fafc", textAlign: "left" }}>
+                {["Campaign", "Status", "Spend", "Impr", "Reach", "Freq", "CPM", "CTR", "Leads", "Cost/Lead", "Diagnostic", "Action"].map((h) => (
+                  <th key={h} style={{ padding: "8px 6px", borderBottom: "1px solid #e2e8f0" }}>{h}</th>
+                ))}
+              </tr>
+            </thead>
+            <tbody>
+              {data.campaigns.slice(0, 12).map((c) => (
+                <tr key={c.id} style={{ borderBottom: "1px solid #f1f5f9" }}>
+                  <td style={{ padding: "7px 6px", fontWeight: 600 }}>{c.name}</td>
+                  <td style={{ padding: "7px 6px" }}>{c.effectiveStatus}</td>
+                  <td style={{ padding: "7px 6px" }}>₹{c.spendInr.toFixed(2)}</td>
+                  <td style={{ padding: "7px 6px" }}>{c.impressions.toLocaleString("en-IN")}</td>
+                  <td style={{ padding: "7px 6px" }}>{c.reach.toLocaleString("en-IN")}</td>
+                  <td style={{ padding: "7px 6px" }}>{c.frequency.toFixed(2)}</td>
+                  <td style={{ padding: "7px 6px" }}>₹{c.cpmInr.toFixed(0)}</td>
+                  <td style={{ padding: "7px 6px" }}>{c.ctr.toFixed(2)}%</td>
+                  <td style={{ padding: "7px 6px", fontWeight: 700 }}>{c.chats}</td>
+                  <td style={{ padding: "7px 6px" }}>{c.costPerChatInr !== null ? `₹${c.costPerChatInr.toFixed(2)}` : "—"}</td>
+                  <td style={{ padding: "7px 6px" }}>{c.diagnosticVerdict}</td>
+                  <td style={{ padding: "7px 6px" }}>
+                    <button
+                      type="button"
+                      className="btn outline"
+                      style={{ padding: "3px 8px", fontSize: "11px" }}
+                      onClick={() => handleToggle(c.id, c.status === "ACTIVE" ? "PAUSED" : "ACTIVE")}
+                    >
+                      {c.status === "ACTIVE" ? "Pause" : "Resume"}
+                    </button>
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
         </div>
       ) : null}
 

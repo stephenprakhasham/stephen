@@ -35,6 +35,26 @@ export interface MetaAdsPlacementRow {
   isWasteful: boolean;
 }
 
+export interface MetaAdsDailyRow {
+  date: string;
+  spendInr: number;
+  impressions: number;
+  clicks: number;
+  chats: number;
+}
+
+export interface MetaAdsSummary {
+  totalSpendInr: number;
+  totalImpressions: number;
+  totalReach: number;
+  avgFrequency: number;
+  avgCpmInr: number;
+  totalClicks: number;
+  avgCtr: number;
+  totalChats: number;
+  avgCostPerChatInr: number | null;
+}
+
 export interface MetaAdsDashboardData {
   ok: boolean;
   permissionError?: string;
@@ -46,6 +66,8 @@ export interface MetaAdsDashboardData {
     amountSpentInr: number;
     remainingLimitInr: number | null;
   };
+  summary?: MetaAdsSummary;
+  dailyTrend?: MetaAdsDailyRow[];
   campaigns: MetaAdsCampaignSummary[];
   placements: MetaAdsPlacementRow[];
   guardrailAlerts: string[];
@@ -134,7 +156,7 @@ export async function getMetaAdsDashboard(): Promise<MetaAdsDashboardData> {
     const remainingLimitInr =
       spendCapInr !== null ? Math.max(0, spendCapInr - amountSpentInr) : null;
 
-    const [campRes, insRes, plRes] = await Promise.all([
+    const [campRes, insRes, plRes, dayRes] = await Promise.all([
       fetch(
         `https://graph.facebook.com/${GRAPH_VERSION}/${encodeURIComponent(
           actId
@@ -155,6 +177,14 @@ export async function getMetaAdsDashboard(): Promise<MetaAdsDashboardData> {
         `https://graph.facebook.com/${GRAPH_VERSION}/${encodeURIComponent(
           actId
         )}/insights?date_preset=last_7d&breakdowns=publisher_platform,platform_position&fields=spend,impressions,clicks,actions&limit=50&access_token=${encodeURIComponent(
+          token
+        )}`,
+        { cache: "no-store" }
+      ),
+      fetch(
+        `https://graph.facebook.com/${GRAPH_VERSION}/${encodeURIComponent(
+          actId
+        )}/insights?date_preset=last_7d&time_increment=1&fields=date_start,spend,impressions,clicks,actions&limit=14&access_token=${encodeURIComponent(
           token
         )}`,
         { cache: "no-store" }
@@ -301,7 +331,40 @@ export async function getMetaAdsDashboard(): Promise<MetaAdsDashboardData> {
     const total7dSpend = campaigns.reduce((s, c) => s + c.spendInr, 0);
     const total7dImpr = campaigns.reduce((s, c) => s + c.impressions, 0);
     const total7dReach = campaigns.reduce((s, c) => s + c.reach, 0);
+    const total7dClicks = campaigns.reduce((s, c) => s + c.clicks, 0);
     const total7dChats = campaigns.reduce((s, c) => s + c.chats, 0);
+    const summary: MetaAdsSummary = {
+      totalSpendInr: total7dSpend,
+      totalImpressions: total7dImpr,
+      totalReach: total7dReach,
+      avgFrequency: total7dReach > 0 ? total7dImpr / total7dReach : 0,
+      avgCpmInr: total7dImpr > 0 ? (total7dSpend / total7dImpr) * 1000 : 0,
+      totalClicks: total7dClicks,
+      avgCtr: total7dImpr > 0 ? (total7dClicks / total7dImpr) * 100 : 0,
+      totalChats: total7dChats,
+      avgCostPerChatInr: total7dChats > 0 ? total7dSpend / total7dChats : null,
+    };
+
+    const dayJson = (await dayRes.json().catch(() => ({}))) as {
+      data?: Array<{
+        date_start?: string;
+        spend?: string;
+        impressions?: string;
+        clicks?: string;
+        actions?: Array<{ action_type?: string; value?: string }>;
+      }>;
+    };
+    const dailyTrend: MetaAdsDailyRow[] = (dayJson.data || [])
+      .map((r) => ({
+        date: String(r.date_start || ""),
+        spendInr: Number(r.spend || 0),
+        impressions: Number(r.impressions || 0),
+        clicks: Number(r.clicks || 0),
+        chats: extractChatCount(r.actions),
+      }))
+      .filter((r) => r.date)
+      .sort((a, b) => a.date.localeCompare(b.date));
+
     const topCamp = [...campaigns].sort((a, b) => b.chats - a.chats || b.impressions - a.impressions)[0];
     const weeklyReportText = [
       `📊 *Weekly Meta Ads Report — ${accJson.name || "Yaga Traders"}*`,
@@ -322,6 +385,8 @@ export async function getMetaAdsDashboard(): Promise<MetaAdsDashboardData> {
         amountSpentInr,
         remainingLimitInr,
       },
+      summary,
+      dailyTrend,
       campaigns,
       placements,
       guardrailAlerts,

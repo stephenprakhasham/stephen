@@ -2508,16 +2508,19 @@ if (window.self === window.top) {
             <p>Live spend, placement waste guardrails, and safe Feed + Reels WhatsApp campaign launcher (Audience Network permanently OFF).</p>
           </div>
           <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">
-            <button type="button" id="maCopyReportBtn" class="btn-secondary" style="padding:8px 12px;font-size:12px">📋 Copy Weekly Report</button>
-            <button type="button" id="maGuardrailBtn" class="btn-secondary" style="padding:8px 12px;font-size:12px">📲 Send WhatsApp Alert</button>
-            <button type="button" id="maRefreshBtn" class="btn" style="padding:8px 14px;font-size:12px">🔄 Refresh Live Ads</button>
+            <button type="button" id="maPrintPdfBtn" class="btn-secondary" style="padding:8px 12px;font-size:12px">🖨️ Print / PDF Report</button>
+            <button type="button" id="maCsvBtn" class="btn-secondary" style="padding:8px 12px;font-size:12px">📥 CSV</button>
+            <button type="button" id="maCopyReportBtn" class="btn-secondary" style="padding:8px 12px;font-size:12px">📋 Copy Summary</button>
+            <button type="button" id="maGuardrailBtn" class="btn-secondary" style="padding:8px 12px;font-size:12px">📲 WA Alert</button>
+            <button type="button" id="maRefreshBtn" class="btn" style="padding:8px 14px;font-size:12px">🔄 Refresh</button>
           </div>
         </div>
         <div id="maNotice" class="admin-warning hidden" style="margin-bottom:12px"></div>
         <div id="maAlerts" class="admin-warning hidden" style="margin-bottom:12px;background:#fef2f2;color:#991b1b;border-color:#ef4444"></div>
-        <div id="maSummaryGrid" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(160px,1fr));gap:10px;margin-bottom:12px"></div>
+        <div id="maSummaryGrid" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(140px,1fr));gap:10px;margin-bottom:12px"></div>
+        <div id="maDailyChart" style="margin-bottom:12px"></div>
         <div id="maPlacements" style="display:grid;gap:6px;margin-bottom:14px"></div>
-        <div id="maCampaigns" style="display:grid;gap:8px;margin-bottom:14px"></div>
+        <div id="maCampaigns" style="display:grid;gap:8px;margin-bottom:14px;overflow-x:auto"></div>
         <div class="reel-card" style="display:grid;gap:10px">
           <strong style="font-size:15px">🚀 Launch Safe Feed + Reels WhatsApp Campaign</strong>
           <div style="display:flex;gap:8px;flex-wrap:wrap">
@@ -7904,6 +7907,7 @@ document.querySelectorAll(".sa-plat-btn").forEach(b=>b.onclick=()=>{
 let maSelectedPreset = "product_boost";
 let maObjectiveMode = "leads";
 let maWeeklyReport = "";
+let maLastData = null;
 let maCatalogData = { products: [], reels: [] };
 let maPickedProductIds = [];
 function updateMaPreview(){
@@ -8001,24 +8005,38 @@ async function refreshMetaAdsAdmin(){
     }
     maWeeklyReport = d.weeklyReportText || "";
     updateMaPreview();
+    maLastData = d;
     if(sumEl&&d.account){
+      const s = d.summary || {};
       const rem = d.account.remainingLimitInr;
       sumEl.innerHTML = [
-        ["Ad Account", esc(d.account.name||"Yaga Traders")],
-        ["Total Spent", `₹${Number(d.account.amountSpentInr||0).toFixed(2)}`],
+        ["7-Day Spend", `₹${Number(s.totalSpendInr||0).toFixed(2)}`],
+        ["Impressions", Number(s.totalImpressions||0).toLocaleString("en-IN")],
+        ["Reach", Number(s.totalReach||0).toLocaleString("en-IN")],
+        ["Avg CPM", `₹${Number(s.avgCpmInr||0).toFixed(0)}`],
+        ["Clicks / CTR", `${s.totalClicks||0} (${Number(s.avgCtr||0).toFixed(2)}%)`],
+        ["WhatsApp Leads", String(s.totalChats||0)],
+        ["Avg Cost / Lead", s.avgCostPerChatInr!==null&&s.avgCostPerChatInr!==undefined?`₹${Number(s.avgCostPerChatInr).toFixed(2)}`:"—"],
         ["Limit Remaining", rem!==null&&rem!==undefined?`₹${Number(rem).toFixed(2)}`:"No Cap"]
       ].map(([k,v])=>`<div class="reel-card" style="padding:10px 12px"><div style="font-size:11px;color:#64748b">${k}</div><div style="font-size:17px;font-weight:800;color:#0f172a">${v}</div></div>`).join("");
     }
+    const dayEl = $("maDailyChart");
+    if(dayEl){
+      const dt = Array.isArray(d.dailyTrend) ? d.dailyTrend : [];
+      const maxS = Math.max(1, ...dt.map(x=>Number(x.spendInr||0)));
+      dayEl.innerHTML = dt.length ? `<div class="reel-card" style="padding:12px 14px"><strong style="font-size:13px">📈 7-Day Daily Spend &amp; Leads Trend</strong><div style="display:flex;align-items:flex-end;gap:8px;height:120px;padding-top:10px;border-bottom:1px solid #e2e8f0">${dt.map(x=>{ const h=Math.max(8,Math.round((Number(x.spendInr||0)/maxS)*90)); return `<div style="flex:1;display:flex;flex-direction:column;align-items:center;gap:4px"><span style="font-size:10px;font-weight:700;color:#15803d">${x.chats>0?`${x.chats}L`:""}</span><div title="${esc(x.date)}: ₹${Number(x.spendInr||0).toFixed(2)} | ${x.chats} leads" style="width:100%;max-width:30px;height:${h}px;border-radius:6px 6px 0 0;background:${x.chats>0?"#2563eb":"#94a3b8"}"></div><span style="font-size:10px;color:#64748b">${esc(x.date.slice(5))}</span></div>`; }).join("")}</div></div>` : "";
+    }
     if(plEl){
-      plEl.innerHTML = (d.placements||[]).length ? `<strong style="font-size:13px">Placement Breakdown (Last 7 Days)</strong>`+(d.placements||[]).map(p=>`<div class="reel-card" style="padding:8px 10px;display:flex;justify-content:space-between;gap:8px;font-size:12px;background:${p.isWasteful?"#fef2f2":"#f8fafc"};color:${p.isWasteful?"#991b1b":"#0f172a"}"><span><strong>${esc(p.platform)}</strong> · ${esc(p.position)} ${p.isWasteful?"⚠️ Wasteful":""}</span><span>₹${Number(p.spendInr||0).toFixed(2)} · ${p.impressions} impr · ${p.clicks} clicks · <strong>${p.chats} chats</strong></span></div>`).join("") : "";
+      const pls = d.placements || [];
+      const maxPl = Math.max(1, ...pls.map(p=>Number(p.spendInr||0)));
+      plEl.innerHTML = pls.length ? `<strong style="font-size:13px">📍 Placement Spend &amp; Efficiency (Last 7 Days)</strong>`+pls.map(p=>{
+        const w = Math.max(6, Math.round((Number(p.spendInr||0)/maxPl)*100));
+        return `<div class="reel-card" style="padding:8px 10px;display:grid;gap:4px;font-size:12px"><div style="display:flex;justify-content:space-between;gap:8px"><span><strong>${esc(p.platform)}</strong> · ${esc(p.position)} ${p.isWasteful?"⚠️ Wasteful":""}</span><span>₹${Number(p.spendInr||0).toFixed(2)} · <strong>${p.chats} leads</strong></span></div><div style="height:7px;background:#f1f5f9;border-radius:999px;overflow:hidden"><div style="width:${w}%;height:100%;background:${p.isWasteful?"#ef4444":"#16a34a"}"></div></div></div>`;
+      }).join("") : "";
     }
     if(campEl){
-      campEl.innerHTML = (d.campaigns||[]).length ? `<strong style="font-size:13px">Campaigns (Last 7 Days — Auto-Diagnostics)</strong>`+(d.campaigns||[]).slice(0,10).map(c=>{
-        const v = c.diagnosticVerdict || "";
-        const vBg = v.startsWith("✅") ? "#dcfce7" : (v.startsWith("⚠️") ? "#fef2f2" : "#f1f5f9");
-        const vCol = v.startsWith("✅") ? "#166534" : (v.startsWith("⚠️") ? "#991b1b" : "#334155");
-        return `<div class="reel-card" style="padding:8px 10px;display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;font-size:12px"><div><strong>${esc(c.name)}</strong> (${esc(c.effectiveStatus)}) <span style="padding:2px 7px;border-radius:999px;font-size:11px;font-weight:700;background:${vBg};color:${vCol}">${esc(v)}</span><div style="color:#64748b;margin-top:3px">Spend: ₹${Number(c.spendInr||0).toFixed(2)} · Impr: ${c.impressions} · CPM: ₹${Number(c.cpmInr||0).toFixed(0)} · CTR: ${Number(c.ctr||0).toFixed(2)}% · Freq: ${Number(c.frequency||0).toFixed(2)} · Chats: ${c.chats}</div></div><button type="button" class="btn-secondary ma-toggle-btn" data-id="${esc(c.id)}" data-next="${c.status==="ACTIVE"?"PAUSED":"ACTIVE"}" style="padding:5px 10px;font-size:11px">${c.status==="ACTIVE"?"⏸ Pause":"▶ Resume"}</button></div>`;
-      }).join("") : "";
+      const camps = (d.campaigns||[]).slice(0,12);
+      campEl.innerHTML = camps.length ? `<strong style="font-size:13px">📋 Detailed Campaign Performance Report (Last 7 Days)</strong><table style="width:100%;border-collapse:collapse;font-size:12px;min-width:740px;background:#fff;border-radius:8px;overflow:hidden"><thead><tr style="background:#f8fafc;text-align:left"><th style="padding:7px 6px;border-bottom:1px solid #e2e8f0">Campaign</th><th style="padding:7px 6px;border-bottom:1px solid #e2e8f0">Status</th><th style="padding:7px 6px;border-bottom:1px solid #e2e8f0">Spend</th><th style="padding:7px 6px;border-bottom:1px solid #e2e8f0">Impr</th><th style="padding:7px 6px;border-bottom:1px solid #e2e8f0">Freq</th><th style="padding:7px 6px;border-bottom:1px solid #e2e8f0">CPM</th><th style="padding:7px 6px;border-bottom:1px solid #e2e8f0">CTR</th><th style="padding:7px 6px;border-bottom:1px solid #e2e8f0">Leads</th><th style="padding:7px 6px;border-bottom:1px solid #e2e8f0">Cost/Lead</th><th style="padding:7px 6px;border-bottom:1px solid #e2e8f0">Diagnostic</th><th style="padding:7px 6px;border-bottom:1px solid #e2e8f0">Action</th></tr></thead><tbody>`+camps.map(c=>`<tr style="border-bottom:1px solid #f1f5f9"><td style="padding:7px 6px;font-weight:600">${esc(c.name)}</td><td style="padding:7px 6px">${esc(c.effectiveStatus)}</td><td style="padding:7px 6px">₹${Number(c.spendInr||0).toFixed(2)}</td><td style="padding:7px 6px">${Number(c.impressions||0).toLocaleString("en-IN")}</td><td style="padding:7px 6px">${Number(c.frequency||0).toFixed(2)}</td><td style="padding:7px 6px">₹${Number(c.cpmInr||0).toFixed(0)}</td><td style="padding:7px 6px">${Number(c.ctr||0).toFixed(2)}%</td><td style="padding:7px 6px;font-weight:700">${c.chats}</td><td style="padding:7px 6px">${c.costPerChatInr!==null&&c.costPerChatInr!==undefined?`₹${Number(c.costPerChatInr).toFixed(2)}`:"—"}</td><td style="padding:7px 6px">${esc(c.diagnosticVerdict||"")}</td><td style="padding:7px 6px"><button type="button" class="btn-secondary ma-toggle-btn" data-id="${esc(c.id)}" data-next="${c.status==="ACTIVE"?"PAUSED":"ACTIVE"}" style="padding:4px 8px;font-size:11px">${c.status==="ACTIVE"?"Pause":"Resume"}</button></td></tr>`).join("")+`</tbody></table>` : "";
       campEl.querySelectorAll(".ma-toggle-btn").forEach(tb=>{
         tb.onclick = async ()=>{
           tb.disabled=true;
@@ -8035,6 +8053,22 @@ async function refreshMetaAdsAdmin(){
   }
 }
 if($("maRefreshBtn")) $("maRefreshBtn").onclick = ()=>refreshMetaAdsAdmin();
+if($("maCsvBtn")) $("maCsvBtn").onclick = ()=>{
+  if(!maLastData?.campaigns?.length) return;
+  const hdr=["Campaign","Status","Objective","Spend_INR","Impressions","Reach","Frequency","CPM_INR","Clicks","CTR_Pct","Leads_Chats","Cost_Per_Lead_INR","Verdict"];
+  const rows=maLastData.campaigns.map(c=>[`"${String(c.name||"").replace(/"/g,'""')}"`,c.effectiveStatus,c.objective,Number(c.spendInr||0).toFixed(2),c.impressions,c.reach,Number(c.frequency||0).toFixed(2),Number(c.cpmInr||0).toFixed(2),c.clicks,Number(c.ctr||0).toFixed(2),c.chats,c.costPerChatInr!==null&&c.costPerChatInr!==undefined?Number(c.costPerChatInr).toFixed(2):"",`"${String(c.diagnosticVerdict||"").replace(/"/g,'""')}"`]);
+  const csv=[hdr.join(","),...rows.map(r=>r.join(","))].join("\n");
+  const url=URL.createObjectURL(new Blob([csv],{type:"text/csv;charset=utf-8;"}));
+  const a=document.createElement("a");a.href=url;a.download=`yaga-meta-ads-report-${new Date().toISOString().slice(0,10)}.csv`;a.click();URL.revokeObjectURL(url);
+};
+if($("maPrintPdfBtn")) $("maPrintPdfBtn").onclick = ()=>{
+  if(!maLastData?.ok) return;
+  const w=window.open("","_blank","width=980,height=780");if(!w) return;
+  const s=maLastData.summary||{};
+  const rHtml=(maLastData.campaigns||[]).filter(c=>c.spendInr>0||c.effectiveStatus==="ACTIVE").map(c=>`<tr><td>${esc(c.name)}</td><td>${esc(c.effectiveStatus)}</td><td>₹${Number(c.spendInr||0).toFixed(2)}</td><td>${Number(c.impressions||0).toLocaleString("en-IN")}</td><td>₹${Number(c.cpmInr||0).toFixed(0)}</td><td>${Number(c.ctr||0).toFixed(2)}%</td><td><strong>${c.chats}</strong></td><td>${c.costPerChatInr!==null&&c.costPerChatInr!==undefined?`₹${Number(c.costPerChatInr).toFixed(2)}`:"—"}</td><td>${esc(c.diagnosticVerdict||"")}</td></tr>`).join("");
+  w.document.write(`<!doctype html><html><head><title>YAGA Meta Ads Executive Report</title><style>body{font-family:Arial,sans-serif;padding:28px;color:#0f172a}.grid{display:grid;grid-template-columns:repeat(4,1fr);gap:10px;margin:16px 0}.kpi{border:1px solid #e2e8f0;border-radius:8px;padding:10px}.kpi small{color:#64748b;display:block;font-size:11px}table{width:100%;border-collapse:collapse;font-size:12px;margin-top:12px}th,td{border:1px solid #e2e8f0;padding:7px;text-align:left}th{background:#f8fafc}</style></head><body><h2>YAGA Meta Ads — 7-Day Executive Report</h2><div style="color:#64748b;font-size:12px">Account: ${esc(maLastData.account?.name||"")} (${esc(maLastData.account?.id||"")}) · Generated ${new Date().toLocaleString("en-IN")}</div><div class="grid"><div class="kpi"><small>7-Day Spend</small><b>₹${Number(s.totalSpendInr||0).toFixed(2)}</b></div><div class="kpi"><small>Impressions / Reach</small><b>${Number(s.totalImpressions||0).toLocaleString("en-IN")} / ${Number(s.totalReach||0).toLocaleString("en-IN")}</b></div><div class="kpi"><small>WhatsApp Leads</small><b>${s.totalChats||0}</b></div><div class="kpi"><small>Avg Cost / Lead</small><b>${s.avgCostPerChatInr!==null&&s.avgCostPerChatInr!==undefined?`₹${Number(s.avgCostPerChatInr).toFixed(2)}`:"—"}</b></div></div><table><thead><tr><th>Campaign</th><th>Status</th><th>Spend</th><th>Impr</th><th>CPM</th><th>CTR</th><th>Leads</th><th>Cost/Lead</th><th>Verdict</th></tr></thead><tbody>${rHtml}</tbody></table></body></html>`);
+  w.document.close();w.print();
+};
 if($("maCopyReportBtn")) $("maCopyReportBtn").onclick = ()=>{
   if(maWeeklyReport && navigator.clipboard){
     navigator.clipboard.writeText(maWeeklyReport);
