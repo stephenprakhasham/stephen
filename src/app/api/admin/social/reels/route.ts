@@ -53,6 +53,13 @@ import {
   type ReelsSettings,
 } from "@/lib/social-reels";
 import {
+  generateAiStudioSlides,
+  getAiSlideshowDraft,
+  saveAiSlideshowDraft,
+  type SlideshowScenePreset,
+  type SlideshowTransitionStyle,
+} from "@/lib/ai-slideshow";
+import {
   listVideoEditingSkills,
   selectVideoEditingSkill,
 } from "@/lib/video-skills";
@@ -79,7 +86,7 @@ export async function GET(req: Request) {
   }
 
   const origin = new URL(req.url).origin;
-  const [settings, history, candidates, pendingIg, songs, prepared, customQueue, editOverride, latestWorkerRun, youtubeStatus, waDeliveryHealth] = await Promise.all([
+  const [settings, history, candidates, pendingIg, songs, prepared, customQueue, editOverride, latestWorkerRun, youtubeStatus, waDeliveryHealth, aiSlideshowDraft] = await Promise.all([
     getReelsSettings(),
     listReelHistory(),
     listReelCandidates(),
@@ -91,6 +98,7 @@ export async function GET(req: Request) {
     getLatestGitHubRenderRun().catch(() => null),
     getYouTubeStatus(origin).catch(() => null),
     getWhatsAppReelDeliveryHealth(),
+    getAiSlideshowDraft(),
   ]);
   const nextCandidate = pickNextReelCandidate(
     candidates,
@@ -142,7 +150,10 @@ export async function GET(req: Request) {
       kind: c.kind,
       category: c.category,
       price: c.price,
+      mrp: c.mrp,
+      imageUrl: c.imageUrl,
     })),
+    aiSlideshowDraft,
     customQueue,
     editOverride,
     nextCandidate,
@@ -193,7 +204,9 @@ export async function POST(req: Request) {
       | "clear_edit_override"
       | "fetch_trending_song_now"
       | "batch_fetch_trending_songs"
-      | "activate_song_rotation";
+      | "activate_song_rotation"
+      | "generate_ai_slides"
+      | "render_ai_slideshow";
     count?: number;
     historyId?: string;
     channelId?: string;
@@ -541,6 +554,95 @@ export async function POST(req: Request) {
   if (body.action === "clear_custom_queue") {
     await saveCustomReelQueue(null);
     return NextResponse.json({ ok: true, customQueue: null });
+  }
+
+  if (body.action === "generate_ai_slides") {
+    const raw = (body as {
+      slideshow?: {
+        imageUrl?: string;
+        productTitle?: string;
+        price?: number;
+        mrp?: number;
+        showPriceBadge?: boolean;
+        transitionStyle?: SlideshowTransitionStyle;
+        slideDurationSec?: number;
+        onlySceneId?: SlideshowScenePreset["id"];
+      };
+    }).slideshow;
+    if (!raw?.imageUrl || !raw?.productTitle) {
+      return NextResponse.json(
+        { ok: false, error: "imageUrl and productTitle are required." },
+        { status: 400 }
+      );
+    }
+    const res = await generateAiStudioSlides({
+      imageUrl: raw.imageUrl,
+      productTitle: raw.productTitle,
+      price: raw.price ? Number(raw.price) : undefined,
+      mrp: raw.mrp ? Number(raw.mrp) : undefined,
+      showPriceBadge: Boolean(raw.showPriceBadge),
+      transitionStyle: raw.transitionStyle || "mixed",
+      slideDurationSec: raw.slideDurationSec ? Number(raw.slideDurationSec) : 4,
+      onlySceneId: raw.onlySceneId,
+    });
+    return NextResponse.json(res, { status: res.ok ? 200 : 400 });
+  }
+
+  if (body.action === "render_ai_slideshow") {
+    const raw = (body as {
+      slideshow?: {
+        transitionStyle?: SlideshowTransitionStyle;
+        slideDurationSec?: number;
+        showPriceBadge?: boolean;
+        candidateKey?: string;
+        publishNow?: boolean;
+      };
+    }).slideshow;
+    const draft = await getAiSlideshowDraft();
+    if (!draft || !draft.slides?.length) {
+      return NextResponse.json(
+        { ok: false, error: "Generate the 5 AI Studio Slides first before rendering." },
+        { status: 400 }
+      );
+    }
+    const updatedDraft = {
+      ...draft,
+      transitionStyle: raw?.transitionStyle || draft.transitionStyle || "mixed",
+      slideDurationSec: raw?.slideDurationSec ? Number(raw.slideDurationSec) : draft.slideDurationSec || 4,
+      showPriceBadge: raw?.showPriceBadge !== undefined ? Boolean(raw.showPriceBadge) : draft.showPriceBadge,
+      updatedAt: Date.now(),
+    };
+    await saveAiSlideshowDraft(updatedDraft);
+    const queue: CustomReelQueue = {
+      id: `cq_ai_slideshow_${Date.now().toString(36)}`,
+      candidateKey: raw?.candidateKey || undefined,
+      customTitle: updatedDraft.productTitle,
+      customPrice: updatedDraft.price,
+      media: updatedDraft.slides.map((s, idx) => ({
+        id: `sld_${idx}_${s.sceneId}`,
+        type: "image" as const,
+        url: s.compositeUrl,
+        publicId: s.bgPublicId,
+        title: s.label,
+        durationSec: updatedDraft.slideDurationSec,
+      })),
+      createdAt: Date.now(),
+    };
+    await Promise.all([saveCustomReelQueue(queue), savePreparedReel(null)]);
+    const dis = await dispatchGitHubRenderWorkflow({
+      mode: raw?.publishNow === false ? "dry_run" : "publish",
+    });
+    return NextResponse.json(
+      {
+        ok: dis.ok,
+        draft: updatedDraft,
+        customQueue: queue,
+        dispatched: Boolean(dis.dispatched),
+        actionsUrl: "actionsUrl" in dis ? dis.actionsUrl : undefined,
+        reason: "reason" in dis ? dis.reason : undefined,
+      },
+      { status: dis.ok ? 200 : 400 }
+    );
   }
 
   if (body.action === "dispatch_worker") {

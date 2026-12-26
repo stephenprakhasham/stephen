@@ -85,6 +85,7 @@ async function loadProjectModules() {
     "whatsapp-bot.ts",
     "audio-mixer.ts",
     "cloudinary.ts",
+    "ai-slideshow.ts",
     "meta-capi.ts",
     "meta-social.ts",
     "social-comments.ts",
@@ -121,7 +122,233 @@ async function loadProjectModules() {
     cloudinary: await load("cloudinary.ts"),
     reels: await load("social-reels.ts"),
     skills: await load("video-skills.ts"),
+    slideshow: await load("ai-slideshow.ts"),
   };
+}
+
+async function renderAiSlideshowReel({
+  ffmpegBin,
+  slides,
+  transitionStyle,
+  slideDurationSec,
+  job,
+  cloudinary,
+  reels,
+  args,
+}) {
+  const workDir = await fs.mkdtemp(path.join(os.tmpdir(), "yaga-slideshow-"));
+  try {
+    const dur = Math.max(3, Math.min(7, Number(slideDurationSec) || 4));
+    const fadeDur = 0.6;
+    const totalDur = Math.max(6, slides.length * dur - (slides.length - 1) * fadeDur);
+    const localImgs = [];
+    for (let i = 0; i < slides.length; i++) {
+      const sUrl = slides[i].compositeUrl || slides[i].url;
+      const res = await fetch(sUrl);
+      if (!res.ok) throw new Error(`Slide ${i + 1} fetch failed (${res.status})`);
+      const rawBuf = Buffer.from(await res.arrayBuffer());
+      const normBuf = await sharp(rawBuf)
+        .resize(1080, 1920, { fit: "cover", position: "centre" })
+        .jpeg({ quality: 94 })
+        .toBuffer();
+      const p = path.join(workDir, `slide_${i}.jpg`);
+      await fs.writeFile(p, normBuf);
+      localImgs.push(p);
+    }
+
+    let musicPath = path.join(workDir, "music_bed.wav");
+    let usedSong = false;
+    if (job.song?.secureUrl) {
+      try {
+        const mr = await fetch(job.song.secureUrl);
+        if (mr.ok) {
+          const ext = job.song.secureUrl.toLowerCase().endsWith(".wav") ? ".wav" : ".mp3";
+          musicPath = path.join(workDir, `custom_song${ext}`);
+          await fs.writeFile(musicPath, Buffer.from(await mr.arrayBuffer()));
+          usedSong = true;
+        }
+      } catch {
+        // fallback below
+      }
+    }
+    if (!usedSong) {
+      const beatBuf = buildProceduralBeatWavBuffer({
+        durationSec: totalDur,
+        style: job.settings?.audioPreset || "tamil_kuthu",
+        sampleRate: 48000,
+      });
+      await fs.writeFile(musicPath, beatBuf);
+    }
+
+    const transitions = ["smoothleft", "fadeblack", "wipeup", "dissolve", "circleopen"];
+    const ffInputs = [];
+    for (const img of localImgs) {
+      ffInputs.push("-loop", "1", "-t", String(dur), "-i", img);
+    }
+    ffInputs.push("-stream_loop", "-1", "-t", String(totalDur), "-i", musicPath);
+
+    const filterParts = [];
+    for (let i = 0; i < localImgs.length; i++) {
+      filterParts.push(
+        `[${i}:v]scale=1080:1920:force_original_aspect_ratio=increase,crop=1080:1920,setsar=1,fps=30,format=yuv420p[v${i}]`
+      );
+    }
+    let lastLabel = "v0";
+    for (let i = 1; i < localImgs.length; i++) {
+      const offset = (i * (dur - fadeDur)).toFixed(2);
+      const tName =
+        transitionStyle && transitionStyle !== "mixed"
+          ? transitionStyle
+          : transitions[(i - 1) % transitions.length];
+      const outLabel = i === localImgs.length - 1 ? "vout" : `xf${i}`;
+      filterParts.push(
+        `[${lastLabel}][v${i}]xfade=transition=${tName}:duration=${fadeDur}:offset=${offset}[${outLabel}]`
+      );
+      lastLabel = outLabel;
+    }
+    const fadeOutStart = Math.max(1, totalDur - 1.2).toFixed(2);
+    filterParts.push(
+      `[${localImgs.length}:a]aresample=48000,aformat=channel_layouts=stereo,atrim=0:${totalDur},asetpts=PTS-STARTPTS,afade=t=in:st=0:d=0.4,afade=t=out:st=${fadeOutStart}:d=1.2,volume=0.85[aout]`
+    );
+
+    const outMp4 = path.join(workDir, "slideshow_pro.mp4");
+    await runFfmpeg(ffmpegBin, [
+      "-y",
+      ...ffInputs,
+      "-filter_complex",
+      filterParts.join(";"),
+      "-map",
+      localImgs.length === 1 ? "[v0]" : "[vout]",
+      "-map",
+      "[aout]",
+      "-c:v",
+      "libx264",
+      "-pix_fmt",
+      "yuv420p",
+      "-crf",
+      "19",
+      "-preset",
+      "medium",
+      "-c:a",
+      "aac",
+      "-b:a",
+      "128k",
+      "-movflags",
+      "+faststart",
+      "-t",
+      String(totalDur),
+      outMp4,
+    ]);
+
+    const outWaMp4 = path.join(workDir, "slideshow_wa.mp4");
+    await runFfmpeg(ffmpegBin, [
+      "-y",
+      "-i",
+      outMp4,
+      "-vf",
+      "scale=720:1280",
+      "-c:v",
+      "libx264",
+      "-pix_fmt",
+      "yuv420p",
+      "-crf",
+      "25",
+      "-maxrate",
+      "1000k",
+      "-bufsize",
+      "2000k",
+      "-preset",
+      "fast",
+      "-c:a",
+      "aac",
+      "-b:a",
+      "64k",
+      "-movflags",
+      "+faststart",
+      outWaMp4,
+    ]);
+
+    const cfg = cloudinary.getCloudinaryConfig();
+    if (!cfg) {
+      console.log("[studio] Cloudinary env not configured; skipping slideshow upload.");
+      return;
+    }
+
+    const uploadMp4 = async (filePath, publicId) => {
+      const timestamp = Math.floor(Date.now() / 1000);
+      const folder = "yaga-reels-master";
+      const signature = cloudinary.signCloudinaryParams(
+        { folder, overwrite: true, public_id: publicId, timestamp },
+        cfg.apiSecret
+      );
+      const mp4Bytes = await fs.readFile(filePath);
+      const form = new FormData();
+      form.append("file", new Blob([mp4Bytes], { type: "video/mp4" }), `${publicId}.mp4`);
+      form.append("api_key", cfg.apiKey);
+      form.append("timestamp", String(timestamp));
+      form.append("public_id", publicId);
+      form.append("folder", folder);
+      form.append("overwrite", "true");
+      form.append("signature", signature);
+      const upRes = await fetch(
+        `https://api.cloudinary.com/v1_1/${encodeURIComponent(cfg.cloudName)}/video/upload`,
+        { method: "POST", body: form }
+      );
+      const upData = await upRes.json();
+      if (!upRes.ok || !upData.secure_url) {
+        throw new Error(upData.error?.message || `Cloudinary MP4 upload failed (${upRes.status})`);
+      }
+      return upData;
+    };
+
+    const stamp = Date.now().toString(36);
+    const [upData, waUpData] = await Promise.all([
+      uploadMp4(outMp4, `slideshow_${job.candidate.id}_${stamp}`),
+      uploadMp4(outWaMp4, `slideshow_wa_${job.candidate.id}_${stamp}`).catch(() => null),
+    ]);
+    console.log(`[studio] Uploaded AI Slideshow HD MP4: ${upData.secure_url}`);
+
+    const { dataUrl: _drop, ...cleanCandidate } = job.candidate;
+    const prepared = {
+      candidate: cleanCandidate,
+      caption: job.caption,
+      videoUrl: upData.secure_url,
+      waVideoUrl: waUpData?.secure_url || undefined,
+      cloudinaryPublicId: upData.public_id,
+      audioPublicId: job.song?.publicId,
+      songPublicId: job.song?.publicId,
+      songTitle: job.song?.title,
+      durationSec: totalDur,
+      themeId: job.theme.id,
+      skillId: "ai_slideshow_5",
+      skillName: "5-Image AI Studio Slideshow",
+      renderEngine: "path_a_worker",
+      studioVersion: job.studioVersion || reels.CURRENT_STUDIO_VERSION,
+      settingsUpdatedAt: job.settings?.updatedAt,
+      voiceEnabled: false,
+      customQueueId: job.customQueueId || undefined,
+      stitched: true,
+      preparedAt: Date.now(),
+    };
+
+    if (!args.dryRun) {
+      await reels.savePreparedReel(prepared);
+      if (args.publish) {
+        const pubRes = await reels.runDailyReelsPipeline({
+          stage: "publish",
+          dryRun: false,
+          trigger: args.ifDue ? "cron" : "manual",
+          localVideoPath: outMp4,
+        });
+        console.log("[studio] AI Slideshow publish result:", JSON.stringify(pubRes, null, 2));
+      }
+      if (job.customQueueId?.startsWith("cq_ai_slideshow_")) {
+        await reels.saveCustomReelQueue(null).catch(() => null);
+      }
+    }
+  } finally {
+    await fs.rm(workDir, { recursive: true, force: true }).catch(() => null);
+  }
 }
 
 function findChromeExecutable() {
@@ -296,7 +523,7 @@ async function masterAudioWithFfmpeg({
 async function main() {
   const args = parseArgs(process.argv);
   await loadEnvLocal();
-  const { cloudinary, reels, skills } = await loadProjectModules();
+  const { cloudinary, reels, skills, slideshow } = await loadProjectModules();
 
   if (args.ifDue && !args.dryRun) {
     const [settings, history, prepared] = await Promise.all([
@@ -351,6 +578,50 @@ async function main() {
     throw new Error(jobRes.reason || "Could not build StudioRenderJob");
   }
   const job = jobRes.job;
+
+  if (job.customQueueId?.startsWith("cq_ai_slideshow_")) {
+    const draft = await slideshow.getAiSlideshowDraft();
+    if (draft?.slides?.length) {
+      console.log(`[studio] Rendering manual 5-Image AI Studio Slideshow (${draft.slides.length} slides)...`);
+      await renderAiSlideshowReel({
+        ffmpegBin,
+        slides: draft.slides,
+        transitionStyle: draft.transitionStyle || "mixed",
+        slideDurationSec: draft.slideDurationSec || 4,
+        job,
+        cloudinary,
+        reels,
+        args,
+      });
+      return;
+    }
+  }
+
+  if (job.settings?.aiSlideshowMode) {
+    console.log(`[studio] Auto-Pilot AI Slideshow Mode enabled; generating 5 AI Studio Slides for ${job.candidate.title}...`);
+    const gen = await slideshow.generateAiStudioSlides({
+      imageUrl: job.candidate.imageUrl,
+      productTitle: job.candidate.title,
+      price: job.candidate.price,
+      mrp: job.candidate.mrp,
+      showPriceBadge: true,
+      transitionStyle: "mixed",
+      slideDurationSec: 4,
+    });
+    if (gen.ok && gen.draft?.slides?.length) {
+      await renderAiSlideshowReel({
+        ffmpegBin,
+        slides: gen.draft.slides,
+        transitionStyle: gen.draft.transitionStyle,
+        slideDurationSec: gen.draft.slideDurationSec,
+        job,
+        cloudinary,
+        reels,
+        args,
+      });
+      return;
+    }
+  }
 
   if (args.skill) {
     job.skill = skills.selectVideoEditingSkill({

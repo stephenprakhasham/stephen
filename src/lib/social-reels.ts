@@ -165,6 +165,7 @@ export interface ReelsSettings {
   voiceName?: ReelVoiceName;
   useMotionStudioWorker?: boolean;
   productionMode?: ReelProductionMode;
+  aiSlideshowMode?: boolean;
   updatedAt: number;
 }
 
@@ -482,6 +483,10 @@ export async function saveReelsSettings(
       patch.postToYouTube !== undefined
         ? Boolean(patch.postToYouTube)
         : current.postToYouTube !== false,
+    aiSlideshowMode:
+      patch.aiSlideshowMode !== undefined
+        ? Boolean(patch.aiSlideshowMode)
+        : Boolean(current.aiSlideshowMode),
     youtubePrivacy:
       patch.youtubePrivacy !== undefined
         ? sanitizeYouTubePrivacy(patch.youtubePrivacy)

@@ -1980,9 +1980,82 @@ if (window.self === window.top) {
                     <input id="reelUseMotionWorker" type="checkbox" checked style="width:16px;height:16px;accent-color:#16a34a">
                     <span>⚡ Use GitHub Motion Studio Worker (Pro Cinema 1080p + 3D Stage)</span>
                   </label>
+                  <label style="display:flex;align-items:center;gap:8px;font-size:12.5px;font-weight:700;color:#4338ca;cursor:pointer;margin-top:6px">
+                    <input id="reelAiSlideshowMode" type="checkbox" style="width:16px;height:16px;accent-color:#4f46e5">
+                    <span>✨ Use 5-Image AI Studio Slideshow for Daily 6AM &amp; 4PM Auto-Reels (₹0 Free Tier)</span>
+                  </label>
                   <div style="display:flex;gap:8px;flex-wrap:wrap">
                     <button type="button" id="reelDispatchWorkerBtn" class="btn-secondary hidden" style="flex:1">⚡ Pre-Render Pro Reel</button>
                     <button type="button" id="reelFinalizeIgBtn" class="btn-secondary hidden" style="flex:1">Finalize Pending IG</button>
+                  </div>
+                </div>
+
+                <!-- 5-Image AI Studio Slideshow Builder -->
+                <div class="ym-card" id="aiSlideshowBuilderCard" style="border:2px solid #c7d2fe;background:linear-gradient(145deg,#ffffff,#f5f3ff);margin-top:12px">
+                  <div class="ym-card-head" style="border-bottom-color:#e0e7ff">
+                    <div>
+                      <h3 class="ym-card-title" style="color:#312e81">✨ 5-Image AI Studio Slideshow (₹0 Free Tier)</h3>
+                      <div style="font-size:12px;color:#475569;margin-top:2px">Click any Website Repository product OR upload a raw photo → Generate 5 AI Studio Scenes → Render Full HD FFmpeg Slideshow with Trending Tamil BGM &amp; Post to FB/IG/YouTube.</div>
+                    </div>
+                  </div>
+                  <div style="display:grid;gap:10px">
+                    <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center">
+                      <input id="aiSlideRepoSearch" type="search" placeholder="🔍 Search Website Repository (Hot Deals, Wholesale, Banners)…" style="flex:1;min-width:220px;padding:8px 11px;border:1px solid #cbd5e1;border-radius:10px;background:#fff">
+                      <select id="aiSlideRepoShopFilter" style="width:auto;padding:8px 10px;border:1px solid #cbd5e1;border-radius:10px;background:#fff">
+                        <option value="all">All Website Shops</option>
+                        <option value="hot_deals">🔥 Hot Deals</option>
+                        <option value="wholesale">🏭 Wholesale</option>
+                      </select>
+                    </div>
+                    <div id="aiSlideRepoGrid" style="display:grid;grid-template-columns:repeat(auto-fill,minmax(135px,1fr));gap:8px;max-height:210px;overflow-y:auto;padding:8px;border-radius:12px;background:#f8fafc;border:1px solid #e2e8f0">
+                      <div style="font-size:12px;color:#64748b">Loading website repository products…</div>
+                    </div>
+                    <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:8px;align-items:end">
+                      <label style="display:grid;gap:4px;font-size:12px;font-weight:700;color:#1e293b">
+                        <span>Product / Offer Title</span>
+                        <input id="aiSlideTitle" type="text" placeholder="e.g. Premium Handbags Offer" style="padding:8px 10px;border:1px solid #cbd5e1;border-radius:9px;background:#fff">
+                      </label>
+                      <label style="display:grid;gap:4px;font-size:12px;font-weight:700;color:#1e293b">
+                        <span>Offer Price (₹)</span>
+                        <input id="aiSlidePrice" type="number" min="0" placeholder="299" style="padding:8px 10px;border:1px solid #cbd5e1;border-radius:9px;background:#fff">
+                      </label>
+                      <label style="display:grid;gap:4px;font-size:12px;font-weight:700;color:#1e293b">
+                        <span>Transition Style</span>
+                        <select id="aiSlideTransition" style="padding:8px 10px;border:1px solid #cbd5e1;border-radius:9px;background:#fff">
+                          <option value="mixed" selected>Mixed Cinema (Recommended)</option>
+                          <option value="smoothleft">Smooth Left Slide</option>
+                          <option value="dissolve">Soft Dissolve</option>
+                          <option value="wipeup">Wipe Up</option>
+                          <option value="fadeblack">Luxury Fade Black</option>
+                          <option value="circleopen">Circle Spotlight</option>
+                        </select>
+                      </label>
+                      <label style="display:grid;gap:4px;font-size:12px;font-weight:700;color:#1e293b">
+                        <span>Seconds / Slide</span>
+                        <select id="aiSlideDuration" style="padding:8px 10px;border:1px solid #cbd5e1;border-radius:9px;background:#fff">
+                          <option value="3">3s (15s fast Reel)</option>
+                          <option value="4" selected>4s (20s ideal Reel)</option>
+                          <option value="5">5s (25s Reel)</option>
+                        </select>
+                      </label>
+                    </div>
+                    <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center">
+                      <input id="aiSlideImageUrl" type="url" placeholder="Selected Website Image URL or upload raw image →" style="flex:1;min-width:220px;padding:8px 10px;border:1px solid #cbd5e1;border-radius:9px;background:#fff;font-size:12px">
+                      <label style="padding:8px 12px;border-radius:9px;border:1px dashed #4f46e5;background:#eef2ff;color:#3730a3;font-size:12px;font-weight:800;cursor:pointer;white-space:nowrap">
+                        📤 Upload Raw Photo
+                        <input id="aiSlideRawFile" type="file" accept="image/*" style="display:none">
+                      </label>
+                      <label style="display:flex;align-items:center;gap:6px;font-size:12px;font-weight:700;color:#1e293b;cursor:pointer">
+                        <input id="aiSlideShowBadge" type="checkbox" checked style="width:15px;height:15px;accent-color:#4f46e5">
+                        Show Price Badge (Slide 1 &amp; 5)
+                      </label>
+                    </div>
+                    <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center">
+                      <button type="button" id="aiSlideGenBtn" class="admin-action" style="background:linear-gradient(135deg,#4f46e5,#7c3aed)!important">✨ Generate 5 AI Studio Slides (Free)</button>
+                      <button type="button" id="aiSlideRenderBtn" class="admin-action" style="background:linear-gradient(135deg,#16a34a,#059669)!important">🎬 Render HD Slideshow &amp; Post to FB / IG / YT</button>
+                      <span id="aiSlideStatus" style="font-size:12px;font-weight:700;color:#4338ca"></span>
+                    </div>
+                    <div id="aiSlidePreviewGrid" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(145px,1fr));gap:10px;margin-top:4px"></div>
                   </div>
                 </div>
 
@@ -5766,6 +5839,9 @@ async function refreshReelsAdmin(){
       if($("reelSongMode")) $("reelSongMode").value = data.settings.songMode || (data.settings.audioPreset === "custom" ? "auto_rotate" : "built_in");
       if($("reelAudioPreset")) $("reelAudioPreset").value = data.settings.audioPreset || "tamil_kuthu";
       if($("reelUseMotionWorker")) $("reelUseMotionWorker").checked = data.settings.useMotionStudioWorker !== false;
+      if($("reelAiSlideshowMode")) $("reelAiSlideshowMode").checked = Boolean(data.settings.aiSlideshowMode);
+      if(typeof renderAiSlideRepoGrid === "function") renderAiSlideRepoGrid();
+      if(typeof renderAiSlidePreviewGrid === "function" && data.aiSlideshowDraft) renderAiSlidePreviewGrid(data.aiSlideshowDraft);
       if($("reelProductionMode")) $("reelProductionMode").value = data.settings.productionMode || "hybrid_cinematic_pro";
       if($("reelAutoTrendingAudio")) $("reelAutoTrendingAudio").checked = data.settings.autoTrendingAudio !== false;
       if($("reelCustomAudioStatus")) $("reelCustomAudioStatus").textContent = (data.songs && data.songs.length) ? (`${data.songs.filter(x=>x.active).length} active song(s) in playlist`) : "Using built-in studio beat.";
@@ -5814,6 +5890,7 @@ function collectReelsFormSettings(){
     voiceEnabled: !($("reelVoiceEnabled") && !$("reelVoiceEnabled").checked),
     voiceName: ($("reelVoiceName") && $("reelVoiceName").value) || "auto_alternate",
     useMotionStudioWorker: !($("reelUseMotionWorker") && !$("reelUseMotionWorker").checked),
+    aiSlideshowMode: Boolean($("reelAiSlideshowMode") && $("reelAiSlideshowMode").checked),
     productionMode: ($("reelProductionMode") && $("reelProductionMode").value) || "hybrid_cinematic_pro",
     autoTrendingAudio: !($("reelAutoTrendingAudio") && !$("reelAutoTrendingAudio").checked),
     songMode: ($("reelSongMode") && $("reelSongMode").value) || "built_in",
@@ -6401,6 +6478,181 @@ function hydrateCustomReelQueue(queue){
   if($("reelCustomPrice")) $("reelCustomPrice").value = queue.customPrice ? String(queue.customPrice) : "";
   if($("reelCustomCategory")) $("reelCustomCategory").value = queue.customCategory || "";
   renderCustomReelMediaList();
+}
+
+let aiSlideSelectedCandidateKey = "";
+let currentAiSlideshowDraft = null;
+
+function renderAiSlideRepoGrid(){
+  const grid = $("aiSlideRepoGrid");
+  if(!grid) return;
+  const q = (($("aiSlideRepoSearch") && $("aiSlideRepoSearch").value) || "").trim().toLowerCase();
+  const shopF = ($("aiSlideRepoShopFilter") && $("aiSlideRepoShopFilter").value) || "all";
+  const items = (customReelCandidates || []).filter(c => {
+    if(!c || !c.imageUrl) return false;
+    if(shopF !== "all" && c.shop !== shopF) return false;
+    if(!q) return true;
+    return String(c.title||"").toLowerCase().includes(q) || String(c.category||"").toLowerCase().includes(q);
+  }).slice(0, 36);
+  if(!items.length){
+    grid.innerHTML = `<div style="font-size:12px;color:#64748b;grid-column:1/-1">No matching website products found.</div>`;
+    return;
+  }
+  grid.innerHTML = items.map(c => {
+    const active = aiSlideSelectedCandidateKey === c.candidateKey;
+    return `
+      <button type="button" data-ai-pick="${esc(c.candidateKey)}" style="text-align:left;padding:6px;border-radius:10px;border:${active ? "2px solid #4f46e5" : "1px solid #e2e8f0"};background:${active ? "#eef2ff" : "#fff"};cursor:pointer;display:grid;gap:4px">
+        <img src="${esc(c.imageUrl)}" alt="" loading="lazy" style="width:100%;height:78px;object-fit:contain;border-radius:6px;background:#f8fafc">
+        <div style="font-size:11px;font-weight:800;color:#0f172a;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${esc(c.title)}</div>
+        <div style="font-size:10.5px;color:#4f46e5;font-weight:700">${c.price ? "₹" + Number(c.price) : esc(c.shop)}</div>
+      </button>
+    `;
+  }).join("");
+  grid.querySelectorAll("[data-ai-pick]").forEach(btn => {
+    btn.onclick = () => {
+      const key = btn.getAttribute("data-ai-pick");
+      const found = (customReelCandidates || []).find(x => x.candidateKey === key);
+      if(!found) return;
+      aiSlideSelectedCandidateKey = key;
+      if($("aiSlideTitle")) $("aiSlideTitle").value = found.title || "";
+      if($("aiSlidePrice")) $("aiSlidePrice").value = found.price ? String(found.price) : "";
+      if($("aiSlideImageUrl")) $("aiSlideImageUrl").value = found.imageUrl || "";
+      if($("aiSlideStatus")) $("aiSlideStatus").textContent = "✅ Selected from Website: " + found.title;
+      renderAiSlideRepoGrid();
+    };
+  });
+}
+
+function renderAiSlidePreviewGrid(draft){
+  currentAiSlideshowDraft = draft || null;
+  const grid = $("aiSlidePreviewGrid");
+  if(!grid) return;
+  const slides = draft && Array.isArray(draft.slides) ? draft.slides : [];
+  if(!slides.length){
+    grid.innerHTML = "";
+    return;
+  }
+  grid.innerHTML = slides.map(s => `
+    <div style="border:1px solid #c7d2fe;border-radius:12px;overflow:hidden;background:#fff;box-shadow:0 4px 12px rgba(79,70,229,.08)">
+      <div style="padding:6px 8px;background:#eef2ff;font-size:11px;font-weight:800;color:#312e81;display:flex;justify-content:space-between;align-items:center">
+        <span>${esc(s.badge || s.label)}</span>
+        <button type="button" data-ai-regen="${esc(s.sceneId)}" style="border:0;background:#fff;color:#4f46e5;font-size:10.5px;font-weight:800;padding:2px 6px;border-radius:6px;cursor:pointer">🔄 Regen</button>
+      </div>
+      <img src="${esc(s.compositeUrl)}" alt="${esc(s.label)}" style="width:100%;aspect-ratio:9/16;object-fit:cover;display:block;background:#0f172a">
+    </div>
+  `).join("");
+  grid.querySelectorAll("[data-ai-regen]").forEach(btn => {
+    btn.onclick = () => generateAiSlidesHandler(btn.getAttribute("data-ai-regen"));
+  });
+}
+
+async function generateAiSlidesHandler(onlySceneId){
+  const imageUrl = ($("aiSlideImageUrl")?.value || "").trim();
+  const productTitle = ($("aiSlideTitle")?.value || "").trim() || "YAGA Special Offer";
+  const price = Number($("aiSlidePrice")?.value || 0) || undefined;
+  if(!imageUrl){
+    if($("aiSlideStatus")) $("aiSlideStatus").textContent = "⚠️ Pick a Website product or upload a raw photo first.";
+    return;
+  }
+  if($("aiSlideStatus")) $("aiSlideStatus").textContent = onlySceneId ? "🔄 Regenerating slide..." : "✨ Generating 5 AI Studio Scenes (takes ~15–25s)...";
+  if($("aiSlideGenBtn")) $("aiSlideGenBtn").disabled = true;
+  try{
+    const res = await fetch("/api/admin/social/reels", {
+      method: "POST",
+      credentials: "include",
+      headers: await waAuthHeaders({"Content-Type":"application/json"}),
+      body: JSON.stringify({
+        action: "generate_ai_slides",
+        slideshow: {
+          imageUrl,
+          productTitle,
+          price,
+          showPriceBadge: Boolean($("aiSlideShowBadge")?.checked),
+          transitionStyle: $("aiSlideTransition")?.value || "mixed",
+          slideDurationSec: Number($("aiSlideDuration")?.value || 4),
+          onlySceneId: onlySceneId || undefined
+        }
+      })
+    });
+    const data = await res.json().catch(()=>({}));
+    if(res.ok && data.ok && data.draft){
+      renderAiSlidePreviewGrid(data.draft);
+      if($("aiSlideStatus")) $("aiSlideStatus").textContent = "✅ 5 AI Studio Slides Ready! Review below & click Render & Post.";
+    } else {
+      if($("aiSlideStatus")) $("aiSlideStatus").textContent = "❌ " + (data.error || "Failed to generate slides.");
+    }
+  } finally {
+    if($("aiSlideGenBtn")) $("aiSlideGenBtn").disabled = false;
+  }
+}
+
+if($("aiSlideRepoSearch")) $("aiSlideRepoSearch").oninput = renderAiSlideRepoGrid;
+if($("aiSlideRepoShopFilter")) $("aiSlideRepoShopFilter").onchange = renderAiSlideRepoGrid;
+if($("aiSlideGenBtn")) $("aiSlideGenBtn").onclick = () => generateAiSlidesHandler();
+if($("aiSlideRawFile")){
+  $("aiSlideRawFile").onchange = async (e) => {
+    const file = e.target.files?.[0];
+    if(!file) return;
+    if($("aiSlideStatus")) $("aiSlideStatus").textContent = "📤 Uploading raw photo to Cloudinary...";
+    try{
+      const sigRes = await fetch("/api/admin/social/reels", {
+        method: "POST", credentials: "include",
+        headers: await waAuthHeaders({"Content-Type":"application/json"}),
+        body: JSON.stringify({ action: "sign_media_upload", mediaType: "image", name: file.name })
+      });
+      const sig = await sigRes.json();
+      if(!sigRes.ok || !sig.ok) throw new Error(sig.error || "Sign failed");
+      const fd = new FormData();
+      fd.append("file", file);
+      fd.append("api_key", sig.apiKey);
+      fd.append("timestamp", String(sig.timestamp));
+      fd.append("folder", sig.folder);
+      fd.append("public_id", sig.publicId);
+      fd.append("overwrite", "true");
+      fd.append("signature", sig.signature);
+      const up = await fetch(sig.uploadUrl, { method: "POST", body: fd });
+      const upJson = await up.json();
+      if(!up.ok || !upJson.secure_url) throw new Error(upJson.error?.message || "Upload failed");
+      if($("aiSlideImageUrl")) $("aiSlideImageUrl").value = upJson.secure_url;
+      if($("aiSlideStatus")) $("aiSlideStatus").textContent = "✅ Raw photo uploaded! Click Generate 5 AI Studio Slides.";
+    } catch(err){
+      if($("aiSlideStatus")) $("aiSlideStatus").textContent = "❌ Upload error: " + (err?.message || err);
+    }
+  };
+}
+if($("aiSlideRenderBtn")){
+  $("aiSlideRenderBtn").onclick = async () => {
+    if(!currentAiSlideshowDraft?.slides?.length){
+      if($("aiSlideStatus")) $("aiSlideStatus").textContent = "⚠️ Generate the 5 AI Studio Slides first.";
+      return;
+    }
+    if($("aiSlideStatus")) $("aiSlideStatus").textContent = "🚀 Dispatching FFmpeg HD Slideshow Renderer & FB/IG/YT Publisher...";
+    $("aiSlideRenderBtn").disabled = true;
+    try{
+      const res = await fetch("/api/admin/social/reels", {
+        method: "POST", credentials: "include",
+        headers: await waAuthHeaders({"Content-Type":"application/json"}),
+        body: JSON.stringify({
+          action: "render_ai_slideshow",
+          slideshow: {
+            transitionStyle: $("aiSlideTransition")?.value || "mixed",
+            slideDurationSec: Number($("aiSlideDuration")?.value || 4),
+            showPriceBadge: Boolean($("aiSlideShowBadge")?.checked),
+            candidateKey: aiSlideSelectedCandidateKey || undefined,
+            publishNow: true
+          }
+        })
+      });
+      const data = await res.json().catch(()=>({}));
+      if(res.ok && data.ok){
+        if($("aiSlideStatus")) $("aiSlideStatus").textContent = "✅ Slideshow Renderer Started! It will post to FB, IG & YouTube in ~2–3 mins.";
+      } else {
+        if($("aiSlideStatus")) $("aiSlideStatus").textContent = "❌ " + (data.error || data.reason || "Could not start slideshow render.");
+      }
+    } finally {
+      $("aiSlideRenderBtn").disabled = false;
+    }
+  };
 }
 
 function buildCustomQueuePayload(){
