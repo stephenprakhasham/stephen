@@ -24,7 +24,7 @@ export const SLIDESHOW_SCENES: SlideshowScenePreset[] = [
     label: "Hero Studio Pedestal",
     badge: "🏛️ Scene 1 · Hero",
     prompt:
-      "luxury white marble studio pedestal empty center stage soft warm golden rim lighting commercial product photography background minimal clean vertical 9:16",
+      "Keep the exact product completely unchanged and place it resting naturally on a luxury white marble studio pedestal with soft warm golden sunlight and creamy bokeh background, commercial editorial photography, vertical 9:16 framing, no text",
     fallbackHex: "f8fafc",
   },
   {
@@ -32,7 +32,7 @@ export const SLIDESHOW_SCENES: SlideshowScenePreset[] = [
     label: "Warm Lifestyle Table",
     badge: "🪴 Scene 2 · Lifestyle",
     prompt:
-      "minimalist warm oak wooden tabletop empty center soft morning window sunlight subtle indoor plant bokeh commercial photography background vertical 9:16",
+      "Keep the exact product completely unchanged in a warm sunlit luxury lifestyle flat-lay on a natural oak wooden table with soft morning shadows and subtle floral accents, editorial commercial photography, vertical 9:16 framing, no text",
     fallbackHex: "fef3c7",
   },
   {
@@ -40,7 +40,7 @@ export const SLIDESHOW_SCENES: SlideshowScenePreset[] = [
     label: "Luxury Crystal Bokeh",
     badge: "✨ Scene 3 · Detail",
     prompt:
-      "sleek frosted glass studio surface empty center soft emerald and champagne bokeh lights shallow depth of field commercial photography background vertical 9:16",
+      "Keep the exact product completely unchanged in a close-up dramatic angle on a sleek reflective glass surface with soft emerald and champagne bokeh lights, shallow depth of field, high-end commercial photography, vertical 9:16 framing, no text",
     fallbackHex: "ecfdf5",
   },
   {
@@ -48,15 +48,15 @@ export const SLIDESHOW_SCENES: SlideshowScenePreset[] = [
     label: "Luxury Dark & Gold",
     badge: "🖤 Scene 4 · Premium",
     prompt:
-      "matte black obsidian stone podium empty center dramatic warm amber and gold spotlight studio photography background ultra clean vertical 9:16",
+      "Keep the exact product completely unchanged resting on a matte black obsidian stone podium under a dramatic warm amber and gold studio spotlight, ultra luxury commercial photography, vertical 9:16 framing, no text",
     fallbackHex: "0f172a",
   },
   {
     id: "festive_offer",
-    label: "Festive Offer Spotlight",
-    badge: "🎉 Scene 5 · Offer CTA",
+    label: "Festive Silk Showcase",
+    badge: "🎉 Scene 5 · Showcase",
     prompt:
-      "vibrant royal indigo and warm saffron gradient studio stage empty center soft celebratory light rays clean luxury e-commerce backdrop vertical 9:16",
+      "Keep the exact product completely unchanged displayed on rich royal velvet silk fabric with soft warm festive golden rim lighting and luxury boutique atmosphere, commercial photography, vertical 9:16 framing, no text",
     fallbackHex: "1e1b4b",
   },
 ];
@@ -68,7 +68,7 @@ export interface GeneratedSlideItem {
   backdropUrl: string;
   compositeUrl: string;
   bgPublicId?: string;
-  source: "pollinations" | "fallback";
+  source: "flux_kontext" | "pollinations" | "fallback";
 }
 
 export interface AiSlideshowDraft {
@@ -149,6 +149,64 @@ async function fetchImageBuffer(imageUrl: string): Promise<{ buffer: Buffer; mim
   return { buffer: Buffer.from(await res.arrayBuffer()), mimeType };
 }
 
+const FLUX_KONTEXT_SPACE = "https://black-forest-labs-flux-1-kontext-dev.hf.space";
+
+async function uploadToFluxKontextSpace(buffer: Buffer, mimeType: string): Promise<string | null> {
+  try {
+    const form = new FormData();
+    form.append("files", new Blob([new Uint8Array(buffer)], { type: mimeType || "image/jpeg" }), "product.jpg");
+    const r = await fetch(`${FLUX_KONTEXT_SPACE}/gradio_api/upload`, {
+      method: "POST",
+      body: form,
+      signal: AbortSignal.timeout(20000),
+    });
+    if (!r.ok) return null;
+    const files = (await r.json().catch(() => null)) as string[] | null;
+    return files?.[0] || null;
+  } catch {
+    return null;
+  }
+}
+
+async function generateWithFreeFluxKontext(gradioPath: string, prompt: string, seed: number): Promise<Buffer | null> {
+  try {
+    const postRes = await fetch(`${FLUX_KONTEXT_SPACE}/gradio_api/call/infer`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        data: [
+          { path: gradioPath, meta: { _type: "gradio.FileData" } },
+          prompt,
+          seed,
+          false,
+          2.5,
+          18,
+        ],
+      }),
+      signal: AbortSignal.timeout(20000),
+    });
+    if (!postRes.ok) return null;
+    const pj = (await postRes.json().catch(() => null)) as { event_id?: string } | null;
+    if (!pj?.event_id) return null;
+    const sseRes = await fetch(`${FLUX_KONTEXT_SPACE}/gradio_api/call/infer/${pj.event_id}`, {
+      signal: AbortSignal.timeout(90000),
+    });
+    if (!sseRes.ok) return null;
+    const sseText = await sseRes.text();
+    const match = sseText.match(/event:\s*complete[\s\S]*?data:\s*(\[[\s\S]*?\])\s*(?:\n|$)/);
+    if (!match) return null;
+    const arr = JSON.parse(match[1]) as Array<{ url?: string }>;
+    const outUrl = arr?.[0]?.url;
+    if (!outUrl) return null;
+    const imgRes = await fetch(outUrl, { signal: AbortSignal.timeout(25000) });
+    if (!imgRes.ok) return null;
+    const buf = Buffer.from(await imgRes.arrayBuffer());
+    return buf.byteLength > 3000 ? buf : null;
+  } catch {
+    return null;
+  }
+}
+
 async function fetchPollinationsBackdrop(prompt: string, seed: number): Promise<Buffer | null> {
   const url = `https://image.pollinations.ai/prompt/${encodeURIComponent(
     prompt
@@ -224,26 +282,33 @@ export async function generateAiStudioSlides(input: {
       ? existing.productPublicId
       : "";
 
-  if (!productPublicId) {
-    try {
-      const { buffer, mimeType } = await fetchImageBuffer(input.imageUrl);
-      const up = await uploadBufferToCloudinary(
-        buffer,
-        mimeType,
-        "yaga-slideshow-inputs",
-        `prod_${runSeed}_${crypto.randomBytes(3).toString("hex")}`
-      );
-      if (!up.ok || !up.publicId) {
-        return { ok: false, error: up.reason || "Failed to upload product image" };
-      }
-      productPublicId = up.publicId;
-    } catch (err) {
-      return {
-        ok: false,
-        error: err instanceof Error ? err.message : "Failed to load source image",
-      };
-    }
+  let sourceBuffer: Buffer | null = null;
+  let sourceMime = "image/jpeg";
+  try {
+    const fetched = await fetchImageBuffer(input.imageUrl);
+    sourceBuffer = fetched.buffer;
+    sourceMime = fetched.mimeType;
+  } catch (err) {
+    return {
+      ok: false,
+      error: err instanceof Error ? err.message : "Failed to load source image",
+    };
   }
+
+  if (!productPublicId && sourceBuffer) {
+    const up = await uploadBufferToCloudinary(
+      sourceBuffer,
+      sourceMime,
+      "yaga-slideshow-inputs",
+      `prod_${runSeed}_${crypto.randomBytes(3).toString("hex")}`
+    );
+    if (!up.ok || !up.publicId) {
+      return { ok: false, error: up.reason || "Failed to upload product image" };
+    }
+    productPublicId = up.publicId;
+  }
+
+  const gradioPath = sourceBuffer ? await uploadToFluxKontextSpace(sourceBuffer, sourceMime) : null;
 
   const targetScenes = input.onlySceneId
     ? SLIDESHOW_SCENES.filter((s) => s.id === input.onlySceneId)
@@ -253,40 +318,48 @@ export async function generateAiStudioSlides(input: {
   for (let idx = 0; idx < targetScenes.length; idx++) {
     const scene = targetScenes[idx];
     const seed = runSeed + idx * 137 + Math.floor(Math.random() * 97);
-    const prompt = `${scene.prompt}, tailored for ${input.productTitle.slice(0, 40)}`;
-    let buf = await fetchPollinationsBackdrop(prompt, seed);
-    if (!buf) {
-      await new Promise((r) => setTimeout(r, 1200));
-      buf = await fetchPollinationsBackdrop(prompt, seed + 7);
+    const prompt = `${scene.prompt}. Subject: ${input.productTitle.slice(0, 45)}`;
+
+    let buf: Buffer | null = null;
+    let source: "flux_kontext" | "pollinations" | "fallback" = "fallback";
+    if (gradioPath) {
+      buf = await generateWithFreeFluxKontext(gradioPath, prompt, seed);
+      if (buf) source = "flux_kontext";
     }
+    if (!buf) {
+      buf = await fetchPollinationsBackdrop(prompt, seed);
+      if (buf) source = "pollinations";
+    }
+
     let bgPublicId: string | undefined;
     let backdropUrl = "";
-    let source: "pollinations" | "fallback" = "fallback";
-
     if (buf) {
       const upBg = await uploadBufferToCloudinary(
         buf,
-        "image/jpeg",
+        source === "flux_kontext" ? "image/webp" : "image/jpeg",
         "yaga-slideshow-bgs",
         `bg_${scene.id}_${seed}`
       );
       if (upBg.ok && upBg.publicId && upBg.secureUrl) {
         bgPublicId = upBg.publicId;
         backdropUrl = upBg.secureUrl;
-        source = "pollinations";
       }
     }
 
-    const compositeUrl = buildCompositeSlideUrl({
-      cloudName: cfg.cloudName,
-      bgPublicId,
-      fallbackHex: scene.fallbackHex,
-      productPublicId,
-      sceneId: scene.id,
-      productTitle: input.productTitle,
-      price: input.price,
-      showPriceBadge: input.showPriceBadge ?? false,
-    });
+    // For FLUX.1-Kontext full-screen AI recreations, use the full recreated photo directly (no pasted square)!
+    const compositeUrl =
+      source === "flux_kontext" && backdropUrl
+        ? backdropUrl.replace("/image/upload/", "/image/upload/w_1080,h_1920,c_fill,g_auto,q_auto/")
+        : buildCompositeSlideUrl({
+            cloudName: cfg.cloudName,
+            bgPublicId,
+            fallbackHex: scene.fallbackHex,
+            productPublicId,
+            sceneId: scene.id,
+            productTitle: input.productTitle,
+            price: input.price,
+            showPriceBadge: input.showPriceBadge ?? false,
+          });
 
     generated.push({
       sceneId: scene.id,
@@ -297,9 +370,6 @@ export async function generateAiStudioSlides(input: {
       bgPublicId,
       source,
     });
-    if (idx < targetScenes.length - 1) {
-      await new Promise((r) => setTimeout(r, 500));
-    }
   }
 
   const mergedSlides =

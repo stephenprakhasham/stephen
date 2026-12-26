@@ -318,8 +318,13 @@ async function renderAiSlideshowReel({
     const fadeDur = 0.6;
     const totalDur = Math.max(6, slides.length * dur - (slides.length - 1) * fadeDur);
 
-    const rawSourceUrl = job.candidate?.imageUrl || slides[0]?.compositeUrl || slides[0]?.url;
-    const { dataUrl: cutoutDataUrl, isCutout } = await extractProductCutoutDataUrl(rawSourceUrl, workDir);
+    const safeTitle = String(job.candidate?.title || "YAGA Special Offer")
+      .replace(/[<>&"]/g, (c) => ({ "<": "&lt;", ">": "&gt;", "&": "&amp;", '"': "&quot;" }[c] || c))
+      .slice(0, 42);
+    const hasPrice = Number(job.candidate?.price) > 0;
+    const priceVal = Math.round(Number(job.candidate?.price || 0));
+    const mrpVal = Math.round(Number(job.candidate?.mrp || 0));
+    const offPct = hasPrice && mrpVal > priceVal ? Math.round(((mrpVal - priceVal) / mrpVal) * 100) : 0;
 
     const localImgs = [];
     if (chromeBin) {
@@ -331,16 +336,55 @@ async function renderAiSlideshowReel({
       const page = await browser.newPage();
       await page.setViewport({ width: 1080, height: 1920, deviceScaleFactor: 1 });
       for (let i = 0; i < slides.length; i++) {
-        const html = buildStudioSceneHtml({
-          sceneIdx: i,
-          cutoutDataUrl,
-          isCutout,
-          bgUrl: slides[i]?.backdropUrl || "",
-          title: job.candidate?.title,
-          price: job.candidate?.price,
-          mrp: job.candidate?.mrp,
-          category: job.candidate?.category,
-        });
+        const imgUrl = slides[i].compositeUrl || slides[i].backdropUrl || slides[i].url;
+        const imgRes = await fetch(imgUrl);
+        if (!imgRes.ok) throw new Error(`Slide ${i + 1} fetch failed (${imgRes.status})`);
+        const imgBuf = await sharp(Buffer.from(await imgRes.arrayBuffer()))
+          .resize(1080, 1920, { fit: "cover", position: "centre" })
+          .jpeg({ quality: 95 })
+          .toBuffer();
+        const imgDataUri = `data:image/jpeg;base64,${imgBuf.toString("base64")}`;
+
+        const sceneNote =
+          i === 0 ? "NEW ARRIVAL" : i === 1 ? "LIFESTYLE EDITION" : i === 2 ? "PREMIUM FINISH" : i === 3 ? "COD AVAILABLE" : "ORDER ON WHATSAPP · 97876 08569";
+
+        const html = `<!doctype html><html><head><meta charset="utf-8"><style>
+          *{box-sizing:border-box;margin:0;padding:0}
+          body{width:1080px;height:1920px;overflow:hidden;position:relative;font-family:'Segoe UI',system-ui,-apple-system,sans-serif;background:#090d16}
+          .full-photo{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}
+          .grad-top{position:absolute;top:0;left:0;right:0;height:280px;background:linear-gradient(180deg,rgba(2,6,23,.55),transparent)}
+          .grad-bot{position:absolute;bottom:0;left:0;right:0;height:480px;background:linear-gradient(0deg,rgba(2,6,23,.88) 0%,rgba(2,6,23,.48) 55%,transparent 100%)}
+          .top-brand{position:absolute;top:64px;left:52px;display:inline-flex;align-items:center;gap:12px;background:rgba(15,23,42,.58);backdrop-filter:blur(14px);border:1px solid rgba(255,255,255,.22);padding:12px 24px;border-radius:999px}
+          .dot{width:12px;height:12px;border-radius:50%;background:#f59e0b;box-shadow:0 0 12px #f59e0b}
+          .btext{font-size:24px;font-weight:900;letter-spacing:.14em;color:#fff}
+          .bot-bar{position:absolute;bottom:76px;left:52px;right:52px;display:flex;align-items:flex-end;justify-content:space-between;gap:24px}
+          .bot-left{display:flex;flex-direction:column;gap:10px;max-width:680px}
+          .kicker{font-size:22px;font-weight:800;letter-spacing:.16em;color:#fbbf24;text-transform:uppercase}
+          .title{font-size:48px;font-weight:900;line-height:1.12;color:#fff;text-shadow:0 4px 18px rgba(0,0,0,.6)}
+          .price-pill{display:flex;flex-direction:column;align-items:flex-end;background:rgba(255,255,255,.95);color:#0f172a;padding:18px 28px;border-radius:22px;box-shadow:0 18px 40px rgba(0,0,0,.45);flex-shrink:0}
+          .p-now{font-size:58px;font-weight:900;line-height:1;color:#0f172a}
+          .p-sub{display:flex;align-items:center;gap:10px;margin-top:6px;font-size:22px;font-weight:800}
+          .p-mrp{color:#64748b;text-decoration:line-through}
+          .p-off{color:#dc2626}
+        </style></head><body>
+          <img class="full-photo" src="${imgDataUri}">
+          <div class="grad-top"></div>
+          <div class="grad-bot"></div>
+          <div class="top-brand"><span class="dot"></span><span class="btext">YAGA'S MART</span></div>
+          <div class="bot-bar">
+            <div class="bot-left">
+              <div class="kicker">${sceneNote}</div>
+              <div class="title">${safeTitle}</div>
+            </div>
+            ${
+              hasPrice
+                ? `<div class="price-pill"><div class="p-now">₹${priceVal}</div>${
+                    mrpVal > priceVal ? `<div class="p-sub"><span class="p-mrp">₹${mrpVal}</span><span class="p-off">${offPct}% OFF</span></div>` : ""
+                  }</div>`
+                : ""
+            }
+          </div>
+        </body></html>`;
         await page.setContent(html, { waitUntil: "load" });
         const p = path.join(workDir, `slide_${i}.jpg`);
         await page.screenshot({ path: p, type: "jpeg", quality: 94 });
