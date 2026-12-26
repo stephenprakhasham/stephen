@@ -126,6 +126,180 @@ async function loadProjectModules() {
   };
 }
 
+async function extractProductCutoutDataUrl(rawUrl, workDir) {
+  const absUrl = String(rawUrl || "").startsWith("/")
+    ? `${process.env.NEXT_PUBLIC_SITE_URL || "https://yagagroup.vercel.app"}${rawUrl}`
+    : rawUrl;
+  const r = await fetch(absUrl);
+  if (!r.ok) throw new Error(`Product image fetch failed (${r.status})`);
+  const rawBuf = Buffer.from(await r.arrayBuffer());
+  const inPng = path.join(workDir, "raw_input.png");
+  const outPng = path.join(workDir, "product_cutout.png");
+  await sharp(rawBuf).resize(1024, 1024, { fit: "inside" }).png().toFile(inPng);
+
+  try {
+    await new Promise((resolve, reject) => {
+      const py = spawn("python3", [
+        "-c",
+        `from rembg import remove; from PIL import Image; inp = Image.open(${JSON.stringify(
+          inPng
+        )}); out = remove(inp); out.save(${JSON.stringify(outPng)})`,
+      ]);
+      let err = "";
+      py.stderr.on("data", (d) => (err += d.toString()));
+      py.on("error", reject);
+      py.on("close", (code) =>
+        code === 0 ? resolve() : reject(new Error(err.slice(-300)))
+      );
+    });
+    const cutBuf = await fs.readFile(outPng);
+    if (cutBuf.byteLength > 1000) {
+      console.log("[studio] AI Background Removal (rembg) succeeded — transparent product cutout ready!");
+      return { dataUrl: `data:image/png;base64,${cutBuf.toString("base64")}`, isCutout: true };
+    }
+  } catch (e) {
+    console.warn("[studio] rembg unavailable, using soft-feathered sharp cutout:", e?.message || e);
+  }
+  const cleanJpg = await sharp(rawBuf).resize(900, 900, { fit: "inside" }).png().toBuffer();
+  return { dataUrl: `data:image/png;base64,${cleanJpg.toString("base64")}`, isCutout: false };
+}
+
+function buildStudioSceneHtml({
+  sceneIdx,
+  cutoutDataUrl,
+  isCutout,
+  bgUrl,
+  title,
+  price,
+  mrp,
+  category,
+}) {
+  const safeTitle = String(title || "YAGA Special Offer")
+    .replace(/[<>&"]/g, (c) => ({ "<": "&lt;", ">": "&gt;", "&": "&amp;", '"': "&quot;" }[c] || c))
+    .slice(0, 42);
+  const safeCat = String(category || "HOT DEALS")
+    .replace(/[<>&"]/g, (c) => ({ "<": "&lt;", ">": "&gt;", "&": "&amp;", '"': "&quot;" }[c] || c))
+    .toUpperCase();
+  const hasPrice = Number(price) > 0;
+  const hasMrp = Number(mrp) > Number(price || 0);
+  const offPct = hasPrice && hasMrp ? Math.round(((mrp - price) / mrp) * 100) : 0;
+
+  const themes = [
+    {
+      bg: "radial-gradient(circle at 50% 28%, #fffbeb 0%, #fef3c7 38%, #1e1b4b 100%)",
+      pedestal: "linear-gradient(180deg, #ffffff 0%, #e2e8f0 100%)",
+      accent: "#ea580c",
+      accent2: "#f59e0b",
+      ink: "#0f172a",
+      pill: "🔥 TODAY'S STEAL DEAL",
+      sub: "LIMITED STOCK · FAST MOVING",
+    },
+    {
+      bg: "radial-gradient(circle at 30% 25%, #fdf4ff 0%, #fae8ff 35%, #3b0764 100%)",
+      pedestal: "linear-gradient(180deg, #fef3c7 0%, #d97706 100%)",
+      accent: "#db2777",
+      accent2: "#7c3aed",
+      ink: "#ffffff",
+      pill: "✨ BESTSELLER PICK",
+      sub: "PREMIUM QUALITY · GIFT READY",
+    },
+    {
+      bg: "radial-gradient(circle at 50% 45%, #065f46 0%, #064e3b 48%, #022c22 100%)",
+      pedestal: "linear-gradient(180deg, #34d399 0%, #059669 100%)",
+      accent: "#10b981",
+      accent2: "#fbbf24",
+      ink: "#ffffff",
+      pill: "🔍 ULTRA DETAIL & FINISH",
+      sub: "CHECKED & VERIFIED QUALITY",
+    },
+    {
+      bg: "radial-gradient(circle at 50% 22%, #312e81 0%, #0f172a 55%, #020617 100%)",
+      pedestal: "linear-gradient(180deg, #1e293b 0%, #0f172a 100%)",
+      accent: "#f59e0b",
+      accent2: "#fb7185",
+      ink: "#ffffff",
+      pill: "🛡️ YAGA TRUST GUARANTEE",
+      sub: "CASH ON DELIVERY AVAILABLE",
+    },
+    {
+      bg: "linear-gradient(160deg, #1e1b4b 0%, #4338ca 42%, #be123c 100%)",
+      pedestal: "linear-gradient(180deg, #fde68a 0%, #f59e0b 100%)",
+      accent: "#16a34a",
+      accent2: "#facc15",
+      ink: "#ffffff",
+      pill: "🎉 ORDER NOW ON WHATSAPP",
+      sub: "YAGA'S MART · SENDURAI",
+    },
+  ];
+  const t = themes[sceneIdx % themes.length];
+  const imgScale = sceneIdx === 2 ? "scale(1.26)" : sceneIdx === 1 ? "rotate(-4deg) scale(1.06)" : "scale(1.04)";
+  const imgRadius = isCutout ? "0px" : "34px";
+  const imgBg = isCutout ? "transparent" : "rgba(255,255,255,0.92)";
+  const imgPad = isCutout ? "0px" : "18px";
+
+  return `<!doctype html><html><head><meta charset="utf-8"><style>
+    *{box-sizing:border-box;margin:0;padding:0}
+    body{width:1080px;height:1920px;overflow:hidden;font-family:'Segoe UI',system-ui,-apple-system,sans-serif;background:${t.bg};position:relative;color:#fff}
+    .ai-bg{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;opacity:${sceneIdx === 0 && bgUrl ? "0.35" : "0.18"};filter:blur(2px) saturate(1.2)}
+    .vignette{position:absolute;inset:0;background:radial-gradient(circle at 50% 48%,transparent 28%,rgba(2,6,23,.72) 100%)}
+    .spotlight{position:absolute;top:240px;left:50%;transform:translateX(-50%);width:820px;height:820px;border-radius:50%;background:radial-gradient(circle,rgba(255,255,255,.32),transparent 68%);filter:blur(20px)}
+    .wrap{position:relative;z-index:2;width:100%;height:100%;display:flex;flex-direction:column;align-items:center;justify-content:space-between;padding:86px 56px 96px}
+    .brand-bar{display:flex;flex-direction:column;align-items:center;gap:14px;text-align:center}
+    .brand-logo{display:inline-flex;align-items:center;gap:14px;background:rgba(15,23,42,.82);border:2px solid rgba(251,191,36,.65);padding:14px 32px;border-radius:999px;box-shadow:0 16px 40px rgba(0,0,0,.35)}
+    .brand-y{width:44px;height:44px;border-radius:12px;background:linear-gradient(135deg,#ff7a18,#e11d48);display:grid;place-items:center;font-weight:900;font-size:26px;color:#fff}
+    .brand-name{font-size:32px;font-weight:900;letter-spacing:.12em;color:#fde68a}
+    .pill{display:inline-block;background:linear-gradient(135deg,${t.accent},${t.accent2});color:#fff;font-size:28px;font-weight:900;padding:12px 30px;border-radius:999px;letter-spacing:.06em;box-shadow:0 12px 28px rgba(0,0,0,.28)}
+    .cat-tag{font-size:22px;font-weight:800;letter-spacing:.18em;color:#fef08a;text-shadow:0 2px 10px rgba(0,0,0,.4)}
+    .stage{position:relative;width:880px;height:860px;display:flex;align-items:center;justify-content:center}
+    .pedestal{position:absolute;bottom:34px;width:680px;height:120px;border-radius:50%;background:${t.pedestal};opacity:.92;box-shadow:0 35px 70px rgba(0,0,0,.55),inset 0 8px 20px rgba(255,255,255,.65);border:2px solid rgba(255,255,255,.45)}
+    .prod-img{position:relative;z-index:2;max-width:740px;max-height:740px;object-fit:contain;transform:${imgScale};border-radius:${imgRadius};background:${imgBg};padding:${imgPad};filter:drop-shadow(0 36px 46px rgba(0,0,0,.52))}
+    .footer{width:100%;display:flex;flex-direction:column;align-items:center;gap:20px;text-align:center}
+    .title{font-size:52px;font-weight:900;line-height:1.12;color:#fff;text-shadow:0 6px 24px rgba(0,0,0,.6);max-width:920px}
+    .price-box{display:inline-flex;align-items:center;gap:22px;background:rgba(15,23,42,.88);border:2px solid rgba(255,255,255,.25);padding:20px 40px;border-radius:28px;box-shadow:0 20px 50px rgba(0,0,0,.45)}
+    .price-now{font-size:74px;font-weight:900;color:#4ade80;letter-spacing:-.02em}
+    .price-mrp{font-size:34px;font-weight:700;color:#94a3b8;text-decoration:line-through}
+    .price-off{background:#dc2626;color:#fff;font-size:26px;font-weight:900;padding:8px 18px;border-radius:14px}
+    .cards{display:grid;grid-template-columns:repeat(3,1fr);gap:16px;width:100%}
+    .mini-card{background:rgba(15,23,42,.78);border:1.5px solid rgba(255,255,255,.22);border-radius:22px;padding:22px 14px;font-size:26px;font-weight:800;color:#f8fafc;box-shadow:0 12px 28px rgba(0,0,0,.3)}
+    .cta-btn{background:linear-gradient(135deg,#22c55e,#15803d);border:2px solid #86efac;color:#fff;font-size:36px;font-weight:900;padding:24px 46px;border-radius:999px;box-shadow:0 18px 42px rgba(22,163,74,.45)}
+    .sub{font-size:24px;font-weight:700;letter-spacing:.1em;color:#e2e8f0;opacity:.92}
+  </style></head><body>
+    ${bgUrl ? `<img class="ai-bg" src="${bgUrl}">` : ""}
+    <div class="vignette"></div>
+    <div class="spotlight"></div>
+    <div class="wrap">
+      <div class="brand-bar">
+        <div class="brand-logo"><span class="brand-y">Y</span><span class="brand-name">YAGA'S MART</span></div>
+        <div class="pill">${t.pill}</div>
+        <div class="cat-tag">${safeCat}</div>
+      </div>
+      <div class="stage">
+        <div class="pedestal"></div>
+        <img class="prod-img" src="${cutoutDataUrl}">
+      </div>
+      <div class="footer">
+        <div class="title">${safeTitle}</div>
+        ${
+          sceneIdx === 1
+            ? `<div class="cards"><div class="mini-card">✨ Top Finish</div><div class="mini-card">💯 Best Value</div><div class="mini-card">🎁 Gift Ready</div></div>`
+            : sceneIdx === 3
+            ? `<div class="cards"><div class="mini-card">🚚 Fast Delivery</div><div class="mini-card">💵 COD Available</div><div class="mini-card">✅ Easy Returns</div></div>`
+            : hasPrice
+            ? `<div class="price-box"><span class="price-now">₹${Math.round(price)}</span>${
+                hasMrp ? `<span class="price-mrp">₹${Math.round(mrp)}</span>` : ""
+              }${offPct > 5 ? `<span class="price-off">${offPct}% OFF</span>` : ""}</div>`
+            : ""
+        }
+        ${
+          sceneIdx === 4
+            ? `<div class="cta-btn">📲 WHATSAPP ORDER: 97876 08569</div>`
+            : `<div class="sub">${t.sub}</div>`
+        }
+      </div>
+    </div>
+  </body></html>`;
+}
+
 async function renderAiSlideshowReel({
   ffmpegBin,
   slides,
@@ -137,23 +311,57 @@ async function renderAiSlideshowReel({
   args,
 }) {
   const workDir = await fs.mkdtemp(path.join(os.tmpdir(), "yaga-slideshow-"));
+  const chromeBin = findChromeExecutable();
+  let browser;
   try {
     const dur = Math.max(3, Math.min(7, Number(slideDurationSec) || 4));
     const fadeDur = 0.6;
     const totalDur = Math.max(6, slides.length * dur - (slides.length - 1) * fadeDur);
+
+    const rawSourceUrl = job.candidate?.imageUrl || slides[0]?.compositeUrl || slides[0]?.url;
+    const { dataUrl: cutoutDataUrl, isCutout } = await extractProductCutoutDataUrl(rawSourceUrl, workDir);
+
     const localImgs = [];
-    for (let i = 0; i < slides.length; i++) {
-      const sUrl = slides[i].compositeUrl || slides[i].url;
-      const res = await fetch(sUrl);
-      if (!res.ok) throw new Error(`Slide ${i + 1} fetch failed (${res.status})`);
-      const rawBuf = Buffer.from(await res.arrayBuffer());
-      const normBuf = await sharp(rawBuf)
-        .resize(1080, 1920, { fit: "cover", position: "centre" })
-        .jpeg({ quality: 94 })
-        .toBuffer();
-      const p = path.join(workDir, `slide_${i}.jpg`);
-      await fs.writeFile(p, normBuf);
-      localImgs.push(p);
+    if (chromeBin) {
+      browser = await puppeteer.launch({
+        executablePath: chromeBin,
+        headless: true,
+        args: ["--no-sandbox", "--disable-setuid-sandbox", "--disable-dev-shm-usage"],
+      });
+      const page = await browser.newPage();
+      await page.setViewport({ width: 1080, height: 1920, deviceScaleFactor: 1 });
+      for (let i = 0; i < slides.length; i++) {
+        const html = buildStudioSceneHtml({
+          sceneIdx: i,
+          cutoutDataUrl,
+          isCutout,
+          bgUrl: slides[i]?.backdropUrl || "",
+          title: job.candidate?.title,
+          price: job.candidate?.price,
+          mrp: job.candidate?.mrp,
+          category: job.candidate?.category,
+        });
+        await page.setContent(html, { waitUntil: "load" });
+        const p = path.join(workDir, `slide_${i}.jpg`);
+        await page.screenshot({ path: p, type: "jpeg", quality: 94 });
+        localImgs.push(p);
+      }
+      await browser.close();
+      browser = null;
+    } else {
+      for (let i = 0; i < slides.length; i++) {
+        const sUrl = slides[i].compositeUrl || slides[i].url;
+        const res = await fetch(sUrl);
+        if (!res.ok) throw new Error(`Slide ${i + 1} fetch failed (${res.status})`);
+        const rawBuf = Buffer.from(await res.arrayBuffer());
+        const normBuf = await sharp(rawBuf)
+          .resize(1080, 1920, { fit: "cover", position: "centre" })
+          .jpeg({ quality: 94 })
+          .toBuffer();
+        const p = path.join(workDir, `slide_${i}.jpg`);
+        await fs.writeFile(p, normBuf);
+        localImgs.push(p);
+      }
     }
 
     let musicPath = path.join(workDir, "music_bed.wav");
@@ -187,10 +395,11 @@ async function renderAiSlideshowReel({
     }
     ffInputs.push("-stream_loop", "-1", "-t", String(totalDur), "-i", musicPath);
 
+    const frameCount = Math.round(dur * 30);
     const filterParts = [];
     for (let i = 0; i < localImgs.length; i++) {
       filterParts.push(
-        `[${i}:v]scale=1080:1920:force_original_aspect_ratio=increase,crop=1080:1920,setsar=1,fps=30,format=yuv420p[v${i}]`
+        `[${i}:v]scale=1200:2133:force_original_aspect_ratio=increase,crop=1200:2133,zoompan=z='min(zoom+0.00055,1.06)':x='iw/2-(iw/zoom/2)':y='ih/2-(ih/zoom/2)':d=${frameCount}:s=1080x1920:fps=30,setsar=1,format=yuv420p[v${i}]`
       );
     }
     let lastLabel = "v0";
@@ -347,6 +556,7 @@ async function renderAiSlideshowReel({
       }
     }
   } finally {
+    if (browser) await browser.close().catch(() => null);
     await fs.rm(workDir, { recursive: true, force: true }).catch(() => null);
   }
 }
