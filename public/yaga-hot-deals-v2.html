@@ -2521,6 +2521,7 @@ if (window.self === window.top) {
         <div id="maDailyChart" style="margin-bottom:12px"></div>
         <div id="maPlacements" style="display:grid;gap:6px;margin-bottom:14px"></div>
         <div id="maCampaigns" style="display:grid;gap:8px;margin-bottom:14px;overflow-x:auto"></div>
+        <div id="maDeepAnalysis" style="display:grid;gap:12px;margin-bottom:14px"></div>
         <div class="reel-card" style="display:grid;gap:10px">
           <strong style="font-size:15px">🚀 Launch Safe Feed + Reels WhatsApp Campaign</strong>
           <div style="display:flex;gap:8px;flex-wrap:wrap">
@@ -7984,6 +7985,53 @@ async function refreshMetaAdsAdmin(){
             if(chosen.length&&$("maVideoUrl")) $("maVideoUrl").value = "";
             ppEl.querySelectorAll(".ma-prod-pick").forEach(b=>b.classList.toggle("active", maPickedProductIds.includes(b.dataset.id)));
             maWeeklyReport = d.weeklyReportText || "";
+    const daEl = $("maDeepAnalysis");
+    if(daEl && d.deepAnalysis){
+      const da = d.deepAnalysis;
+      const winHtml = (da.winners||[]).map(w=>`<div style="padding:10px 12px;border-radius:8px;background:#f0fdf4;border-left:4px solid #16a34a;font-size:12px;display:grid;gap:3px"><div><strong>${esc(w.title)}</strong> · <span style="color:#166534;font-weight:700">${esc(w.metric)}</span></div><div><strong>Why Winning:</strong> ${esc(w.reason)}</div><div><strong>Action:</strong> ${esc(w.action)}</div></div>`).join("");
+      const loseHtml = (da.losers||[]).map(l=>`<div style="padding:10px 12px;border-radius:8px;background:#fef2f2;border-left:4px solid #ef4444;font-size:12px;display:grid;gap:3px"><div><strong>${esc(l.title)}</strong> · <span style="color:#991b1b;font-weight:700">${esc(l.metric)}</span></div><div><strong>Why Not Winning:</strong> ${esc(l.reason)}</div><div><strong>Root Cause:</strong> ${esc(l.rootCause||"—")}</div><div><strong>Fix:</strong> ${esc(l.action)}</div></div>`).join("");
+      const ideaHtml = (da.lowCostIdeas||[]).map(i=>`<div style="padding:10px 12px;border-radius:8px;background:#eff6ff;border-left:4px solid #2563eb;font-size:12px;display:grid;gap:2px"><div><strong>${esc(i.title)}</strong> · <span style="color:#1d4ed8;font-weight:700">${esc(i.expectedImpact)}</span></div><div>${esc(i.howTo)}</div></div>`).join("");
+      daEl.innerHTML = `<div class="reel-card" style="display:grid;gap:12px">
+        <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px">
+          <strong style="font-size:15px">🧠 Interactive Deep Analysis: Why Winning / Root Cause / Low-Cost Ideas</strong>
+          <div style="display:flex;gap:6px;flex-wrap:wrap">
+            <button type="button" class="btn-secondary ma-in-tab active" data-t="all" style="padding:4px 9px;font-size:11px">All</button>
+            <button type="button" class="btn-secondary ma-in-tab" data-t="win" style="padding:4px 9px;font-size:11px">✅ Winning (${(da.winners||[]).length})</button>
+            <button type="button" class="btn-secondary ma-in-tab" data-t="lose" style="padding:4px 9px;font-size:11px">🚨 Root Cause (${(da.losers||[]).length})</button>
+            <button type="button" class="btn-secondary ma-in-tab" data-t="idea" style="padding:4px 9px;font-size:11px">💡 Ideas (${(da.lowCostIdeas||[]).length})</button>
+          </div>
+        </div>
+        <div style="padding:10px 12px;border-radius:8px;background:#f8fafc;border:1px solid #e2e8f0;display:grid;gap:6px;font-size:12px">
+          <strong>🎛️ Interactive ROI &amp; Low-Cost Simulator</strong>
+          <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:10px">
+            <label>Daily Budget: <strong id="maSimBudLbl">₹300/day</strong><br><input id="maSimBud" type="range" min="150" max="2000" step="50" value="300" style="width:100%"></label>
+            <label>Target Cost/Lead: <strong id="maSimCprLbl">₹20/lead</strong><br><input id="maSimCpr" type="range" min="10" max="60" step="2" value="20" style="width:100%"></label>
+          </div>
+          <div id="maSimOut" style="font-weight:600;color:#0f172a">📅 Weekly Spend: ₹2,100 · 💬 Projected Weekly Leads: 105 · 👁️ Est. Views: 13,125</div>
+        </div>
+        <div id="maWinSec" style="display:grid;gap:6px">${winHtml?'<strong style="font-size:13px;color:#166534">✅ Why It Is Winning</strong>'+winHtml:""}</div>
+        <div id="maLoseSec" style="display:grid;gap:6px">${loseHtml?'<strong style="font-size:13px;color:#991b1b">🚨 Why Not Winning &amp; Root Cause</strong>'+loseHtml:""}</div>
+        <div id="maIdeaSec" style="display:grid;gap:6px"><strong style="font-size:13px;color:#1d4ed8">💡 Proven Low-Cost Ad Ideas</strong>${ideaHtml}</div>
+      </div>`;
+      const updSim = ()=>{
+        const b=Number($("maSimBud")?.value||300), c=Number($("maSimCpr")?.value||20), wk=b*7;
+        if($("maSimBudLbl")) $("maSimBudLbl").textContent=`₹${b}/day`;
+        if($("maSimCprLbl")) $("maSimCprLbl").textContent=`₹${c}/lead`;
+        if($("maSimOut")) $("maSimOut").textContent=`📅 Weekly Spend: ₹${wk.toLocaleString("en-IN")} · 💬 Projected Weekly Leads: ${Math.round(wk/c)} · 👁️ Est. Views: ${Math.round((wk/160)*1000).toLocaleString("en-IN")}`;
+      };
+      if($("maSimBud")) $("maSimBud").oninput=updSim;
+      if($("maSimCpr")) $("maSimCpr").oninput=updSim;
+      daEl.querySelectorAll(".ma-in-tab").forEach(tb=>{
+        tb.onclick=()=>{
+          daEl.querySelectorAll(".ma-in-tab").forEach(x=>x.classList.remove("active"));
+          tb.classList.add("active");
+          const t=tb.dataset.t;
+          if($("maWinSec")) $("maWinSec").style.display=(t==="all"||t==="win")?"grid":"none";
+          if($("maLoseSec")) $("maLoseSec").style.display=(t==="all"||t==="lose")?"grid":"none";
+          if($("maIdeaSec")) $("maIdeaSec").style.display=(t==="all"||t==="idea")?"grid":"none";
+        };
+      });
+    }
     updateMaPreview();
           };
         });
@@ -7998,12 +8046,106 @@ async function refreshMetaAdsAdmin(){
             if($("maCampName")) $("maCampName").value = `YAGA Reel: ${(rb.dataset.title||"").slice(0,40)}`;
             maPickedProductIds = [];
             maWeeklyReport = d.weeklyReportText || "";
+    const daEl = $("maDeepAnalysis");
+    if(daEl && d.deepAnalysis){
+      const da = d.deepAnalysis;
+      const winHtml = (da.winners||[]).map(w=>`<div style="padding:10px 12px;border-radius:8px;background:#f0fdf4;border-left:4px solid #16a34a;font-size:12px;display:grid;gap:3px"><div><strong>${esc(w.title)}</strong> · <span style="color:#166534;font-weight:700">${esc(w.metric)}</span></div><div><strong>Why Winning:</strong> ${esc(w.reason)}</div><div><strong>Action:</strong> ${esc(w.action)}</div></div>`).join("");
+      const loseHtml = (da.losers||[]).map(l=>`<div style="padding:10px 12px;border-radius:8px;background:#fef2f2;border-left:4px solid #ef4444;font-size:12px;display:grid;gap:3px"><div><strong>${esc(l.title)}</strong> · <span style="color:#991b1b;font-weight:700">${esc(l.metric)}</span></div><div><strong>Why Not Winning:</strong> ${esc(l.reason)}</div><div><strong>Root Cause:</strong> ${esc(l.rootCause||"—")}</div><div><strong>Fix:</strong> ${esc(l.action)}</div></div>`).join("");
+      const ideaHtml = (da.lowCostIdeas||[]).map(i=>`<div style="padding:10px 12px;border-radius:8px;background:#eff6ff;border-left:4px solid #2563eb;font-size:12px;display:grid;gap:2px"><div><strong>${esc(i.title)}</strong> · <span style="color:#1d4ed8;font-weight:700">${esc(i.expectedImpact)}</span></div><div>${esc(i.howTo)}</div></div>`).join("");
+      daEl.innerHTML = `<div class="reel-card" style="display:grid;gap:12px">
+        <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px">
+          <strong style="font-size:15px">🧠 Interactive Deep Analysis: Why Winning / Root Cause / Low-Cost Ideas</strong>
+          <div style="display:flex;gap:6px;flex-wrap:wrap">
+            <button type="button" class="btn-secondary ma-in-tab active" data-t="all" style="padding:4px 9px;font-size:11px">All</button>
+            <button type="button" class="btn-secondary ma-in-tab" data-t="win" style="padding:4px 9px;font-size:11px">✅ Winning (${(da.winners||[]).length})</button>
+            <button type="button" class="btn-secondary ma-in-tab" data-t="lose" style="padding:4px 9px;font-size:11px">🚨 Root Cause (${(da.losers||[]).length})</button>
+            <button type="button" class="btn-secondary ma-in-tab" data-t="idea" style="padding:4px 9px;font-size:11px">💡 Ideas (${(da.lowCostIdeas||[]).length})</button>
+          </div>
+        </div>
+        <div style="padding:10px 12px;border-radius:8px;background:#f8fafc;border:1px solid #e2e8f0;display:grid;gap:6px;font-size:12px">
+          <strong>🎛️ Interactive ROI &amp; Low-Cost Simulator</strong>
+          <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:10px">
+            <label>Daily Budget: <strong id="maSimBudLbl">₹300/day</strong><br><input id="maSimBud" type="range" min="150" max="2000" step="50" value="300" style="width:100%"></label>
+            <label>Target Cost/Lead: <strong id="maSimCprLbl">₹20/lead</strong><br><input id="maSimCpr" type="range" min="10" max="60" step="2" value="20" style="width:100%"></label>
+          </div>
+          <div id="maSimOut" style="font-weight:600;color:#0f172a">📅 Weekly Spend: ₹2,100 · 💬 Projected Weekly Leads: 105 · 👁️ Est. Views: 13,125</div>
+        </div>
+        <div id="maWinSec" style="display:grid;gap:6px">${winHtml?'<strong style="font-size:13px;color:#166534">✅ Why It Is Winning</strong>'+winHtml:""}</div>
+        <div id="maLoseSec" style="display:grid;gap:6px">${loseHtml?'<strong style="font-size:13px;color:#991b1b">🚨 Why Not Winning &amp; Root Cause</strong>'+loseHtml:""}</div>
+        <div id="maIdeaSec" style="display:grid;gap:6px"><strong style="font-size:13px;color:#1d4ed8">💡 Proven Low-Cost Ad Ideas</strong>${ideaHtml}</div>
+      </div>`;
+      const updSim = ()=>{
+        const b=Number($("maSimBud")?.value||300), c=Number($("maSimCpr")?.value||20), wk=b*7;
+        if($("maSimBudLbl")) $("maSimBudLbl").textContent=`₹${b}/day`;
+        if($("maSimCprLbl")) $("maSimCprLbl").textContent=`₹${c}/lead`;
+        if($("maSimOut")) $("maSimOut").textContent=`📅 Weekly Spend: ₹${wk.toLocaleString("en-IN")} · 💬 Projected Weekly Leads: ${Math.round(wk/c)} · 👁️ Est. Views: ${Math.round((wk/160)*1000).toLocaleString("en-IN")}`;
+      };
+      if($("maSimBud")) $("maSimBud").oninput=updSim;
+      if($("maSimCpr")) $("maSimCpr").oninput=updSim;
+      daEl.querySelectorAll(".ma-in-tab").forEach(tb=>{
+        tb.onclick=()=>{
+          daEl.querySelectorAll(".ma-in-tab").forEach(x=>x.classList.remove("active"));
+          tb.classList.add("active");
+          const t=tb.dataset.t;
+          if($("maWinSec")) $("maWinSec").style.display=(t==="all"||t==="win")?"grid":"none";
+          if($("maLoseSec")) $("maLoseSec").style.display=(t==="all"||t==="lose")?"grid":"none";
+          if($("maIdeaSec")) $("maIdeaSec").style.display=(t==="all"||t==="idea")?"grid":"none";
+        };
+      });
+    }
     updateMaPreview();
           };
         });
       }
     }
     maWeeklyReport = d.weeklyReportText || "";
+    const daEl = $("maDeepAnalysis");
+    if(daEl && d.deepAnalysis){
+      const da = d.deepAnalysis;
+      const winHtml = (da.winners||[]).map(w=>`<div style="padding:10px 12px;border-radius:8px;background:#f0fdf4;border-left:4px solid #16a34a;font-size:12px;display:grid;gap:3px"><div><strong>${esc(w.title)}</strong> · <span style="color:#166534;font-weight:700">${esc(w.metric)}</span></div><div><strong>Why Winning:</strong> ${esc(w.reason)}</div><div><strong>Action:</strong> ${esc(w.action)}</div></div>`).join("");
+      const loseHtml = (da.losers||[]).map(l=>`<div style="padding:10px 12px;border-radius:8px;background:#fef2f2;border-left:4px solid #ef4444;font-size:12px;display:grid;gap:3px"><div><strong>${esc(l.title)}</strong> · <span style="color:#991b1b;font-weight:700">${esc(l.metric)}</span></div><div><strong>Why Not Winning:</strong> ${esc(l.reason)}</div><div><strong>Root Cause:</strong> ${esc(l.rootCause||"—")}</div><div><strong>Fix:</strong> ${esc(l.action)}</div></div>`).join("");
+      const ideaHtml = (da.lowCostIdeas||[]).map(i=>`<div style="padding:10px 12px;border-radius:8px;background:#eff6ff;border-left:4px solid #2563eb;font-size:12px;display:grid;gap:2px"><div><strong>${esc(i.title)}</strong> · <span style="color:#1d4ed8;font-weight:700">${esc(i.expectedImpact)}</span></div><div>${esc(i.howTo)}</div></div>`).join("");
+      daEl.innerHTML = `<div class="reel-card" style="display:grid;gap:12px">
+        <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px">
+          <strong style="font-size:15px">🧠 Interactive Deep Analysis: Why Winning / Root Cause / Low-Cost Ideas</strong>
+          <div style="display:flex;gap:6px;flex-wrap:wrap">
+            <button type="button" class="btn-secondary ma-in-tab active" data-t="all" style="padding:4px 9px;font-size:11px">All</button>
+            <button type="button" class="btn-secondary ma-in-tab" data-t="win" style="padding:4px 9px;font-size:11px">✅ Winning (${(da.winners||[]).length})</button>
+            <button type="button" class="btn-secondary ma-in-tab" data-t="lose" style="padding:4px 9px;font-size:11px">🚨 Root Cause (${(da.losers||[]).length})</button>
+            <button type="button" class="btn-secondary ma-in-tab" data-t="idea" style="padding:4px 9px;font-size:11px">💡 Ideas (${(da.lowCostIdeas||[]).length})</button>
+          </div>
+        </div>
+        <div style="padding:10px 12px;border-radius:8px;background:#f8fafc;border:1px solid #e2e8f0;display:grid;gap:6px;font-size:12px">
+          <strong>🎛️ Interactive ROI &amp; Low-Cost Simulator</strong>
+          <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:10px">
+            <label>Daily Budget: <strong id="maSimBudLbl">₹300/day</strong><br><input id="maSimBud" type="range" min="150" max="2000" step="50" value="300" style="width:100%"></label>
+            <label>Target Cost/Lead: <strong id="maSimCprLbl">₹20/lead</strong><br><input id="maSimCpr" type="range" min="10" max="60" step="2" value="20" style="width:100%"></label>
+          </div>
+          <div id="maSimOut" style="font-weight:600;color:#0f172a">📅 Weekly Spend: ₹2,100 · 💬 Projected Weekly Leads: 105 · 👁️ Est. Views: 13,125</div>
+        </div>
+        <div id="maWinSec" style="display:grid;gap:6px">${winHtml?'<strong style="font-size:13px;color:#166534">✅ Why It Is Winning</strong>'+winHtml:""}</div>
+        <div id="maLoseSec" style="display:grid;gap:6px">${loseHtml?'<strong style="font-size:13px;color:#991b1b">🚨 Why Not Winning &amp; Root Cause</strong>'+loseHtml:""}</div>
+        <div id="maIdeaSec" style="display:grid;gap:6px"><strong style="font-size:13px;color:#1d4ed8">💡 Proven Low-Cost Ad Ideas</strong>${ideaHtml}</div>
+      </div>`;
+      const updSim = ()=>{
+        const b=Number($("maSimBud")?.value||300), c=Number($("maSimCpr")?.value||20), wk=b*7;
+        if($("maSimBudLbl")) $("maSimBudLbl").textContent=`₹${b}/day`;
+        if($("maSimCprLbl")) $("maSimCprLbl").textContent=`₹${c}/lead`;
+        if($("maSimOut")) $("maSimOut").textContent=`📅 Weekly Spend: ₹${wk.toLocaleString("en-IN")} · 💬 Projected Weekly Leads: ${Math.round(wk/c)} · 👁️ Est. Views: ${Math.round((wk/160)*1000).toLocaleString("en-IN")}`;
+      };
+      if($("maSimBud")) $("maSimBud").oninput=updSim;
+      if($("maSimCpr")) $("maSimCpr").oninput=updSim;
+      daEl.querySelectorAll(".ma-in-tab").forEach(tb=>{
+        tb.onclick=()=>{
+          daEl.querySelectorAll(".ma-in-tab").forEach(x=>x.classList.remove("active"));
+          tb.classList.add("active");
+          const t=tb.dataset.t;
+          if($("maWinSec")) $("maWinSec").style.display=(t==="all"||t==="win")?"grid":"none";
+          if($("maLoseSec")) $("maLoseSec").style.display=(t==="all"||t==="lose")?"grid":"none";
+          if($("maIdeaSec")) $("maIdeaSec").style.display=(t==="all"||t==="idea")?"grid":"none";
+        };
+      });
+    }
     updateMaPreview();
     maLastData = d;
     if(sumEl&&d.account){
@@ -8066,7 +8208,11 @@ if($("maPrintPdfBtn")) $("maPrintPdfBtn").onclick = ()=>{
   const w=window.open("","_blank","width=980,height=780");if(!w) return;
   const s=maLastData.summary||{};
   const rHtml=(maLastData.campaigns||[]).filter(c=>c.spendInr>0||c.effectiveStatus==="ACTIVE").map(c=>`<tr><td>${esc(c.name)}</td><td>${esc(c.effectiveStatus)}</td><td>₹${Number(c.spendInr||0).toFixed(2)}</td><td>${Number(c.impressions||0).toLocaleString("en-IN")}</td><td>₹${Number(c.cpmInr||0).toFixed(0)}</td><td>${Number(c.ctr||0).toFixed(2)}%</td><td><strong>${c.chats}</strong></td><td>${c.costPerChatInr!==null&&c.costPerChatInr!==undefined?`₹${Number(c.costPerChatInr).toFixed(2)}`:"—"}</td><td>${esc(c.diagnosticVerdict||"")}</td></tr>`).join("");
-  w.document.write(`<!doctype html><html><head><title>YAGA Meta Ads Executive Report</title><style>body{font-family:Arial,sans-serif;padding:28px;color:#0f172a}.grid{display:grid;grid-template-columns:repeat(4,1fr);gap:10px;margin:16px 0}.kpi{border:1px solid #e2e8f0;border-radius:8px;padding:10px}.kpi small{color:#64748b;display:block;font-size:11px}table{width:100%;border-collapse:collapse;font-size:12px;margin-top:12px}th,td{border:1px solid #e2e8f0;padding:7px;text-align:left}th{background:#f8fafc}</style></head><body><h2>YAGA Meta Ads — 7-Day Executive Report</h2><div style="color:#64748b;font-size:12px">Account: ${esc(maLastData.account?.name||"")} (${esc(maLastData.account?.id||"")}) · Generated ${new Date().toLocaleString("en-IN")}</div><div class="grid"><div class="kpi"><small>7-Day Spend</small><b>₹${Number(s.totalSpendInr||0).toFixed(2)}</b></div><div class="kpi"><small>Impressions / Reach</small><b>${Number(s.totalImpressions||0).toLocaleString("en-IN")} / ${Number(s.totalReach||0).toLocaleString("en-IN")}</b></div><div class="kpi"><small>WhatsApp Leads</small><b>${s.totalChats||0}</b></div><div class="kpi"><small>Avg Cost / Lead</small><b>${s.avgCostPerChatInr!==null&&s.avgCostPerChatInr!==undefined?`₹${Number(s.avgCostPerChatInr).toFixed(2)}`:"—"}</b></div></div><table><thead><tr><th>Campaign</th><th>Status</th><th>Spend</th><th>Impr</th><th>CPM</th><th>CTR</th><th>Leads</th><th>Cost/Lead</th><th>Verdict</th></tr></thead><tbody>${rHtml}</tbody></table></body></html>`);
+  const da=maLastData.deepAnalysis||{};
+  const wHtml=(da.winners||[]).map(x=>`<li><b>${esc(x.title)}</b> (${esc(x.metric)})<br/>Why Winning: ${esc(x.reason)}<br/><i>Action: ${esc(x.action)}</i></li>`).join("");
+  const lHtml=(da.losers||[]).map(x=>`<li><b>${esc(x.title)}</b> (${esc(x.metric)})<br/>Why Not Winning: ${esc(x.reason)}<br/><b>Root Cause:</b> ${esc(x.rootCause||"—")}<br/><i>Fix: ${esc(x.action)}</i></li>`).join("");
+  const iHtml=(da.lowCostIdeas||[]).map(x=>`<li><b>${esc(x.title)}</b> — <i>${esc(x.expectedImpact)}</i><br/>${esc(x.howTo)}</li>`).join("");
+  w.document.write(`<!doctype html><html><head><title>YAGA Meta Ads Executive Report</title><style>body{font-family:Arial,sans-serif;padding:28px;color:#0f172a}.grid{display:grid;grid-template-columns:repeat(4,1fr);gap:10px;margin:16px 0}.kpi{border:1px solid #e2e8f0;border-radius:8px;padding:10px}.kpi small{color:#64748b;display:block;font-size:11px}table{width:100%;border-collapse:collapse;font-size:12px;margin-top:12px}th,td{border:1px solid #e2e8f0;padding:7px;text-align:left}th{background:#f8fafc}li{margin-bottom:8px;font-size:12px}</style></head><body><h2>YAGA Meta Ads — 7-Day Executive &amp; Root-Cause Report</h2><div style="color:#64748b;font-size:12px">Account: ${esc(maLastData.account?.name||"")} (${esc(maLastData.account?.id||"")}) · Generated ${new Date().toLocaleString("en-IN")}</div><div class="grid"><div class="kpi"><small>7-Day Spend</small><b>₹${Number(s.totalSpendInr||0).toFixed(2)}</b></div><div class="kpi"><small>Impressions / Reach</small><b>${Number(s.totalImpressions||0).toLocaleString("en-IN")} / ${Number(s.totalReach||0).toLocaleString("en-IN")}</b></div><div class="kpi"><small>WhatsApp Leads</small><b>${s.totalChats||0}</b></div><div class="kpi"><small>Avg Cost / Lead</small><b>${s.avgCostPerChatInr!==null&&s.avgCostPerChatInr!==undefined?`₹${Number(s.avgCostPerChatInr).toFixed(2)}`:"—"}</b></div></div><table><thead><tr><th>Campaign</th><th>Status</th><th>Spend</th><th>Impr</th><th>CPM</th><th>CTR</th><th>Leads</th><th>Cost/Lead</th><th>Verdict</th></tr></thead><tbody>${rHtml}</tbody></table>${wHtml?`<h3>Why It Is Winning</h3><ul>${wHtml}</ul>`:""}${lHtml?`<h3>Why Not Winning &amp; Root Cause</h3><ul>${lHtml}</ul>`:""}${iHtml?`<h3>Low-Cost Ad Ideas</h3><ul>${iHtml}</ul>`:""}</body></html>`);
   w.document.close();w.print();
 };
 if($("maCopyReportBtn")) $("maCopyReportBtn").onclick = ()=>{

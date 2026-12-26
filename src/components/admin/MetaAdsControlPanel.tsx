@@ -68,6 +68,20 @@ interface CatalogReel {
   createdAt: string;
 }
 
+interface InsightCard {
+  title: string;
+  metric: string;
+  reason: string;
+  rootCause?: string;
+  action: string;
+}
+
+interface DeepAnalysis {
+  winners: InsightCard[];
+  losers: InsightCard[];
+  lowCostIdeas: Array<{ title: string; expectedImpact: string; howTo: string }>;
+}
+
 interface AdsDashboardData {
   ok: boolean;
   permissionError?: string;
@@ -84,6 +98,7 @@ interface AdsDashboardData {
   campaigns: CampaignSummary[];
   placements: PlacementRow[];
   guardrailAlerts: string[];
+  deepAnalysis?: DeepAnalysis;
   weeklyReportText?: string;
   catalog?: {
     products: CatalogProduct[];
@@ -112,6 +127,9 @@ export function MetaAdsControlPanel() {
   const [launching, setLaunching] = useState(false);
   const [launchMsg, setLaunchMsg] = useState("");
   const [guardrailMsg, setGuardrailMsg] = useState("");
+  const [insightTab, setInsightTab] = useState<"all" | "winners" | "losers" | "ideas">("all");
+  const [simDailyBudget, setSimDailyBudget] = useState(300);
+  const [simTargetCpr, setSimTargetCpr] = useState(20);
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -208,13 +226,17 @@ export function MetaAdsControlPanel() {
         </tr>`
       )
       .join("");
+    const da = data.deepAnalysis;
+    const winHtml = (da?.winners || []).map((w) => `<li><b>${w.title}</b> (${w.metric})<br/>Why Winning: ${w.reason}<br/><i>Action: ${w.action}</i></li>`).join("");
+    const loseHtml = (da?.losers || []).map((l) => `<li><b>${l.title}</b> (${l.metric})<br/>Why Not Winning: ${l.reason}<br/><b>Root Cause:</b> ${l.rootCause || "—"}<br/><i>Fix: ${l.action}</i></li>`).join("");
+    const ideaHtml = (da?.lowCostIdeas || []).map((id) => `<li><b>${id.title}</b> — <i>${id.expectedImpact}</i><br/>${id.howTo}</li>`).join("");
     win.document.write(`<!doctype html><html><head><title>YAGA Meta Ads Executive Report</title>
       <style>body{font-family:Arial,sans-serif;padding:28px;color:#0f172a}h1{margin:0 0 4px;font-size:22px}
       .sub{color:#64748b;font-size:13px;margin-bottom:18px}.grid{display:grid;grid-template-columns:repeat(4,1fr);gap:10px;margin-bottom:20px}
       .kpi{border:1px solid #e2e8f0;border-radius:8px;padding:10px 12px}.kpi small{color:#64748b;display:block;font-size:11px}
       .kpi b{font-size:18px}table{width:100%;border-collapse:collapse;margin:12px 0 22px;font-size:12px}
-      th,td{border:1px solid #e2e8f0;padding:7px 8px;text-align:left}th{background:#f8fafc}</style></head><body>
-      <h1>YAGA Meta Ads — 7-Day Executive Report</h1>
+      th,td{border:1px solid #e2e8f0;padding:7px 8px;text-align:left}th{background:#f8fafc}li{margin-bottom:8px;font-size:12px}</style></head><body>
+      <h1>YAGA Meta Ads — 7-Day Executive &amp; Root-Cause Report</h1>
       <div class="sub">Account: ${data.account.name} (${data.account.id}) · Generated ${new Date().toLocaleString("en-IN")}</div>
       <div class="grid">
         <div class="kpi"><small>7-Day Spend</small><b>₹${(s?.totalSpendInr || 0).toFixed(2)}</b></div>
@@ -226,6 +248,9 @@ export function MetaAdsControlPanel() {
       <table><thead><tr><th>Campaign</th><th>Status</th><th>Spend</th><th>Impr</th><th>Reach</th><th>CPM</th><th>CTR</th><th>Leads</th><th>Cost/Lead</th><th>Verdict</th></tr></thead><tbody>${rowsHtml}</tbody></table>
       <h3>Placement Breakdown</h3>
       <table><thead><tr><th>Placement</th><th>Spend</th><th>Impr</th><th>Clicks</th><th>Leads</th><th>Cost/Lead</th></tr></thead><tbody>${plHtml}</tbody></table>
+      ${winHtml ? `<h3>Why It Is Winning (Good Performance Reasons)</h3><ul>${winHtml}</ul>` : ""}
+      ${loseHtml ? `<h3>Why Not Winning &amp; Root Cause</h3><ul>${loseHtml}</ul>` : ""}
+      ${ideaHtml ? `<h3>Low-Cost Ad Ideas &amp; Next Steps</h3><ul>${ideaHtml}</ul>` : ""}
       </body></html>`);
     win.document.close();
     win.print();
@@ -579,6 +604,92 @@ export function MetaAdsControlPanel() {
               ))}
             </tbody>
           </table>
+        </div>
+      ) : null}
+
+      {data?.deepAnalysis ? (
+        <div className="card" style={{ padding: "16px", display: "grid", gap: "14px" }}>
+          <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: "8px" }}>
+            <h3 style={{ margin: 0, fontSize: "16px" }}>🧠 Interactive Deep Analysis: Why Winning / Root Cause / Low-Cost Ideas</h3>
+            <div style={{ display: "flex", gap: "6px", flexWrap: "wrap" }}>
+              {(
+                [
+                  ["all", "All Insights"],
+                  ["winners", `✅ Why Winning (${data.deepAnalysis.winners.length})`],
+                  ["losers", `🚨 Root Cause (${data.deepAnalysis.losers.length})`],
+                  ["ideas", `💡 Low-Cost Ideas (${data.deepAnalysis.lowCostIdeas.length})`],
+                ] as const
+              ).map(([k, lbl]) => (
+                <button
+                  key={k}
+                  type="button"
+                  className={insightTab === k ? "btn" : "btn outline"}
+                  style={{ padding: "5px 10px", fontSize: "12px" }}
+                  onClick={() => setInsightTab(k)}
+                >
+                  {lbl}
+                </button>
+              ))}
+            </div>
+          </div>
+
+          <div style={{ padding: "12px 14px", borderRadius: "10px", background: "#f8fafc", border: "1px solid #e2e8f0", display: "grid", gap: "8px" }}>
+            <strong style={{ fontSize: "13px" }}>🎛️ Interactive ROI &amp; Low-Cost Simulator</strong>
+            <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(220px, 1fr))", gap: "12px", fontSize: "12px" }}>
+              <label style={{ display: "grid", gap: "4px" }}>
+                Daily Budget: <strong>₹{simDailyBudget}/day</strong>
+                <input type="range" min={150} max={2000} step={50} value={simDailyBudget} onChange={(e) => setSimDailyBudget(Number(e.target.value))} />
+              </label>
+              <label style={{ display: "grid", gap: "4px" }}>
+                Target Cost / Lead (Safe Feed+Reels): <strong>₹{simTargetCpr}/lead</strong>
+                <input type="range" min={10} max={60} step={2} value={simTargetCpr} onChange={(e) => setSimTargetCpr(Number(e.target.value))} />
+              </label>
+            </div>
+            <div style={{ display: "flex", gap: "14px", flexWrap: "wrap", fontSize: "13px" }}>
+              <span>📅 Weekly Spend: <strong>₹{(simDailyBudget * 7).toLocaleString("en-IN")}</strong></span>
+              <span>💬 Projected Weekly Leads: <strong>{Math.round((simDailyBudget * 7) / simTargetCpr)}</strong></span>
+              <span>👁️ Est. Weekly Views (at ₹160 CPM): <strong>{Math.round(((simDailyBudget * 7) / 160) * 1000).toLocaleString("en-IN")}</strong></span>
+            </div>
+          </div>
+
+          {(insightTab === "all" || insightTab === "winners") && data.deepAnalysis.winners.length > 0 ? (
+            <div style={{ display: "grid", gap: "8px" }}>
+              <strong style={{ fontSize: "13px", color: "#166534" }}>✅ Why It Is Winning (Good Performance Drivers)</strong>
+              {data.deepAnalysis.winners.map((w, i) => (
+                <div key={i} style={{ padding: "10px 12px", borderRadius: "8px", background: "#f0fdf4", borderLeft: "4px solid #16a34a", fontSize: "12px", display: "grid", gap: "4px" }}>
+                  <div><strong>{w.title}</strong> · <span style={{ color: "#166534", fontWeight: 700 }}>{w.metric}</span></div>
+                  <div><strong>Reason:</strong> {w.reason}</div>
+                  <div><strong>Next Action:</strong> {w.action}</div>
+                </div>
+              ))}
+            </div>
+          ) : null}
+
+          {(insightTab === "all" || insightTab === "losers") && data.deepAnalysis.losers.length > 0 ? (
+            <div style={{ display: "grid", gap: "8px" }}>
+              <strong style={{ fontSize: "13px", color: "#991b1b" }}>🚨 Why Not Winning &amp; Root Cause</strong>
+              {data.deepAnalysis.losers.map((l, i) => (
+                <div key={i} style={{ padding: "10px 12px", borderRadius: "8px", background: "#fef2f2", borderLeft: "4px solid #ef4444", fontSize: "12px", display: "grid", gap: "4px" }}>
+                  <div><strong>{l.title}</strong> · <span style={{ color: "#991b1b", fontWeight: 700 }}>{l.metric}</span></div>
+                  <div><strong>Issue:</strong> {l.reason}</div>
+                  <div><strong>Root Cause:</strong> {l.rootCause}</div>
+                  <div><strong>Fix:</strong> {l.action}</div>
+                </div>
+              ))}
+            </div>
+          ) : null}
+
+          {(insightTab === "all" || insightTab === "ideas") ? (
+            <div style={{ display: "grid", gap: "8px" }}>
+              <strong style={{ fontSize: "13px", color: "#1d4ed8" }}>💡 Proven Low-Cost Ad Ideas</strong>
+              {data.deepAnalysis.lowCostIdeas.map((id, i) => (
+                <div key={i} style={{ padding: "10px 12px", borderRadius: "8px", background: "#eff6ff", borderLeft: "4px solid #2563eb", fontSize: "12px", display: "grid", gap: "3px" }}>
+                  <div><strong>{id.title}</strong> · <span style={{ color: "#1d4ed8", fontWeight: 700 }}>{id.expectedImpact}</span></div>
+                  <div>{id.howTo}</div>
+                </div>
+              ))}
+            </div>
+          ) : null}
         </div>
       ) : null}
 

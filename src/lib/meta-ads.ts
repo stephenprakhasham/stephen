@@ -55,6 +55,20 @@ export interface MetaAdsSummary {
   avgCostPerChatInr: number | null;
 }
 
+export interface MetaAdsInsightCard {
+  title: string;
+  metric: string;
+  reason: string;
+  rootCause?: string;
+  action: string;
+}
+
+export interface MetaAdsDeepAnalysis {
+  winners: MetaAdsInsightCard[];
+  losers: MetaAdsInsightCard[];
+  lowCostIdeas: Array<{ title: string; expectedImpact: string; howTo: string }>;
+}
+
 export interface MetaAdsDashboardData {
   ok: boolean;
   permissionError?: string;
@@ -71,6 +85,7 @@ export interface MetaAdsDashboardData {
   campaigns: MetaAdsCampaignSummary[];
   placements: MetaAdsPlacementRow[];
   guardrailAlerts: string[];
+  deepAnalysis?: MetaAdsDeepAnalysis;
   weeklyReportText?: string;
 }
 
@@ -365,6 +380,102 @@ export async function getMetaAdsDashboard(): Promise<MetaAdsDashboardData> {
       .filter((r) => r.date)
       .sort((a, b) => a.date.localeCompare(b.date));
 
+    const winners: MetaAdsInsightCard[] = [];
+    const losers: MetaAdsInsightCard[] = [];
+
+    for (const p of placements) {
+      if (p.chats > 0 && !p.isWasteful) {
+        winners.push({
+          title: `Winning Placement: ${p.platform} · ${p.position}`,
+          metric: `₹${p.spendInr.toFixed(2)} · ${p.chats} leads (₹${(p.costPerChatInr || 0).toFixed(2)}/lead)`,
+          reason: `Native ${p.platform} ${p.position} delivered high-intent clicks that converted into real WhatsApp chats at low cost.`,
+          action: "Keep enabled and allocate 70%+ of daily budget here.",
+        });
+      } else if (p.isWasteful) {
+        const isAn = p.platform === "audience_network";
+        const isWa = p.platform === "whatsapp" && p.position === "status";
+        losers.push({
+          title: `Underperforming Placement: ${p.platform} · ${p.position}`,
+          metric: `₹${p.spendInr.toFixed(2)} · ${p.impressions} impr · ${p.chats} leads`,
+          reason: isAn
+            ? "Users in mobile games/apps accidentally tap interstitial banners without buying intent."
+            : isWa
+            ? "WhatsApp Status viewers swipe quickly and rarely stop for multi-card ads."
+            : "Spend exceeded threshold with zero or high-cost leads.",
+          rootCause: isAn || isWa
+            ? "Advantage+ Placements was left ON instead of Manual Placements."
+            : "Weak offer/creative fit on this placement.",
+          action: "Exclude this placement permanently (already locked OFF in Safe Launcher).",
+        });
+      }
+    }
+
+    for (const c of campaigns) {
+      if (c.spendInr <= 0) continue;
+      if (c.diagnosticVerdict.startsWith("✅")) {
+        winners.push({
+          title: `Winning Campaign: ${c.name}`,
+          metric: `₹${c.spendInr.toFixed(2)} · CTR ${c.ctr.toFixed(2)}% · ${c.chats} leads`,
+          reason: c.ctr >= 2.0
+            ? `Strong ${c.ctr.toFixed(2)}% CTR shows the visual/hook stopped users from scrolling.`
+            : `Healthy cost per lead (₹${(c.costPerChatInr || 0).toFixed(2)}/lead) with efficient delivery.`,
+          action: "Scale daily budget slowly (+20% every 48h) while Frequency stays < 2.5.",
+        });
+      } else if (c.diagnosticVerdict.startsWith("⚠️")) {
+        let rootCause = "Broad audience or weak creative-to-offer match.";
+        let action = "Test a Tamil + Price Hook Reel on FB Feed + IG Reels only.";
+        if (c.frequency >= 2.5) {
+          rootCause = `Creative fatigue: the same audience saw this ad ${c.frequency.toFixed(2)}× times.`;
+          action = "Upload a fresh 15s Reel or new product carousel immediately.";
+        } else if (c.cpmInr > 350) {
+          rootCause = `High CPM (₹${c.cpmInr.toFixed(0)}): Audience Network or narrow auction competition inflated impression cost.`;
+          action = "Restrict to FB Feed + IG Feed + IG Reels only.";
+        } else if (c.ctr < 1.0 && c.impressions >= 200) {
+          rootCause = `Weak scroll-stop hook (CTR ${c.ctr.toFixed(2)}%): missing clear Tamil offer/price in first 3 seconds.`;
+          action = "Put bold price/offer text (e.g., ₹499 / MOQ 5 Pcs) in the opening frame.";
+        }
+        losers.push({
+          title: `Needs Fix: ${c.name}`,
+          metric: `${c.diagnosticVerdict} · ₹${c.spendInr.toFixed(2)} · ${c.chats} leads`,
+          reason: `Spent ₹${c.spendInr.toFixed(2)} with suboptimal efficiency (CPM ₹${c.cpmInr.toFixed(0)}, CTR ${c.ctr.toFixed(2)}%).`,
+          rootCause,
+          action,
+        });
+      }
+    }
+
+    const deepAnalysis: MetaAdsDeepAnalysis = {
+      winners,
+      losers,
+      lowCostIdeas: [
+        {
+          title: "1. Native 15s Tamil Hook Reel (FB Feed + IG Reels Only)",
+          expectedImpact: "30%–50% lower Cost/Lead (₹12–₹25/chat)",
+          howTo: "Pick a 6AM Reel in 🎯 Meta Ads Control, show the product in action + bold Tamil price hook in the first 3 seconds.",
+        },
+        {
+          title: "2. 3-to-5 Product Static Carousel with Price Tags",
+          expectedImpact: "2× higher CTR vs plain single image",
+          howTo: "Use '📦 Quick Pick Hot Deals Products' to auto-build a Carousel where every card shows Item + ₹Price + WhatsApp CTA.",
+        },
+        {
+          title: "3. 2-Layer Funnel: 30% Views (ThruPlay) + 70% Leads",
+          expectedImpact: "Builds 5,000+ cheap views (₹0.08/view) + warm retargeting",
+          howTo: "Run one '👁️ Reel Views (ThruPlay)' campaign to build social proof (likes/comments), then retarget engagers with a WhatsApp Offer.",
+        },
+        {
+          title: "4. 48-Hour 3-Creative Split Test Rule",
+          expectedImpact: "Stops budget bleed early",
+          howTo: "Launch 3 creatives (1 Reel + 1 Poster + 1 Carousel); after 48h, pause the bottom 2 and scale only the ✅ Winning Ad.",
+        },
+        {
+          title: "5. Instant <5s WhatsApp Welcome + Demo Link",
+          expectedImpact: "Turns 2× more chats into Demo Bookings & Orders",
+          howTo: "Ensure every ad-click triggers an instant Tamil+English reply with sample video, price list, and 1-tap booking/order link.",
+        },
+      ],
+    };
+
     const topCamp = [...campaigns].sort((a, b) => b.chats - a.chats || b.impressions - a.impressions)[0];
     const weeklyReportText = [
       `📊 *Weekly Meta Ads Report — ${accJson.name || "Yaga Traders"}*`,
@@ -390,6 +501,7 @@ export async function getMetaAdsDashboard(): Promise<MetaAdsDashboardData> {
       campaigns,
       placements,
       guardrailAlerts,
+      deepAnalysis,
       weeklyReportText,
     };
   } catch (err) {
