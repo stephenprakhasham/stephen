@@ -71,7 +71,7 @@ async function loadProjectModules() {
   const srcLib = path.join(PROJECT_ROOT, "src", "lib");
   const modDir = path.join(__dirname, ".modules");
   await fs.mkdir(modDir, { recursive: true });
-  const files = [
+  const queue = [
     "mobiles.ts",
     "data.ts",
     "rtdb.ts",
@@ -87,23 +87,33 @@ async function loadProjectModules() {
     "cloudinary.ts",
     "meta-capi.ts",
     "meta-social.ts",
+    "social-comments.ts",
+    "social-dms.ts",
     "youtube-social.ts",
     "video-skills.ts",
     "video-timeline.ts",
     "timeline-validator.ts",
     "social-reels.ts",
   ];
-  for (const file of files) {
-    const src = await fs.readFile(path.join(srcLib, file), "utf8");
+  const seen = new Set();
+  while (queue.length > 0) {
+    const file = queue.shift();
+    if (!file || seen.has(file)) continue;
+    seen.add(file);
+    const fullSrc = path.join(srcLib, file);
+    if (!existsSync(fullSrc)) continue;
+    const src = await fs.readFile(fullSrc, "utf8");
     const rewritten = src
-      .replace(
-        /from\s+"@\/lib\/(whatsapp-[a-z]+|data|mobiles|rtdb|voice-[a-z]+|audio-mixer|cloudinary|meta-social|meta-capi|youtube-social|video-skills|video-timeline|timeline-validator|social-reels)"/g,
-        'from "./$1.ts"'
-      )
-      .replace(
-        /from\s+'@\/lib\/(whatsapp-[a-z]+|data|mobiles|rtdb|voice-[a-z]+|audio-mixer|cloudinary|meta-social|meta-capi|youtube-social|video-skills|video-timeline|timeline-validator|social-reels)'/g,
-        "from './$1.ts'"
-      );
+      .replace(/from\s+"@\/lib\/([a-zA-Z0-9_-]+)"/g, (_, mod) => {
+        const dep = `${mod}.ts`;
+        if (!seen.has(dep)) queue.push(dep);
+        return `from "./${dep}"`;
+      })
+      .replace(/from\s+'@\/lib\/([a-zA-Z0-9_-]+)'/g, (_, mod) => {
+        const dep = `${mod}.ts`;
+        if (!seen.has(dep)) queue.push(dep);
+        return `from './${dep}'`;
+      });
     await fs.writeFile(path.join(modDir, file), rewritten, "utf8");
   }
   const load = (name) => import(pathToFileURL(path.join(modDir, name)).href);
