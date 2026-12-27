@@ -18,33 +18,14 @@ async function openOrFocusStudioUrl(url, senderTab) {
     return t;
   }
 
-  // Open as a side-by-side split window if sender window dimensions are available
+  // Open inside the SAME Chrome window right next to the YAGA Admin tab
   if (senderTab?.windowId) {
-    try {
-      const win = await chrome.windows.get(senderTab.windowId);
-      const totalW = win.width || 1440;
-      const totalH = win.height || 900;
-      const halfW = Math.max(520, Math.floor(totalW * 0.48));
-      const leftW = Math.max(600, totalW - halfW);
-      await chrome.windows.update(win.id, {
-        left: win.left || 0,
-        top: win.top || 0,
-        width: leftW,
-        height: totalH,
-        state: "normal",
-      });
-      const createdWin = await chrome.windows.create({
-        url,
-        left: (win.left || 0) + leftW,
-        top: win.top || 0,
-        width: halfW,
-        height: totalH,
-        focused: true,
-      });
-      return createdWin.tabs?.[0] || null;
-    } catch {
-      // fallback to new tab
-    }
+    return chrome.tabs.create({
+      url,
+      windowId: senderTab.windowId,
+      index: typeof senderTab.index === "number" ? senderTab.index + 1 : undefined,
+      active: true,
+    });
   }
   return chrome.tabs.create({ url, active: true });
 }
