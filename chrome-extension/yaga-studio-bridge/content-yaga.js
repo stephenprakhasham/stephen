@@ -3,31 +3,45 @@
   if (window.__yagaBridgeLoaded) return;
   window.__yagaBridgeLoaded = true;
 
+  let timer = null;
   function announceReady() {
-    document.documentElement.dataset.yagaBridge = "1";
-    window.postMessage({ source: "YAGA_STUDIO_BRIDGE", type: "YAGA_BRIDGE_READY", version: "1.0.0" }, "*");
-    chrome.runtime.sendMessage({ type: "YAGA_REGISTER_TAB" }).catch(() => null);
+    try {
+      if (!chrome?.runtime?.id) {
+        if (timer) clearInterval(timer);
+        return;
+      }
+      document.documentElement.dataset.yagaBridge = "1";
+      window.postMessage({ source: "YAGA_STUDIO_BRIDGE", type: "YAGA_BRIDGE_READY", version: "1.0.0" }, "*");
+      Promise.resolve(chrome.runtime.sendMessage({ type: "YAGA_REGISTER_TAB" })).catch(() => null);
+    } catch {
+      if (timer) clearInterval(timer);
+    }
   }
 
   announceReady();
-  setInterval(announceReady, 2500);
+  timer = setInterval(announceReady, 2500);
 
   window.addEventListener("message", (event) => {
     if (event.source !== window || !event.data || event.data.source !== "YAGA_ADMIN_UI") return;
-    if (event.data.type === "YAGA_PING_BRIDGE") {
-      announceReady();
-    } else if (event.data.type === "YAGA_OPEN_CHATGPT") {
-      chrome.runtime.sendMessage({
-        type: "YAGA_OPEN_CHATGPT",
-        prompt: event.data.prompt || "",
-        rawImageUrls: event.data.rawImageUrls || [],
-      });
-    } else if (event.data.type === "YAGA_OPEN_FLOW") {
-      chrome.runtime.sendMessage({
-        type: "YAGA_OPEN_FLOW",
-        videoPrompt: event.data.videoPrompt || "",
-        referenceImage: event.data.referenceImage || "",
-      });
+    try {
+      if (!chrome?.runtime?.id) return;
+      if (event.data.type === "YAGA_PING_BRIDGE") {
+        announceReady();
+      } else if (event.data.type === "YAGA_OPEN_CHATGPT") {
+        Promise.resolve(chrome.runtime.sendMessage({
+          type: "YAGA_OPEN_CHATGPT",
+          prompt: event.data.prompt || "",
+          rawImageUrls: event.data.rawImageUrls || [],
+        })).catch(() => null);
+      } else if (event.data.type === "YAGA_OPEN_FLOW") {
+        Promise.resolve(chrome.runtime.sendMessage({
+          type: "YAGA_OPEN_FLOW",
+          videoPrompt: event.data.videoPrompt || "",
+          referenceImage: event.data.referenceImage || "",
+        })).catch(() => null);
+      }
+    } catch {
+      // ignore invalidated context
     }
   });
 

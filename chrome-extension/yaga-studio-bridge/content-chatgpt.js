@@ -3,6 +3,15 @@
   if (window.__yagaChatGptBridge) return;
   window.__yagaChatGptBridge = true;
 
+  function safeSend(payload, cb) {
+    try {
+      if (!chrome?.runtime?.id) return cb?.({ ok: false, error: "Extension reloaded — refresh this page (F5)." });
+      chrome.runtime.sendMessage(payload, (res) => cb?.(res));
+    } catch {
+      cb?.({ ok: false, error: "Extension reloaded — refresh this page (F5)." });
+    }
+  }
+
   async function urlToDataUrl(url) {
     try {
       const res = await fetch(url);
@@ -73,7 +82,7 @@
         return;
       }
       const dataUrls = await Promise.all(urls.map(urlToDataUrl));
-      chrome.runtime.sendMessage(
+      safeSend(
         { type: "CHATGPT_SEND_TO_YAGA", images: dataUrls, adText },
         (res) => {
           st.textContent = res?.ok
@@ -90,7 +99,7 @@
         return;
       }
       const best = await urlToDataUrl(urls[urls.length - 1]);
-      chrome.runtime.sendMessage(
+      safeSend(
         {
           type: "CHATGPT_SEND_TO_FLOW",
           referenceImage: best,

@@ -3,6 +3,15 @@
   if (window.__yagaFlowBridge) return;
   window.__yagaFlowBridge = true;
 
+  function safeSend(payload, cb) {
+    try {
+      if (!chrome?.runtime?.id) return cb?.({ ok: false, error: "Extension reloaded — refresh this page (F5)." });
+      chrome.runtime.sendMessage(payload, (res) => cb?.(res));
+    } catch {
+      cb?.({ ok: false, error: "Extension reloaded — refresh this page (F5)." });
+    }
+  }
+
   async function urlToDataUrl(url) {
     try {
       const res = await fetch(url);
@@ -75,7 +84,7 @@
       }
       st.textContent = "Packaging video for YAGA Admin…";
       const dataUrl = vSrc.startsWith("blob:") ? await urlToDataUrl(vSrc) : "";
-      chrome.runtime.sendMessage(
+      safeSend(
         {
           type: "FLOW_SEND_TO_YAGA",
           videoUrl: vSrc.startsWith("http") ? vSrc : "",
