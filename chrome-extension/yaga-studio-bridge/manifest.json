@@ -1,0 +1,38 @@
+{
+  "manifest_version": 3,
+  "name": "YAGA Studio Bridge (Admin ↔ ChatGPT ↔ Google Flow)",
+  "version": "1.0.0",
+  "description": "Connects YAGA Admin Panel with ChatGPT and Google Flow in split-screen for 1-click AI image recreation, video generation, and Carousel/Reel Ad launching.",
+  "permissions": ["tabs", "storage", "activeTab"],
+  "host_permissions": [
+    "https://yagagroup.vercel.app/*",
+    "https://*.vercel.app/*",
+    "http://localhost:3000/*",
+    "https://chatgpt.com/*",
+    "https://labs.google/*"
+  ],
+  "background": {
+    "service_worker": "background.js"
+  },
+  "content_scripts": [
+    {
+      "matches": [
+        "https://yagagroup.vercel.app/*",
+        "https://*.vercel.app/*",
+        "http://localhost:3000/*"
+      ],
+      "js": ["content-yaga.js"],
+      "run_at": "document_idle"
+    },
+    {
+      "matches": ["https://chatgpt.com/*"],
+      "js": ["content-chatgpt.js"],
+      "run_at": "document_idle"
+    },
+    {
+      "matches": ["https://labs.google/*"],
+      "js": ["content-flow.js"],
+      "run_at": "document_idle"
+    }
+  ]
+}

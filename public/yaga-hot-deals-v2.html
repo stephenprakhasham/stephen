@@ -2710,6 +2710,41 @@ if (window.self === window.top) {
 
         <div id="maSecLauncher" style="display:none">
           <div style="display:grid;grid-template-columns:minmax(300px,1.45fr) minmax(270px,340px);gap:18px;align-items:start">
+            <div style="display:grid;gap:14px">
+              <div class="reel-card" style="display:grid;gap:10px;padding:16px;border-radius:16px;border:2px solid #c7d2fe;background:linear-gradient(145deg,#ffffff,#f5f3ff)">
+                <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px">
+                  <strong style="font-size:15px;color:#312e81">🎙️ Voice-to-Ad &amp; Connected Studio (ChatGPT + Google Flow)</strong>
+                  <span id="maBridgeStatus" style="font-size:11px;font-weight:800;padding:4px 10px;border-radius:999px;background:#fef3c7;color:#92400e">⚪ Chrome Bridge Not Detected</span>
+                </div>
+                <details style="font-size:11.5px;color:#475569;background:#fff;padding:8px 10px;border-radius:10px;border:1px solid #e2e8f0">
+                  <summary style="cursor:pointer;font-weight:700;color:#4338ca">🔌 1-Time Chrome Bridge Setup (For Split-Screen Auto-Send)</summary>
+                  <div style="margin-top:6px;line-height:1.5">1. Open <code>chrome://extensions</code> → enable <b>Developer mode</b>.<br>2. Click <b>Load unpacked</b> → select <code>chrome-extension\yaga-studio-bridge</code>.<br>3. Refresh this page — badge turns <b>🟢 Chrome Bridge Connected</b>.</div>
+                </details>
+                <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center">
+                  <button type="button" id="maVoiceRecBtn" class="btn-secondary" style="padding:8px 12px;font-size:12px;border-radius:9px;background:#fef2f2;color:#b91c1c;border:1px solid #fecaca;font-weight:800">🎙️ Record Voice Note</button>
+                  <label style="padding:8px 12px;border-radius:9px;border:1px dashed #6366f1;background:#eef2ff;color:#3730a3;font-size:12px;font-weight:800;cursor:pointer">
+                    📤 Upload Audio
+                    <input id="maVoiceFile" type="file" accept="audio/*" style="display:none">
+                  </label>
+                  <span id="maVoiceRecLabel" style="font-size:11.5px;color:#475569;font-weight:700"></span>
+                </div>
+                <textarea id="maVoiceNotes" rows="2" placeholder="Optional text brief / alternative offer notes (or just record a Tamil/English Voice Note above)…" style="padding:9px 11px;border-radius:9px;border:1px solid #cbd5e1;background:#fff;font-size:12.5px"></textarea>
+                <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center">
+                  <button type="button" id="maGenBriefBtn" class="admin-action" style="background:linear-gradient(135deg,#4f46e5,#7c3aed)!important;padding:9px 14px;font-size:12.5px">✨ Generate Ad Copy + Prompts (Gemini ₹0)</button>
+                  <span id="maBriefStatus" style="font-size:12px;font-weight:700;color:#4338ca"></span>
+                </div>
+                <div id="maAltCopyRow" class="hidden" style="display:grid;gap:6px"></div>
+                <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px">
+                  <textarea id="maChatGptPrompt" rows="2" placeholder="ChatGPT Studio Image Prompt (auto-filled from Voice)…" style="padding:8px 10px;border-radius:8px;border:1px solid #cbd5e1;font-size:11.5px;background:#fff"></textarea>
+                  <textarea id="maFlowPrompt" rows="2" placeholder="Google Flow 9:16 Video Prompt (auto-filled from Voice)…" style="padding:8px 10px;border-radius:8px;border:1px solid #cbd5e1;font-size:11.5px;background:#fff"></textarea>
+                </div>
+                <div style="display:flex;gap:8px;flex-wrap:wrap">
+                  <button type="button" id="maOpenChatGptBtn" class="admin-action" style="background:linear-gradient(135deg,#10b981,#059669)!important;padding:9px 14px;font-size:12.5px">🤖 Open ChatGPT Studio (Split-Screen)</button>
+                  <button type="button" id="maOpenFlowBtn" class="admin-action" style="background:linear-gradient(135deg,#f59e0b,#ea580c)!important;padding:9px 14px;font-size:12.5px">🎬 Open Google Flow (Split-Screen)</button>
+                </div>
+                <div id="maBridgeCarouselStrip" class="hidden" style="display:grid;grid-template-columns:repeat(auto-fill,minmax(92px,1fr));gap:8px;padding:8px;border-radius:10px;background:#fff;border:1px solid #cbd5e1"></div>
+              </div>
+
             <div class="reel-card" style="display:grid;gap:12px;padding:18px;border-radius:16px;box-shadow:0 8px 24px rgba(15,23,42,0.06)">
               <strong style="font-size:16px;color:#0f172a">🚀 Launch Safe Feed + Reels WhatsApp Campaign</strong>
               <div style="display:flex;gap:8px;flex-wrap:wrap">
@@ -2746,6 +2781,7 @@ Best Price · Direct Wholesale &amp; Retail · 100% Cash on Delivery!
               <textarea id="maCardHeadlines" rows="2" placeholder="Optional Carousel Card Headlines (one per line, e.g. RC Car Offer / Helicopter Offer)" style="padding:9px 11px;border-radius:8px;border:1px solid #cbd5e1"></textarea>
               <label style="font-size:12px;display:flex;align-items:center;gap:8px"><input id="maActivate" type="checkbox"> Activate immediately (unchecked = create as PAUSED for review)</label>
               <button type="button" id="maLaunchBtn" class="btn" style="padding:11px 16px;font-size:13px;border-radius:10px;background:linear-gradient(135deg,#0f172a,#0f766e)">🛡️ Create Safe Campaign (FB Feed + IG Feed + IG Reels Only)</button>
+            </div>
             </div>
             <div id="maPreviewBox" style="padding:16px;border-radius:22px;background:linear-gradient(160deg,#0f172a,#1e293b);color:#fff;box-shadow:0 18px 40px rgba(15,23,42,0.22);position:sticky;top:16px">
               <div style="font-size:11px;letter-spacing:1px;opacity:.8;margin-bottom:8px;display:flex;justify-content:space-between">
@@ -8658,6 +8694,177 @@ if($("maLaunchBtn")){
     }
   };
 }
+
+// Connected Studio Bridge (Voice Note -> Gemini Brief -> ChatGPT Split-Screen -> Google Flow -> Carousel/Reel Ad)
+(function initMaConnectedStudio(){
+  let maMediaRec = null, maAudioChunks = [], maRecordedBlob = null, maBridgeReady = false;
+
+  window.addEventListener("message", async (ev) => {
+    if (ev.source !== window || !ev.data || ev.data.source !== "YAGA_STUDIO_BRIDGE") return;
+    if (ev.data.type === "YAGA_BRIDGE_READY") {
+      maBridgeReady = true;
+      const st = $("maBridgeStatus");
+      if (st) { st.textContent = "🟢 Chrome Bridge Connected"; st.style.background = "#dcfce7"; st.style.color = "#166534"; }
+    }
+    if (ev.data.type === "EXT_TO_YAGA_CAROUSEL") {
+      const imgs = Array.isArray(ev.data.images) ? ev.data.images : [];
+      if (ev.data.adText && $("maText")) {
+        $("maText").value = ev.data.adText;
+        if (typeof renderMaPreview === "function") renderMaPreview();
+      }
+      if (imgs.length && $("maFiles")) {
+        const dt = new DataTransfer();
+        const strip = $("maBridgeCarouselStrip");
+        if (strip) { strip.innerHTML = ""; strip.classList.remove("hidden"); }
+        for (let i = 0; i < imgs.length && i < 10; i++) {
+          try {
+            const resp = await fetch(imgs[i]);
+            const blob = await resp.blob();
+            const file = new File([blob], `chatgpt_slide_${i + 1}.png`, { type: blob.type || "image/png" });
+            dt.items.add(file);
+            if (strip) {
+              const card = document.createElement("div");
+              card.style.cssText = "display:grid;gap:4px;text-align:center";
+              card.innerHTML = `<img src="${esc(imgs[i])}" style="width:100%;aspect-ratio:1;object-fit:cover;border-radius:8px;border:1px solid #e2e8f0"><a href="${esc(imgs[i])}" download="yaga_slide_${i + 1}.png" style="font-size:10.5px;font-weight:800;color:#4f46e5;text-decoration:none">⬇️ Save #${i + 1}</a>`;
+              strip.appendChild(card);
+            }
+          } catch {}
+        }
+        $("maFiles").files = dt.files;
+        if ($("maFileInfo")) $("maFileInfo").textContent = `✅ Loaded ${dt.files.length} ChatGPT image(s) into Carousel Ad!`;
+      }
+      if ($("maBriefStatus")) $("maBriefStatus").textContent = `✅ Received ${imgs.length} image(s) + copy from ChatGPT!`;
+    }
+    if (ev.data.type === "EXT_TO_YAGA_VIDEO") {
+      if (ev.data.videoUrl && $("maVideoUrl")) $("maVideoUrl").value = ev.data.videoUrl;
+      const strip = $("maBridgeCarouselStrip");
+      const vSrc = ev.data.videoUrl || ev.data.videoDataUrl;
+      if (strip && vSrc) {
+        strip.classList.remove("hidden");
+        const vCard = document.createElement("div");
+        vCard.style.cssText = "grid-column:1/-1;display:flex;align-items:center;justify-content:space-between;gap:8px;padding:8px;background:#ecfdf5;border-radius:8px;border:1px solid #86efac;font-size:11.5px;font-weight:700;color:#166534";
+        vCard.innerHTML = `<span>🎬 Google Flow Video Ready</span><a href="${esc(vSrc)}" download="yaga_flow_video.mp4" style="color:#15803d;font-weight:900">⬇️ Download .MP4</a>`;
+        strip.prepend(vCard);
+      }
+      if ($("maBriefStatus")) $("maBriefStatus").textContent = "✅ Received Video from Google Flow!";
+    }
+  });
+
+  if ($("maVoiceFile")) {
+    $("maVoiceFile").onchange = (e) => {
+      const f = e.target.files?.[0];
+      if (f) {
+        maRecordedBlob = f;
+        if ($("maVoiceRecLabel")) $("maVoiceRecLabel").textContent = `📎 ${f.name}`;
+      }
+    };
+  }
+
+  if ($("maVoiceRecBtn")) {
+    $("maVoiceRecBtn").onclick = async () => {
+      const btn = $("maVoiceRecBtn"), lbl = $("maVoiceRecLabel");
+      if (maMediaRec && maMediaRec.state === "recording") {
+        maMediaRec.stop();
+        btn.textContent = "🎙️ Record Voice Note";
+        return;
+      }
+      try {
+        const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+        maAudioChunks = [];
+        maMediaRec = new MediaRecorder(stream);
+        maMediaRec.ondataavailable = (ev) => { if (ev.data.size > 0) maAudioChunks.push(ev.data); };
+        maMediaRec.onstop = () => {
+          maRecordedBlob = new Blob(maAudioChunks, { type: maMediaRec.mimeType || "audio/webm" });
+          stream.getTracks().forEach((t) => t.stop());
+          if (lbl) lbl.textContent = `✅ Voice recorded (${Math.round(maRecordedBlob.size / 1024)} KB)`;
+        };
+        maMediaRec.start();
+        btn.textContent = "⏹️ Stop Recording";
+        if (lbl) lbl.textContent = "🔴 Listening… speak in Tamil or English";
+      } catch (err) {
+        if (lbl) lbl.textContent = "❌ Mic error: " + (err?.message || "Permission denied");
+      }
+    };
+  }
+
+  if ($("maGenBriefBtn")) {
+    $("maGenBriefBtn").onclick = async () => {
+      const btn = $("maGenBriefBtn"), st = $("maBriefStatus"), altRow = $("maAltCopyRow");
+      btn.disabled = true;
+      if (st) st.textContent = "🧠 Generating Tamil/English Ad Copy, Hashtags & Prompts…";
+      try {
+        const fd = new FormData();
+        if (maRecordedBlob) fd.append("audio", maRecordedBlob, "voice_brief.webm");
+        fd.append("notes", ($("maVoiceNotes")?.value || "").trim());
+        fd.append("productTitle", ($("maCampName")?.value || "").trim());
+        const res = await fetch("/api/admin/social/ads/voice-brief", {
+          method: "POST", credentials: "include", headers: await waAuthHeaders(), body: fd
+        });
+        const d = await res.json().catch(() => ({}));
+        if (!res.ok || !d.ok) throw new Error(d.error || "Brief generation failed");
+        if ($("maHeadline") && d.headline) $("maHeadline").value = d.headline;
+        if ($("maCardHeadlines") && Array.isArray(d.cardHeadlines)) $("maCardHeadlines").value = d.cardHeadlines.join("\n");
+        if ($("maChatGptPrompt") && d.imagePrompt) $("maChatGptPrompt").value = d.imagePrompt;
+        if ($("maFlowPrompt") && d.videoPrompt) $("maFlowPrompt").value = d.videoPrompt;
+        if (altRow && Array.isArray(d.alternatives)) {
+          altRow.classList.remove("hidden");
+          altRow.innerHTML = `<div style="font-size:11.5px;font-weight:800;color:#312e81">👇 Pick 1 of 3 AI Ad Copy Variations (with #Hashtags):</div>` +
+            d.alternatives.map((a, idx) => `
+              <button type="button" data-ma-alt="${idx}" style="text-align:left;padding:8px 10px;border-radius:9px;border:1px solid #c7d2fe;background:#fff;cursor:pointer;font-size:11.5px;line-height:1.4">
+                <strong style="color:#4f46e5">${esc(a.label)}</strong>
+                <div style="color:#334155;margin-top:2px;white-space:pre-line">${esc(a.text)}</div>
+              </button>
+            `).join("");
+          altRow.querySelectorAll("[data-ma-alt]").forEach((b) => {
+            b.onclick = () => {
+              const chosen = d.alternatives[Number(b.getAttribute("data-ma-alt"))];
+              if (chosen && $("maText")) {
+                $("maText").value = chosen.text;
+                if (typeof renderMaPreview === "function") renderMaPreview();
+              }
+            };
+          });
+          if (d.alternatives[0] && $("maText")) {
+            $("maText").value = d.alternatives[0].text;
+            if (typeof renderMaPreview === "function") renderMaPreview();
+          }
+        }
+        if (st) st.textContent = "✅ Ready! Pick Ad Copy & open ChatGPT or Google Flow.";
+      } catch (e) {
+        if (st) st.textContent = "❌ " + (e?.message || "Failed");
+      } finally {
+        btn.disabled = false;
+      }
+    };
+  }
+
+  if ($("maOpenChatGptBtn")) {
+    $("maOpenChatGptBtn").onclick = async () => {
+      const prompt = ($("maChatGptPrompt")?.value || "").trim() ||
+        `Recreate the attached product photo into 4 luxury studio ad images (1:1 square, crisp product focus, no distorted text). Also write an attractive Tamil + English Meta Ad description with #hashtags for: ${$("maCampName")?.value || "YAGA'S MART"}`;
+      await navigator.clipboard.writeText(prompt).catch(() => null);
+      if (maBridgeReady) {
+        window.postMessage({ source: "YAGA_ADMIN_UI", type: "YAGA_OPEN_CHATGPT", prompt }, "*");
+      } else {
+        window.open(`https://chatgpt.com/?q=${encodeURIComponent(prompt)}`, "yaga_chatgpt_studio", "width=680,height=880");
+      }
+    };
+  }
+
+  if ($("maOpenFlowBtn")) {
+    $("maOpenFlowBtn").onclick = async () => {
+      const videoPrompt = ($("maFlowPrompt")?.value || "").trim() ||
+        "9:16 vertical luxury commercial product video reveal, slow 360-degree studio camera orbit around the centered product, warm golden rim lighting, crisp focus, 8 seconds smooth motion, no text";
+      await navigator.clipboard.writeText(videoPrompt).catch(() => null);
+      if (maBridgeReady) {
+        window.postMessage({ source: "YAGA_ADMIN_UI", type: "YAGA_OPEN_FLOW", videoPrompt }, "*");
+      } else {
+        window.open("https://labs.google/fx/tools/flow", "yaga_flow_studio", "width=680,height=880");
+      }
+      if ($("maBriefStatus")) $("maBriefStatus").textContent = "✅ Video prompt copied! Paste in Google Flow & upload your reference image.";
+    };
+  }
+})();
 document.querySelectorAll(".sa-sort-btn").forEach(b=>b.onclick=()=>{
   document.querySelectorAll(".sa-sort-btn").forEach(x=>x.classList.remove("active"));
   b.classList.add("active");
