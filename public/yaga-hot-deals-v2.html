@@ -8698,13 +8698,18 @@ if($("maLaunchBtn")){
 // Connected Studio Bridge (Voice Note -> Gemini Brief -> ChatGPT Split-Screen -> Google Flow -> Carousel/Reel Ad)
 (function initMaConnectedStudio(){
   let maMediaRec = null, maAudioChunks = [], maRecordedBlob = null, maBridgeReady = false;
+  function markBridgeConnected() {
+    maBridgeReady = true;
+    const st = $("maBridgeStatus");
+    if (st) { st.textContent = "🟢 Chrome Bridge Connected"; st.style.background = "#dcfce7"; st.style.color = "#166534"; }
+  }
+  if (document.documentElement.dataset.yagaBridge === "1") markBridgeConnected();
+  window.postMessage({ source: "YAGA_ADMIN_UI", type: "YAGA_PING_BRIDGE" }, "*");
 
   window.addEventListener("message", async (ev) => {
     if (ev.source !== window || !ev.data || ev.data.source !== "YAGA_STUDIO_BRIDGE") return;
     if (ev.data.type === "YAGA_BRIDGE_READY") {
-      maBridgeReady = true;
-      const st = $("maBridgeStatus");
-      if (st) { st.textContent = "🟢 Chrome Bridge Connected"; st.style.background = "#dcfce7"; st.style.color = "#166534"; }
+      markBridgeConnected();
     }
     if (ev.data.type === "EXT_TO_YAGA_CAROUSEL") {
       const imgs = Array.isArray(ev.data.images) ? ev.data.images : [];

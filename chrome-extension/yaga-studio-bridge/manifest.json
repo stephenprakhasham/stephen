@@ -22,6 +22,7 @@
         "http://localhost:3000/*"
       ],
       "js": ["content-yaga.js"],
+      "all_frames": true,
       "run_at": "document_idle"
     },
     {

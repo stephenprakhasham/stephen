@@ -4,16 +4,19 @@
   window.__yagaBridgeLoaded = true;
 
   function announceReady() {
+    document.documentElement.dataset.yagaBridge = "1";
     window.postMessage({ source: "YAGA_STUDIO_BRIDGE", type: "YAGA_BRIDGE_READY", version: "1.0.0" }, "*");
     chrome.runtime.sendMessage({ type: "YAGA_REGISTER_TAB" }).catch(() => null);
   }
 
   announceReady();
-  setInterval(announceReady, 5000);
+  setInterval(announceReady, 2500);
 
   window.addEventListener("message", (event) => {
     if (event.source !== window || !event.data || event.data.source !== "YAGA_ADMIN_UI") return;
-    if (event.data.type === "YAGA_OPEN_CHATGPT") {
+    if (event.data.type === "YAGA_PING_BRIDGE") {
+      announceReady();
+    } else if (event.data.type === "YAGA_OPEN_CHATGPT") {
       chrome.runtime.sendMessage({
         type: "YAGA_OPEN_CHATGPT",
         prompt: event.data.prompt || "",
