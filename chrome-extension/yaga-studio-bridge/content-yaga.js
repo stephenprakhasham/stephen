@@ -3,23 +3,18 @@
   if (window.__yagaBridgeLoaded) return;
   window.__yagaBridgeLoaded = true;
 
-  let timer = null;
   function announceReady() {
     try {
-      if (!chrome?.runtime?.id) {
-        if (timer) clearInterval(timer);
-        return;
-      }
+      if (!chrome?.runtime?.id) return;
       document.documentElement.dataset.yagaBridge = "1";
       window.postMessage({ source: "YAGA_STUDIO_BRIDGE", type: "YAGA_BRIDGE_READY", version: "1.0.0" }, "*");
       Promise.resolve(chrome.runtime.sendMessage({ type: "YAGA_REGISTER_TAB" })).catch(() => null);
     } catch {
-      if (timer) clearInterval(timer);
+      // ignore invalidated context
     }
   }
 
   announceReady();
-  timer = setInterval(announceReady, 2500);
 
   window.addEventListener("message", (event) => {
     if (event.source !== window || !event.data || event.data.source !== "YAGA_ADMIN_UI") return;
