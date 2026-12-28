@@ -71,32 +71,44 @@ User Text Notes: ${notes || "(see attached voice note)"}`;
 
   parts.push({ text: systemInstruction });
 
-  const gemRes = await fetch(
-    `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=${encodeURIComponent(
-      key
-    )}`,
-    {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        contents: [{ parts }],
-        generationConfig: {
-          responseMimeType: "application/json",
-          temperature: 0.7,
-        },
-      }),
-      signal: AbortSignal.timeout(45000),
-    }
-  );
-
-  const gemJson = (await gemRes.json().catch(() => null)) as {
+  const candidateModels = [
+    "gemini-3.5-flash-lite",
+    "gemini-flash-latest",
+    "gemini-3.5-flash",
+    "gemini-2.5-flash-lite",
+  ];
+  type GemResp = {
     candidates?: Array<{ content?: { parts?: Array<{ text?: string }> } }>;
     error?: { message?: string };
-  } | null;
+  };
+  let gemRes: Response | null = null;
+  let gemJson: GemResp | null = null;
 
-  if (!gemRes.ok) {
+  for (const modelName of candidateModels) {
+    gemRes = await fetch(
+      `https://generativelanguage.googleapis.com/v1beta/models/${modelName}:generateContent?key=${encodeURIComponent(
+        key
+      )}`,
+      {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          contents: [{ parts }],
+          generationConfig: {
+            responseMimeType: "application/json",
+            temperature: 0.7,
+          },
+        }),
+        signal: AbortSignal.timeout(45000),
+      }
+    );
+    gemJson = (await gemRes.json().catch(() => null)) as GemResp | null;
+    if (gemRes.ok) break;
+  }
+
+  if (!gemRes || !gemRes.ok) {
     return NextResponse.json(
-      { ok: false, error: gemJson?.error?.message || `Gemini HTTP ${gemRes.status}` },
+      { ok: false, error: gemJson?.error?.message || `Gemini HTTP ${gemRes?.status || 502}` },
       { status: 502 }
     );
   }
