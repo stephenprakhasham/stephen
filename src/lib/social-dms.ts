@@ -110,8 +110,8 @@ export async function syncMetaSocialDms(opts?: {
   }
 
   const limit = Math.min(20, Math.max(5, opts?.limitPerAccount ?? 10));
-  const igIds = parseConfiguredIds(process.env.IG_USER_ID);
-  const fbIds = parseConfiguredIds(process.env.FB_PAGE_ID || process.env.META_FB_PAGE_ID);
+  const igIds = parseConfiguredIds(process.env.IG_USER_IDS || process.env.IG_USER_ID);
+  const fbIds = parseConfiguredIds(process.env.FB_PAGE_IDS || process.env.FB_PAGE_ID || process.env.META_FB_PAGE_ID);
   const errors: string[] = [];
   const liveThreads: SocialDmThread[] = [];
 
@@ -120,7 +120,7 @@ export async function syncMetaSocialDms(opts?: {
       const url = `https://graph.facebook.com/${GRAPH_VERSION}/${encodeURIComponent(
         igId
       )}/conversations?platform=instagram&fields=${encodeURIComponent(
-        "id,updated_time,participants,messages.limit(10){id,from,message,created_time}"
+        "id,updated_time,participants,messages.limit(10){id,from,message,created_time,attachments,story}"
       )}&limit=${limit}&access_token=${encodeURIComponent(token)}`;
       const res = await fetch(url, { cache: "no-store" });
       if (!res.ok) {
@@ -143,19 +143,25 @@ export async function syncMetaSocialDms(opts?: {
               from?: { id?: string; username?: string; name?: string };
               message?: string;
               created_time?: string;
+              attachments?: { data?: Array<{ mime_type?: string }> };
+              story?: { mention?: unknown; reply_to?: unknown };
             }>;
           };
         }>;
       };
 
       for (const conv of json.data || []) {
+        const selfPart = (conv.participants?.data || []).find((p) => p.id === igId);
         const other = (conv.participants?.data || []).find((p) => p.id && p.id !== igId);
         const participantId = other?.id || String(conv.id || "");
         const participantName = other?.username
           ? `@${other.username}`
           : other?.name || participantId;
+        const accountName = selfPart?.username
+          ? `@${selfPart.username}`
+          : selfPart?.name || igId;
         const msgs = (conv.messages?.data || [])
-          .filter((m) => m.id && m.message)
+          .filter((m) => Boolean(m.id))
           .map((m) => ({
             id: String(m.id),
             senderId: String(m.from?.id || ""),
@@ -163,7 +169,9 @@ export async function syncMetaSocialDms(opts?: {
               ? `@${m.from.username}`
               : m.from?.name || participantName,
             direction: (String(m.from?.id || "") === igId ? "out" : "in") as "in" | "out",
-            text: String(m.message || ""),
+            text:
+              String(m.message || "").trim() ||
+              (m.story ? "📸 Story Reply / Mention" : "📎 Shared Reel / Media"),
             createdAt: m.created_time || conv.updated_time || new Date().toISOString(),
           }))
           .sort((a, b) => new Date(a.createdAt).getTime() - new Date(b.createdAt).getTime());
@@ -173,7 +181,7 @@ export async function syncMetaSocialDms(opts?: {
           id: `instagram_${igId}_${participantId}`,
           platform: "instagram",
           accountId: igId,
-          accountName: igId,
+          accountName,
           participantId,
           participantName,
           lastMessage: last.text,
@@ -224,17 +232,19 @@ export async function syncMetaSocialDms(opts?: {
       };
 
       for (const conv of json.data || []) {
+        const selfPart = (conv.participants?.data || []).find((p) => p.id === fbId);
         const other = (conv.participants?.data || []).find((p) => p.id && p.id !== fbId);
         const participantId = other?.id || String(conv.id || "");
         const participantName = other?.name || participantId;
+        const accountName = selfPart?.name || fbId;
         const msgs = (conv.messages?.data || [])
-          .filter((m) => m.id && m.message)
+          .filter((m) => Boolean(m.id))
           .map((m) => ({
             id: String(m.id),
             senderId: String(m.from?.id || ""),
             senderName: m.from?.name || participantName,
             direction: (String(m.from?.id || "") === fbId ? "out" : "in") as "in" | "out",
-            text: String(m.message || ""),
+            text: String(m.message || "").trim() || "📎 Media / Attachment",
             createdAt: m.created_time || conv.updated_time || new Date().toISOString(),
           }))
           .sort((a, b) => new Date(a.createdAt).getTime() - new Date(b.createdAt).getTime());
@@ -244,7 +254,7 @@ export async function syncMetaSocialDms(opts?: {
           id: `facebook_${fbId}_${participantId}`,
           platform: "facebook",
           accountId: fbId,
-          accountName: fbId,
+          accountName,
           participantId,
           participantName,
           lastMessage: last.text,
