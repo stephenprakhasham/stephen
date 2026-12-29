@@ -2665,6 +2665,7 @@ if (window.self === window.top) {
           </div>
         </div>
         <div id="saList" style="display:grid;gap:10px;font-size:13px;color:#475569">Open this tab or click <strong>🔄 Refresh Analytics</strong> to load live metrics…</div>
+        <div id="saPager" class="ym-pager hidden" style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;margin-top:12px" aria-label="Analytics pagination"></div>
       </div>
       <div id="tab-ads" class="admin-tab-panel">
         <div style="background:linear-gradient(135deg,#0f172a 0%,#1e1b4b 58%,#0f766e 100%);color:#fff;border-radius:18px;padding:20px 22px;margin-bottom:16px;box-shadow:0 14px 36px rgba(15,23,42,0.18);display:flex;justify-content:space-between;align-items:center;gap:14px;flex-wrap:wrap">
@@ -8241,16 +8242,25 @@ if($("qpPublishBtn")){
 let saItemsCache = [];
 let saPlatformFilter = "all";
 let saSortMode = "top";
+let saPage = 1;
+const SA_PAGE_SIZE = 10;
 function renderSocialAnalytics(){
   const listEl = $("saList");
+  const pagerEl = $("saPager");
   if(!listEl) return;
   let visible = saItemsCache.filter(x=>saPlatformFilter==="all" ? true : x.platform===saPlatformFilter);
   if(saSortMode==="top") visible = [...visible].sort((a,b)=>(b.engagementScore||0)-(a.engagementScore||0));
   if(!visible.length){
     listEl.innerHTML = '<div class="reel-card">No posts found for this platform.</div>';
+    if(pagerEl){ pagerEl.innerHTML = ""; pagerEl.classList.add("hidden"); }
     return;
   }
-  listEl.innerHTML = visible.map(x=>{
+  const totalPages = Math.max(1, Math.ceil(visible.length / SA_PAGE_SIZE));
+  saPage = Math.max(1, Math.min(saPage, totalPages));
+  const start = (saPage - 1) * SA_PAGE_SIZE;
+  const pageItems = visible.slice(start, start + SA_PAGE_SIZE);
+
+  listEl.innerHTML = pageItems.map(x=>{
     const bg = x.platform==="instagram" ? "#fdf2f8" : (x.platform==="facebook" ? "#eff6ff" : "#fef2f2");
     const col = x.platform==="instagram" ? "#be185d" : (x.platform==="facebook" ? "#1d4ed8" : "#dc2626");
     return `<div class="reel-card" style="display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap">
@@ -8273,6 +8283,25 @@ function renderSocialAnalytics(){
       </div>
     </div>`;
   }).join("");
+
+  if(pagerEl){
+    if(totalPages <= 1){
+      pagerEl.innerHTML = `<span style="font-size:12px;color:#64748b">Showing 1–${visible.length} of ${visible.length} records</span>`;
+      pagerEl.classList.remove("hidden");
+    } else {
+      const end = Math.min(visible.length, start + SA_PAGE_SIZE);
+      pagerEl.classList.remove("hidden");
+      pagerEl.innerHTML = `
+        <span style="font-size:12px;color:#64748b;font-weight:600">Showing ${start + 1}–${end} of ${visible.length} · Page ${saPage} / ${totalPages}</span>
+        <div style="display:flex;gap:6px;align-items:center;flex-wrap:wrap">
+          <button type="button" id="saPrevBtn" class="btn-secondary" style="padding:5px 11px;font-size:12px" ${saPage <= 1 ? "disabled" : ""}>← Prev</button>
+          <button type="button" id="saNextBtn" class="btn-secondary" style="padding:5px 11px;font-size:12px" ${saPage >= totalPages ? "disabled" : ""}>Next →</button>
+        </div>`;
+      const prevBtn = $("saPrevBtn"), nextBtn = $("saNextBtn");
+      if(prevBtn) prevBtn.onclick = ()=>{ if(saPage > 1){ saPage--; renderSocialAnalytics(); } };
+      if(nextBtn) nextBtn.onclick = ()=>{ if(saPage < totalPages){ saPage++; renderSocialAnalytics(); } };
+    }
+  }
 }
 async function refreshSocialAnalyticsAdmin(){
   const listEl = $("saList");
@@ -8287,6 +8316,7 @@ async function refreshSocialAnalyticsAdmin(){
     const data = await res.json().catch(()=>({}));
     if(!res.ok||!data.ok) throw new Error(data.error||"Failed to load analytics");
     saItemsCache = Array.isArray(data.items) ? data.items : [];
+    saPage = 1;
     const s = data.summary || {};
     if(sumEl){
       sumEl.innerHTML = [
@@ -8314,6 +8344,7 @@ document.querySelectorAll(".sa-plat-btn").forEach(b=>b.onclick=()=>{
   document.querySelectorAll(".sa-plat-btn").forEach(x=>x.classList.remove("active"));
   b.classList.add("active");
   saPlatformFilter = b.dataset.plat || "all";
+  saPage = 1;
   renderSocialAnalytics();
 });
 
@@ -8874,6 +8905,7 @@ document.querySelectorAll(".sa-sort-btn").forEach(b=>b.onclick=()=>{
   document.querySelectorAll(".sa-sort-btn").forEach(x=>x.classList.remove("active"));
   b.classList.add("active");
   saSortMode = b.dataset.sort || "top";
+  saPage = 1;
   renderSocialAnalytics();
 });
 </script>
