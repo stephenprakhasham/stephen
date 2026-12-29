@@ -3302,8 +3302,19 @@ h1,h2,h3{letter-spacing:-.02em}
 </style>
 <div id="leadModal" class="modal" role="dialog" aria-modal="true" aria-label="Get exclusive offers" style="display:none;">
   <div class="lead-card">
-    <div style="text-align:center;margin-bottom:10px"><img src="Festive%20YAGA%20Christmas%20Offer%20Sticker.png" alt="YAGA Christmas Offer" style="max-width:100%;height:auto;border-radius:14px;display:inline-block"></div>
-    <p class="lead-sub">Join our list for the best deals, new arrivals &amp; updates.</p>
+    <button type="button" id="leadClose" class="lead-close" aria-label="Close popup" title="Close &amp; Browse Products">×</button>
+    <div id="leadRetailHero" style="text-align:center;margin-bottom:10px"><img src="Festive%20YAGA%20Christmas%20Offer%20Sticker.png" alt="YAGA Christmas Offer" style="max-width:100%;height:auto;border-radius:14px;display:inline-block"></div>
+    <div id="leadWholesaleHero" style="display:none;margin-bottom:12px">
+      <div style="display:inline-block;padding:4px 10px;border-radius:999px;background:#fff4e8;color:#c2410c;font-size:11px;font-weight:800;letter-spacing:.04em;margin-bottom:6px">🏭 YAGA MOBILES WHOLESALE</div>
+      <h2 class="lead-hook" style="margin:0 0 6px;font-size:21px">Factory-Direct Wholesale Prices</h2>
+      <p style="margin:0 0 10px;color:#514650;font-size:13px;line-height:1.5">Unlock dealer tier rates or close to browse all wholesale products &amp; MOQ prices.</p>
+      <div style="display:grid;grid-template-columns:1fr;gap:6px;background:#faf7f2;border:1px solid #ece3d5;border-radius:12px;padding:10px 12px;font-size:12px;color:#20202a;text-align:left">
+        <div>💰 <b>Unit Price &amp; MOQ:</b> Per-unit dealer rates shown on every card · Low MOQ (10–50 pcs)</div>
+        <div>🚚 <b>Delivery:</b> Same-day dispatch · Transport / Courier charges shared before billing</div>
+        <div>🔄 <b>Replacement:</b> 7-day transit damage &amp; manufacturing defect replacement</div>
+      </div>
+    </div>
+    <p id="leadSubText" class="lead-sub">Join our list for the best deals, new arrivals &amp; updates.</p>
     <div id="leadPhoneStep">
       <input id="leadName" placeholder="Full Name *">
       <input id="leadMobile" placeholder="Mobile Number *" inputmode="tel">
@@ -3318,12 +3329,16 @@ h1,h2,h3{letter-spacing:-.02em}
       <button type="button" id="leadVerify" class="lead-btn">Verify &amp; Continue</button>
     </div>
     <p id="leadError" class="lead-err"></p>
+    <button type="button" id="leadSkipBtn" class="lead-skip">Skip &amp; Browse Products →</button>
   </div>
 </div>
 <style>
 #leadModal{background:#0d1221!important;backdrop-filter:blur(10px);z-index:99999!important;place-items:center;align-items:center;justify-content:center}
-.lead-card{width:min(440px,100%);margin:auto;background:#fff;border-radius:20px;padding:30px 24px;position:relative;box-shadow:0 24px 60px rgba(0,0,0,.4);max-height:90vh;overflow:auto}
-.lead-close{position:absolute;right:12px;top:12px;border:0;background:#f0ebe5;color:#20202a;border-radius:50%;width:34px;height:34px;font-size:20px;cursor:pointer}
+.lead-card{width:min(440px,100%);margin:auto;background:#fff;border-radius:20px;padding:30px 24px 22px;position:relative;box-shadow:0 24px 60px rgba(0,0,0,.4);max-height:90vh;overflow:auto}
+.lead-close{position:absolute;right:12px;top:12px;border:1px solid #e5ddd2;background:#f8f5ef;color:#20202a;border-radius:50%;width:34px;height:34px;font-size:20px;line-height:1;display:grid;place-items:center;cursor:pointer;z-index:2;font-weight:700}
+.lead-close:hover{background:#1a1a2e;color:#fff;border-color:#1a1a2e}
+.lead-skip{display:block;width:100%;margin-top:8px;padding:8px;border:0;background:transparent;color:#6f6b70;font-size:12.5px;font-weight:700;cursor:pointer;text-decoration:underline}
+.lead-skip:hover{color:#1a1a2e}
 .lead-hook{font-size:22px;font-weight:900;color:#1a1a2e;line-height:1.2;background:linear-gradient(90deg,#e6b37a,#ff5b2b,#e6b37a);background-size:300% 100%;-webkit-background-clip:text;background-clip:text;color:transparent;animation:gradShift 6s linear infinite}
 .lead-sub{color:#716e68;font-size:13.5px;line-height:1.6;margin:8px 0 16px}
 .lead-card input{width:100%;padding:12px 14px;margin-bottom:10px;border-radius:11px;border:1px solid #d8c8d8;font-size:14.5px}
@@ -3447,9 +3462,25 @@ async function translateProduct(p){
 (function(){
   const modal=$("leadModal"); if(!modal)return;
   const isWholesale = SHOP==="wholesale/";
-  const close=()=>{modal.classList.remove("open");modal.style.display="none";document.body.style.overflow=""};
-  if(localStorage.getItem("ym_lead_done")!=="1" && isWholesale){modal.classList.add("open");modal.style.display="grid";document.body.style.overflow="hidden";}
-  if(isWholesale){$("leadShop").style.display="block";$("leadDistrict").style.display="block";}
+  const close=(dismiss)=>{
+    modal.classList.remove("open");
+    modal.style.display="none";
+    document.body.style.overflow="";
+    if(dismiss){try{sessionStorage.setItem("ym_lead_dismissed","1")}catch(e){}}
+  };
+  if($("leadClose")) $("leadClose").onclick=()=>close(true);
+  if($("leadSkipBtn")) $("leadSkipBtn").onclick=()=>close(true);
+  modal.addEventListener("click",(e)=>{if(e.target===modal)close(true)});
+  document.addEventListener("keydown",(e)=>{if(e.key==="Escape"&&modal.classList.contains("open"))close(true)});
+  const dismissed=(()=>{try{return sessionStorage.getItem("ym_lead_dismissed")==="1"}catch(e){return false}})();
+  if(localStorage.getItem("ym_lead_done")!=="1" && !dismissed && isWholesale){modal.classList.add("open");modal.style.display="grid";document.body.style.overflow="hidden";}
+  if(isWholesale){
+    $("leadShop").style.display="block";
+    $("leadDistrict").style.display="block";
+    if($("leadRetailHero"))$("leadRetailHero").style.display="none";
+    if($("leadWholesaleHero"))$("leadWholesaleHero").style.display="block";
+    if($("leadSubText"))$("leadSubText").textContent="Optional: verify your shop details for dealer-tier pricing, or press × to view products.";
+  }
   const err=$("leadError");
   $("leadSendOtp").onclick=()=>{
     err.textContent="";
@@ -7695,8 +7726,8 @@ if($("voiceMicBtn")) $("voiceMicBtn").onclick=()=>{
 // Shop switcher + wholesale branding (Phase 2)
 (function(){
   const isWholesale = SHOP === "wholesale/";
-  const ann=$("ymAnnounce"); if(ann)ann.textContent=isWholesale?"🏭 Bulk dealer prices · 📦 Low MOQ · 🚚 Fast dispatch · ✅ GST bill":"🚚 Free delivery over ₹499 · 💬 Order on WhatsApp · ✅ Easy returns · 🔒 Secure shopping";
-  const trust=$("ymTrust"); if(trust)trust.innerHTML=isWholesale?"<span>🏭 Bulk prices</span><span>📦 Low MOQ</span><span>🚚 Fast dispatch</span><span>✅ GST bill</span>":"<span>🔒 Secure</span><span>🚚 Fast delivery</span><span>↩️ Easy returns</span><span>✅ GST bill</span>";
+  const ann=$("ymAnnounce"); if(ann)ann.textContent=isWholesale?"🏭 Unit Price & Low MOQ · 🚚 Same-Day Dispatch · 🔄 7-Day Replacement · ✅ GST Bill":"🚚 Free delivery over ₹499 · 💬 Order on WhatsApp · ✅ Easy returns · 🔒 Secure shopping";
+  const trust=$("ymTrust"); if(trust)trust.innerHTML=isWholesale?"<span>🏭 Unit Price &amp; Low MOQ</span><span>🚚 Same-Day Dispatch</span><span>🔄 7-Day Replacement</span><span>✅ GST Bill</span>":"<span>🔒 Secure</span><span>🚚 Fast delivery</span><span>↩️ Easy returns</span><span>✅ GST bill</span>";
   document.querySelectorAll(".shop-switcher [data-shop]").forEach(btn=>{
     const active = (btn.dataset.shop==="wholesale")===isWholesale;
     btn.style.background = active ? "linear-gradient(135deg,#ff7a18,#ea580c)" : "transparent";
