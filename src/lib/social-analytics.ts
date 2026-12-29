@@ -304,16 +304,23 @@ export async function fetchSocialAnalytics(opts?: {
     const ytAccounts = await listStoredYouTubeAccounts();
     for (const acc of ytAccounts) {
       if (acc.enabled === false || !acc.refreshToken) continue;
-      const ytToken = await getYouTubeAccessToken({
+      const ytTokenRes = await getYouTubeAccessToken({
         refreshToken: acc.refreshToken,
         channelTitle: acc.channelTitle,
       }).catch(() => null);
-      if (!ytToken) continue;
+      if (!ytTokenRes || !ytTokenRes.ok) {
+        notes.push(`YT ${acc.channelTitle || acc.channelId}: ${ytTokenRes?.reason || "token error"}`);
+        continue;
+      }
+      const ytToken = ytTokenRes.accessToken;
       const chRes = await fetch(
         "https://www.googleapis.com/youtube/v3/channels?part=contentDetails&mine=true",
         { headers: { Authorization: `Bearer ${ytToken}` }, cache: "no-store" }
       );
-      if (!chRes.ok) continue;
+      if (!chRes.ok) {
+        notes.push(`YT ${acc.channelTitle || acc.channelId}: channels HTTP ${chRes.status}`);
+        continue;
+      }
       const chJson = (await chRes.json().catch(() => ({}))) as {
         items?: Array<{ contentDetails?: { relatedPlaylists?: { uploads?: string } } }>;
       };
