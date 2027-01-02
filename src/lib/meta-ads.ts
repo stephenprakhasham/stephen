@@ -602,6 +602,7 @@ export async function launchSafeMetaAdPreset(input: {
         objective: isViewsMode ? "OUTCOME_AWARENESS" : "OUTCOME_ENGAGEMENT",
         status: targetStatus,
         special_ad_categories: "[]",
+        is_adset_budget_sharing_enabled: "false",
         access_token: token,
       }),
     }
@@ -625,6 +626,7 @@ export async function launchSafeMetaAdPreset(input: {
     publisher_platforms: ["facebook", "instagram"],
     facebook_positions: ["feed"],
     instagram_positions: isCarousel ? ["stream"] : ["stream", "reels"],
+    targeting_automation: { advantage_audience: 0 },
   };
   if (input.preset === "b2b_yagadiginexus") {
     targeting.genders = [1]; // Male (100% of prior chats came from Male 23-48)
@@ -636,7 +638,12 @@ export async function launchSafeMetaAdPreset(input: {
     daily_budget: String(budgetPaise),
     billing_event: "IMPRESSIONS",
     optimization_goal: isViewsMode ? (isVideo ? "THRUPLAY" : "REACH") : "CONVERSATIONS",
-    promoted_object: JSON.stringify({ page_id: input.pageId }),
+    bid_strategy: "LOWEST_COST_WITHOUT_CAP",
+    promoted_object: JSON.stringify(
+      isViewsMode
+        ? { page_id: input.pageId }
+        : { page_id: input.pageId, whatsapp_phone_number: "919787608569" }
+    ),
     targeting: JSON.stringify(targeting),
     status: targetStatus,
     access_token: token,
