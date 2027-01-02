@@ -701,16 +701,27 @@ export async function launchSafeMetaAdPreset(input: {
         error: vidData.error?.message || `Ad video upload failed (${vidRes.status})`,
       };
     }
+    let thumbUrl = urls[0] || "";
+    if (!thumbUrl) {
+      const picRes = await fetch(
+        `https://graph.facebook.com/${GRAPH_VERSION}/${encodeURIComponent(vidData.id)}?fields=picture&access_token=${encodeURIComponent(token)}`
+      ).catch(() => null);
+      const picJson = picRes ? ((await picRes.json().catch(() => ({}))) as { picture?: string }) : {};
+      thumbUrl = picJson.picture || "";
+    }
+    if (!thumbUrl && /res\.cloudinary\.com\/.+\/video\/upload\/.+\.mp4(\?.*)?$/i.test(cleanVideoUrl)) {
+      thumbUrl = cleanVideoUrl.replace(/\.mp4(\?.*)?$/i, ".jpg");
+    }
     creativeSpec = {
       page_id: input.pageId,
       video_data: {
         video_id: vidData.id,
-        ...(urls[0] ? { image_url: urls[0] } : {}),
+        ...(thumbUrl ? { image_url: thumbUrl } : {}),
         message: input.primaryText.slice(0, 2000),
         title: input.headline.slice(0, 120),
         call_to_action: {
           type: "WHATSAPP_MESSAGE",
-          value: { app_destination: "WHATSAPP", link: "https://wa.me/919787608569" },
+          value: { app_destination: "WHATSAPP" },
         },
       },
     };
